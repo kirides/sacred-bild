@@ -203,6 +203,7 @@ void ConfigFile::load(const std::wstring& gameDir)
     Config::ui.scaleMenus = _wcsicmp(readString(ini, L"UI", L"ScaleMode", L"InGame").c_str(), L"Full") == 0;
     Config::ui.linearFilter = readInt(ini, L"UI", L"LinearFilter", Config::ui.linearFilter) != 0;
     Config::ui.anchor = readInt(ini, L"UI", L"Anchor", Config::ui.anchor) != 0;
+    Config::ui.labelScale = static_cast<float>(_wtof(readString(ini, L"UI", L"LabelScale", L"0").c_str()));
     readPosition(ini, L"Taskbar", Config::ui.taskbar);
     readPosition(ini, L"Chat", Config::ui.chat);
     readPosition(ini, L"Inventory", Config::ui.inventory);
@@ -221,6 +222,7 @@ void ConfigFile::load(const std::wstring& gameDir)
         camera.zoomMax = std::clamp(static_cast<float>(_wtof(readString(ini, L"Camera", L"ZoomMax", L"2").c_str())), 1.0f, 2.5f);
         camera.zoomSpeed = std::clamp(readInt(ini, L"Camera", L"ZoomSpeed", camera.zoomSpeed), 10, 1000);
         camera.zoomWheel = readBool(ini, L"Camera", L"ZoomWheel", camera.zoomWheel);
+        camera.originalScale = std::clamp(static_cast<float>(_wtof(readString(ini, L"Camera", L"OriginalScale", L"0").c_str())), 0.0f, 1.0f);
         if (Instance::automation())
         {
             const std::wstring start = commandLineValue(L"-gear-zoom=");

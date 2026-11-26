@@ -77,6 +77,7 @@ set(DDRAW_SOURCES
   src/bild/display/focus.cpp
   src/bild/display/window_fit.cpp
   src/bild/render/frame_hooks.cpp
+  src/bild/render/world_labels.cpp
   src/bild/net/gameserver.cpp
   src/bild/render/granny_async.cpp
   src/bild/render/granny_parallel.cpp

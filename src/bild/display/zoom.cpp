@@ -9,6 +9,7 @@
 #include "sacred/engine.h"
 #include "sacred/mouse.h"
 #include "sacred/world.h"
+#include "display/resolution.h"
 
 #include <windows.h>
 #include <algorithm>
@@ -37,13 +38,42 @@ namespace
     float g_keyTime = 0.0f;
     bool g_startApplied = false;
 
+    // Zoom=Original on a screen above 1080p: the game's three steps, scaled closer (see Camera::originalScale), run by
+    // the Steps code here instead of the game's own.
+    float originalScale()
+    {
+        const Camera& c = Config::camera;
+        if (c.zoom != Camera::Zoom::Original)
+        {
+            return 1.0f;
+        }
+        const float s = c.originalScale > 0.0f ? c.originalScale
+                                               : static_cast<float>(1080) / static_cast<float>(std::max(1, Resolution::height()));
+        return std::clamp(s, 0.4f, 1.0f);   // the closest the zoom goes is 0.2
+    }
+
+    bool scaledOriginal()
+    {
+        return originalScale() < 0.999f;
+    }
+
+    bool stepsMode()
+    {
+        return Config::camera.zoom == Camera::Zoom::Steps || scaledOriginal();
+    }
+
+    // The Steps list and limits: the configured ones, or the scaled original's.
+    float limitMin() { return scaledOriginal() ? 0.5f * originalScale() : Config::camera.zoomMin; }
+    float limitMax() { return scaledOriginal() ? 2.0f * originalScale() : Config::camera.zoomMax; }
+
     // The first step beyond `zoom` in the direction (-1 = closer, +1 = farther), within the limits; the limit itself
     // when no step is left.
     float nextStep(float zoom, int direction)
     {
         const Camera& c = Config::camera;
-        float best = direction < 0 ? c.zoomMin : c.zoomMax;
-        for (float s : c.steps)
+        float best = direction < 0 ? limitMin() : limitMax();
+        const std::vector<float> original{0.5f * originalScale(), originalScale(), 2.0f * originalScale()};
+        for (float s : scaledOriginal() ? original : c.steps)
         {
             if (direction < 0 && s < zoom - 0.005f)
             {
@@ -65,7 +95,7 @@ namespace
     void __fastcall hookHandleZoom(cEngine* engine, void* edx, float dt)
     {
         const Camera& c = Config::camera;
-        if (c.zoom == Camera::Zoom::Original)
+        if (c.zoom == Camera::Zoom::Original && !scaledOriginal())
         {
             g_orig(engine, edx, dt);
             return;
@@ -100,6 +130,10 @@ namespace
         {
             g_target = c.startZoom;
         }
+        else if (!g_startApplied && scaledOriginal())
+        {
+            g_target = originalScale();     // the game starts at 1, its middle step
+        }
         g_startApplied = true;
 
         const int wheelDelta = g_wheelDelta.exchange(0);
@@ -108,7 +142,7 @@ namespace
         const bool in = !blocked && keyDown(VK_ADD);    // numpad +: closer
         const bool out = !blocked && keyDown(VK_SUBTRACT);
 
-        if (c.zoom == Camera::Zoom::Smooth)
+        if (!stepsMode())
         {
             const float hold = (in ? -1.0f : 0.0f) + (out ? 1.0f : 0.0f);
             g_target *= std::exp(hold * kHoldRate * speed * dt);
@@ -140,7 +174,7 @@ namespace
         }
         g_keyIn = in;
         g_keyOut = out;
-        g_target = std::clamp(g_target, c.zoomMin, c.zoomMax);
+        g_target = std::clamp(g_target, limitMin(), limitMax());
 
         const float diff = g_target - g_shown;
         float next = g_shown + diff * (1.0f - std::exp(-kEase * dt));
@@ -158,7 +192,7 @@ namespace
 
 void Zoom::install()
 {
-    if (Config::camera.zoom == Camera::Zoom::Original || !Addr::cEngine_handleZoomInput || !Addr::zoomInputCall || !Addr::cWorldView_setZoom ||
+    if ((Config::camera.zoom == Camera::Zoom::Original && !scaledOriginal()) || !Addr::cEngine_handleZoomInput || !Addr::zoomInputCall || !Addr::cWorldView_setZoom ||
         !Addr::getPauseState || !Addr::g_textInputActive || !Addr::g_zoomPrevStep)
     {
         return;
@@ -170,7 +204,7 @@ void Zoom::install()
     }
     g_orig = Addr::cEngine_handleZoomInput.ptr();
     const bool ok = Patch::redirectCall(Addr::zoomInputCall, reinterpret_cast<const void*>(&hookHandleZoom));
-    LOG("Zoom: {} mode, {:.2f} .. {:.2f}, call site {}", Config::camera.zoom == Camera::Zoom::Smooth ? "smooth" : "steps", Config::camera.zoomMin, Config::camera.zoomMax, ok ? "retargeted" : "not found");
+    LOG("Zoom: {} mode, {:.2f} .. {:.2f}, call site {}", stepsMode() ? (scaledOriginal() ? "original (scaled)" : "steps") : "smooth", limitMin(), limitMax(), ok ? "retargeted" : "not found");
 }
 
 bool Zoom::wheel(int delta)

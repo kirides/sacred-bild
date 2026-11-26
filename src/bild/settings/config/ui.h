@@ -28,6 +28,9 @@ namespace Config
         Position minimap{4096, 0};
         Position portraits{0, 0};
         Position shops{0, 0};       // blacksmith, merchant, combat art master, chest, cube, trade
+        // The Alt labels (names of items, NPCs and objects, dialog texts) are drawn at their 1024x768 size: this scales
+        // them. 0 = by the screen height (1 up to 1080p).
+        float labelScale = 0.0f;
         bool linearFilter = true;   // bilinear filtering for the scaled UI instead of the game's point sampling
     };
     inline Ui ui;

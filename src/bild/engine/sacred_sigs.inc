@@ -141,6 +141,7 @@ static const Sig::Entry kAddressSigs[] = {
     {"worldToPixels", "83 EC 0C 8B 44 24 18 8B 4C 24 14 8B 54 24 1C", 0, Sig::Take::Match, &Sacred::Addr::worldToPixels}, // 00623B60, 00623C40, 00623C40
     {"g_unzoomedProjection", "C7 44 24 08 00 00 00 00 68 ?? ?? ?? ?? 8D 4C 24 04", 9, Sig::Take::Abs32, &Sacred::Addr::g_unzoomedProjection}, // 0182ED70, 0182CCF0, 0182CCF0
     {"cWorldView0_render", "83 EC 34 53 55 56 57 8B F1 E8 ?? ?? ?? ?? 89 44 24 1C", 0, Sig::Take::Match, &Sacred::Addr::cWorldView0_render}, // 00632140, 006322B0, 006322B0
+    {"cWorldView_drawOverheadLabels", "6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 64 89 25 00 00 00 00 81 EC AC 01 00 00", 0, Sig::Take::Match, &Sacred::Addr::cWorldView_drawOverheadLabels}, // 00627180, 00627260, 00627260
     {"cWorldView_renderTileRow", "81 EC EC 03 00 00 A1 ?? ?? ?? ?? 53 55 8B E9 8B 08", 0, Sig::Take::Match, &Sacred::Addr::cWorldView_renderTileRow}, // 0062AE90, 0062B000, 0062B000
     {"cWorldView_drawTileLayers", "83 EC 28 53 56 57 8B F9 E8 ?? ?? ?? ?? 8B F0 8B 87 1C FF 03 00", 0, Sig::Take::Match, &Sacred::Addr::cWorldView_drawTileLayers}, // 0062D3C0, 0062D530, 0062D530
     {"tileRowGroundQuad", "D9 05 ?? ?? ?? ?? D8 B5 60 0B 00 00 8B 45 04 8B 11", 0, Sig::Take::Match, &Sacred::Addr::tileRowGroundQuad}, // 0062B103, 0062B273, 0062B273
