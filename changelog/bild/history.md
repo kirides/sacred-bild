@@ -1,3 +1,7 @@
+## v0.6.1 (2026-11-28)
+
+- Changed: the build lists the new Sacred Gear sources; nothing changes in how the game looks or runs.
+
 ## v0.6.0 (2026-11-28)
 
 - New: The Alt labels (names of items, NPCs and objects, dialog texts) scale with the screen: setting `LabelScale` in `[UI]` (0 = by the screen height, 1 at up to 1080p and 2 at 4k; otherwise a factor, 1 = the game's own size). They grow upward from where the game put them.
