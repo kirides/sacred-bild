@@ -8,6 +8,7 @@
 #include "granny_async.h"
 #include "granny_parallel.h"
 #include "display/resolution.h"
+#include "engine/build.h"
 #include "engine/sacred_addr.h"
 #include "ui/ui_canvas.h"
 #include "ui/ui_state.h"
@@ -488,7 +489,7 @@ void FrameHooks::install()
     // The menu loop sleeps 20 ms every frame before drawing (jz over `push 14h; call Sleep` -> jmp), which at the
     // default timer resolution is ~31 ms: the menus ran at ~30 fps whatever [Display] FpsLimitMenu said. paceFrame
     // paces them now.
-    if (Patch::verify(Addr::menuLoopSleepJump, {0x74, 0x04, 0x6A, 0x14}) &&
+    if (!Sacred::reBorn() && Patch::verify(Addr::menuLoopSleepJump, {0x74, 0x04, 0x6A, 0x14}) &&
         Patch::value<uint8_t>(Addr::menuLoopSleepJump, 0xEB))
     {
         LOG("Menu loop: 20 ms sleep removed");
