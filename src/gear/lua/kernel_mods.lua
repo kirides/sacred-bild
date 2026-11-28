@@ -1423,7 +1423,8 @@ local function make_env(mod)
         apply = function(target, buff, opts) return kernel.buffs.apply(mod, target, buff, opts) end,
         remove = kernel.buffs.remove, list = kernel.buffs.list, fields = kernel.buffs.fields, speeds = kernel.buffs.speeds,
         change = kernel.buffs.change, overlay = kernel.buffs.overlay, set_overlay = kernel.buffs.set_overlay}
-    gear.zones = {create = kernel.zones.create, cancel = kernel.zones.cancel, list = kernel.zones.list, stats = kernel.zones.stats}
+    gear.zones = {create = kernel.zones.create, cancel = kernel.zones.cancel, list = kernel.zones.list, stats = kernel.zones.stats,
+        sentry = function(opts) return kernel.zones.sentry(opts, gear.world.spawn) end, cancel_sentry = kernel.zones.cancel_sentry, sentries = kernel.zones.sentries}
     gear.pfx = {
         define = function(def) return kernel.pfx.define(mod, def) end, undefine = kernel.pfx.undefine,
         definitions = kernel.pfx.definitions, rule = function(r) return kernel.pfx.rule(mod, r) end,
@@ -2606,9 +2607,8 @@ kernel.init_pfx()
 
 -- Ground zones (gear.zones, src/gear/world/zones.cpp): a circle on the ground that lasts a while and hurts the creatures standing in it through the
 -- engine's own creature update (no timer, no loop: see docs/GearZones.md).
-do
+kernel.zones = (function()
     local Z = {}
-    kernel.zones = Z
     local AFFECTS = {enemies = 0, allies = 1, all = 2}
     -- create{x, y, layer} or {at = creature}; owner = creature (default: the local hero); radius, duration (seconds, 0: until cancelled),
     -- interval (seconds between two ticks on one creature), damage (a number or {min, max}), affects = 'enemies' | 'allies' | 'all',
@@ -2632,9 +2632,50 @@ do
         return id
     end
     function Z.cancel(id) return native.zone_cancel(id) end
+    -- Sentries: sentry{x, y, layer} or {at = creature} or {body = creature} (the post is where the body stands, the sentry ends when it dies) or
+    -- {type = creature type} (a body of that type is made at x, y with the owner's allegiance, standing); owner, range, duration (0: until
+    -- cancelled), interval (a volley every so many seconds), damage (a number or {min, max}), targets (creatures hit by one volley, 1..8),
+    -- pick = 'nearest' | 'weakest' | 'strongest', affects, experience, shot_emitter (a gear.pfx emitter started on each target), muzzle_emitter
+    -- (at the post), emitter_scale, muzzle_height, shot_height.
+    local PICKS = {nearest = 0, weakest = 1, strongest = 2}
+    function Z.sentry(opts, spawn)
+        assert(type(opts) == 'table', 'sentry takes a table')
+        local x, y, layer = opts.x, opts.y, opts.layer or 0
+        if opts.at then x, y, layer = opts.at:position() end
+        local body = opts.body
+        if body then x, y, layer = body:position() end
+        assert(type(x) == 'number' and type(y) == 'number', 'a sentry needs x and y, at, or a body')
+        local owner = opts.owner or world.hero()
+        local pick = PICKS[opts.pick or 'nearest']
+        assert(pick, "pick is 'nearest', 'weakest' or 'strongest'")
+        local affects = AFFECTS[opts.affects or 'enemies']
+        assert(affects, "affects is 'enemies', 'allies' or 'all'")
+        local lo, hi = 20, 30
+        if type(opts.damage) == 'number' then lo, hi = opts.damage, opts.damage
+        elseif type(opts.damage) == 'table' then lo, hi = opts.damage[1], opts.damage[2] or opts.damage[1] end
+        if opts.type then
+            local made, err = spawn(opts.type, x, y, {layer = layer, like = owner})
+            if not made then return nil, err end
+            made:set_flags('behavior', 0x800, 0)    -- STANDS
+            body = made
+        end
+        local id, err = native.sentry_create{owner = owner and owner.id or 0, body = body and body.id or 0, x = x, y = y, layer = layer,
+            range = opts.range or 400, duration = opts.duration or 0, interval = opts.interval or 1.5, min = lo, max = hi,
+            targets = opts.targets or 1, pick = pick, affects = affects, experience = opts.experience == false and 0 or 1,
+            emitter_shot = opts.shot_emitter or 0, emitter_muzzle = opts.muzzle_emitter or 0, emitter_scale = opts.emitter_scale or 1,
+            muzzle_height = opts.muzzle_height or 40, shot_height = opts.shot_height or 30}
+        if not id then
+            if opts.type and body then body:remove() end
+            return nil, err
+        end
+        return id, body
+    end
+    function Z.cancel_sentry(id) return native.sentry_cancel(id) end
+    function Z.sentries() return native.sentry_list() end
     function Z.list() return native.zone_list() end
     function Z.stats() return native.zone_stats() end
-end
+    return Z
+end)()
 
 -- `rune.usable`: a hero of `type` is checked for the class mask of `ability` (reading a rune); `vanilla` is the engine's answer. A handler
 -- returns true or false, or nil to leave it.

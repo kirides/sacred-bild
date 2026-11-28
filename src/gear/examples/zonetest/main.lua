@@ -94,12 +94,16 @@ gear.task(function()
   local cid = gear.zones.create{x = x, y = y, radius = 100, duration = 30, damage = 1}
   check(cid ~= nil and gear.zones.cancel(cid) and #gear.zones.list() == 0, 'cancel removes a zone')
   local hero_hp = hero:hp()
-  local all_id = gear.zones.create{x = x, y = y, radius = 200, duration = 4, damage = 5, affects = 'all', owner = big}
+  local extra = wolf_at(20, 20)
+  local all_id = gear.zones.create{x = x, y = y, radius = 200, duration = 4, damage = 5, affects = 'all', owner = hero}
   gear.wait(3)
   local all = gear.zones.list()[1]
   check(all and all.ticks > 0, 'an all zone hurts creatures of both sides (' .. tostring(all and all.ticks) .. ' ticks)')
   gear.wait(2)
   check(hero:hp() > 0, 'an all zone may hurt the hero but never kill (' .. hero_hp .. ' -> ' .. tostring(hero:hp()) .. ')')
+
+  local ok, err = pcall(require('sentry'), check, A, hero, x, y, template, wolf_type)
+  check(ok, 'the sentry checks ran' .. (ok and '' or ': ' .. tostring(err)))
 
   print(string.format('zonetest: %d checks, %d failed', total, failed))
   A.quit(failed == 0 and 0 or 1)

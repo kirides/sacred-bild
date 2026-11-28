@@ -30,10 +30,21 @@ namespace
         int64_t damage = 0;
     };
 
+    struct Sentry
+    {
+        uint32_t id = 0;
+        Zones::SentryDef def;
+        double until = 0;
+        double nextShot = 0;
+        uint64_t volleys = 0, hits = 0, kills = 0;
+        int64_t damage = 0;
+    };
+
     std::vector<Zone> g_zones;
+    std::vector<Sentry> g_sentries;
     std::atomic<bool> g_any{false};
     uint32_t g_nextId = 1;
-    uint64_t g_updates = 0, g_ticksTotal = 0, g_killsTotal = 0;
+    uint64_t g_updates = 0, g_ticksTotal = 0, g_killsTotal = 0, g_volleysTotal = 0, g_hitsTotal = 0;
     bool g_inProcess = false;
     decltype(Addr::creatureUpdate)::Ptr g_origMessage = nullptr;
 
@@ -71,6 +82,50 @@ namespace
         }
     }
 
+    struct Strike
+    {
+        bool hit = false;
+        bool killed = false;
+        int dealt = 0;
+    };
+
+    // One hit of a zone or a sentry on creature `victim`: the mods' `damage` handlers first (boss modifiers: taken, deflect, reflect; `site` 1
+    // marks a zone or sentry hit), then the engine's own health and death (World::hurt), then the owner's experience for a kill.
+    Strike strike(uint32_t owner, uint32_t victim, int amount, bool experience, int site)
+    {
+        Strike out;
+        World::Object v, a;
+        if (!World::object(victim, v))
+        {
+            return out;
+        }
+        const bool haveAttacker = World::object(owner, a);
+        int answered = 0;
+        if (LuaHost::damage(amount, static_cast<int>(v.type), haveAttacker ? static_cast<int>(a.type) : -1, site, static_cast<int>(victim),
+                            static_cast<int>(owner), answered) == LuaHost::Answer::Value)
+        {
+            amount = answered;
+        }
+        if (amount <= 0)
+        {
+            return out;
+        }
+        World::Hurt hurt;
+        const char* error = "";
+        if (!World::hurt(victim, amount, hurt, error))
+        {
+            return out;
+        }
+        out.hit = true;
+        out.dealt = hurt.dealt;
+        out.killed = hurt.killed;
+        if (hurt.killed && experience && hurt.experience && hurt.experience < 0x7FFFFFFF && haveAttacker)
+        {
+            callAddExperience(World::objectAddress(owner), hurt.experience);
+        }
+        return out;
+    }
+
     // The tick of one creature in one zone (called from the creature's own update).
     void tick(Zone& z, uintptr_t self, uint32_t id, double now)
     {
@@ -92,49 +147,142 @@ namespace
                 return;
             }
             const int enemy = callIsEnemy(ownerObject, self);
-            static int shown = 0;
-            if (shown++ < 12)
-            {
-                LOG("Zones: creature {} owner {} isEnemy {}", id, owner, enemy);
-            }
             if (enemy < 0 || (enemy == 1) != (z.def.affects == Zones::Affects::Enemies))
             {
                 return;
             }
         }
         z.next[id] = now + std::max(z.def.interval, 0.05);
-        int amount = z.def.damageMin >= z.def.damageMax ? z.def.damageMin
-                                                        : z.def.damageMin + std::rand() % (z.def.damageMax - z.def.damageMin + 1);
-        World::Object victim, attacker;
-        World::object(id, victim);
-        const bool haveAttacker = World::object(owner, attacker);
-        int answered = 0;
-        if (LuaHost::damage(amount, static_cast<int>(victim.type), haveAttacker ? static_cast<int>(attacker.type) : -1, 1, static_cast<int>(id),
-                            static_cast<int>(owner), answered) == LuaHost::Answer::Value)
-        {
-            amount = answered;      // the mods' `damage` handlers (boss modifiers: taken, deflect, reflect)
-        }
-        if (amount <= 0)
-        {
-            return;
-        }
-        World::Hurt hurt;
-        const char* error = "";
-        if (!World::hurt(id, amount, hurt, error))
+        const int amount = z.def.damageMin >= z.def.damageMax ? z.def.damageMin
+                                                              : z.def.damageMin + std::rand() % (z.def.damageMax - z.def.damageMin + 1);
+        const Strike r = strike(owner, id, amount, z.def.experience, 1);
+        if (!r.hit)
         {
             return;
         }
         ++z.ticks;
         ++g_ticksTotal;
-        z.damage += hurt.dealt;
-        if (hurt.killed)
+        z.damage += r.dealt;
+        if (r.killed)
         {
             ++z.kills;
             ++g_killsTotal;
-            if (z.def.experience && hurt.experience && hurt.experience < 0x7FFFFFFF && haveAttacker)
+        }
+    }
+
+    // Whether creature `victim` (an object address) is one the owner's zone or sentry may hit.
+    bool eligible(uint32_t owner, uintptr_t victim, Zones::Affects affects)
+    {
+        if (affects == Zones::Affects::All)
+        {
+            return true;
+        }
+        const uintptr_t ownerObject = World::objectAddress(owner);
+        if (!ownerObject)
+        {
+            return false;
+        }
+        const int enemy = callIsEnemy(ownerObject, victim);
+        return enemy >= 0 && (enemy == 1) == (affects == Zones::Affects::Enemies);
+    }
+
+    // The volley of a ready sentry: picks the targets among the creatures in range and hits them.
+    void fire(Sentry& s, const World::Position& post, uint32_t owner, double now)
+    {
+        struct Candidate
+        {
+            uint32_t id;
+            double distance;
+            int health;
+        };
+        std::vector<Candidate> found;
+        for (const uint32_t cid : World::creaturesNear(post, s.def.range, 64))
+        {
+            World::Object c;
+            if (cid == owner || cid == s.def.body || !World::object(cid, c) || !c.creature || c.health <= 0 ||
+                !eligible(owner, World::objectAddress(cid), s.def.affects))
             {
-                callAddExperience(World::objectAddress(owner), hurt.experience);
+                continue;
             }
+            const double dx = static_cast<double>(c.position.x) - post.x, dy = static_cast<double>(c.position.y) - post.y;
+            found.push_back({cid, dx * dx + dy * dy, c.health});
+        }
+        if (found.empty())
+        {
+            return;
+        }
+        // creaturesNear is nearest first; the other picks reorder (stable: ties stay nearest first)
+        if (s.def.pick == Zones::Pick::Weakest)
+        {
+            std::stable_sort(found.begin(), found.end(), [](const Candidate& a, const Candidate& b) { return a.health < b.health; });
+        }
+        else if (s.def.pick == Zones::Pick::Strongest)
+        {
+            std::stable_sort(found.begin(), found.end(), [](const Candidate& a, const Candidate& b) { return a.health > b.health; });
+        }
+        s.nextShot = now + std::max(s.def.interval, 0.05);
+        ++s.volleys;
+        ++g_volleysTotal;
+        const char* error = "";
+        if (s.def.emitterMuzzle)
+        {
+            PfxEmit::emit(s.def.emitterMuzzle, post, s.def.muzzleHeight, s.def.emitterScale, 0, error);
+        }
+        const size_t n = std::min<size_t>(found.size(), static_cast<size_t>(std::max(s.def.targets, 1)));
+        for (size_t k = 0; k < n; ++k)
+        {
+            const int amount = s.def.damageMin >= s.def.damageMax ? s.def.damageMin
+                                                                  : s.def.damageMin + std::rand() % (s.def.damageMax - s.def.damageMin + 1);
+            const Strike r = strike(owner, found[k].id, amount, s.def.experience, 2);
+            if (s.def.emitterShot)
+            {
+                World::Position none;
+                PfxEmit::emit(s.def.emitterShot, none, s.def.shotHeight, s.def.emitterScale, found[k].id, error);
+            }
+            if (r.hit)
+            {
+                ++s.hits;
+                ++g_hitsTotal;
+                s.damage += r.dealt;
+                if (r.killed)
+                {
+                    ++s.kills;
+                    ++g_killsTotal;
+                }
+            }
+        }
+    }
+
+    void processSentries(uintptr_t self, uint32_t id, const World::Position& at, double now)
+    {
+        for (size_t i = 0; i < g_sentries.size();)
+        {
+            Sentry& s = g_sentries[i];
+            World::Position post = s.def.at;
+            bool gone = s.until && now >= s.until;
+            if (!gone && s.def.body)
+            {
+                World::Object b;
+                gone = !World::object(s.def.body, b) || b.health <= 0;
+                post = b.position;
+            }
+            if (gone)
+            {
+                g_sentries.erase(g_sentries.begin() + static_cast<std::ptrdiff_t>(i));
+                continue;
+            }
+            ++i;
+            const uint32_t owner = s.def.owner ? s.def.owner : World::hero();
+            if (now < s.nextShot || at.layer != post.layer || id == owner || id == s.def.body)
+            {
+                continue;
+            }
+            const double dx = static_cast<double>(at.x) - post.x, dy = static_cast<double>(at.y) - post.y;
+            if (dx * dx + dy * dy > static_cast<double>(s.def.range) * s.def.range || !eligible(owner, self, s.def.affects))
+            {
+                continue;       // this creature is no target: nothing happens
+            }
+            fire(s, post, owner, now);
         }
     }
 
@@ -177,7 +325,11 @@ namespace
             }
             tick(z, self, id, now);
         }
-        g_any.store(!g_zones.empty(), std::memory_order_relaxed);
+        if (!g_sentries.empty())
+        {
+            processSentries(self, id, at, now);
+        }
+        g_any.store(!g_zones.empty() || !g_sentries.empty(), std::memory_order_relaxed);
     }
 
     uint64_t g_calls = 0;
@@ -259,7 +411,7 @@ bool Zones::cancel(uint32_t id)
         if (g_zones[i].id == id)
         {
             g_zones.erase(g_zones.begin() + static_cast<std::ptrdiff_t>(i));
-            g_any.store(!g_zones.empty(), std::memory_order_relaxed);
+            g_any.store(!g_zones.empty() || !g_sentries.empty(), std::memory_order_relaxed);
             return true;
         }
     }
@@ -269,6 +421,7 @@ bool Zones::cancel(uint32_t id)
 void Zones::clear()
 {
     g_zones.clear();
+    g_sentries.clear();
     g_any.store(false, std::memory_order_relaxed);
 }
 
@@ -289,6 +442,74 @@ std::vector<Zones::Info> Zones::list()
     }
     return out;
 }
+
+uint32_t Zones::createSentry(const SentryDef& def, const char*& error)
+{
+    if (!available() || !g_origMessage)
+    {
+        error = "sentries are not available (the addresses were not found)";
+        return 0;
+    }
+    if (!World::changesAllowed())
+    {
+        error = "sentries need a single player game";
+        return 0;
+    }
+    if (!(def.range > 0) || def.range > 5000 || def.duration < 0 || def.damageMax < def.damageMin || def.damageMin < 0 || def.targets < 1 ||
+        def.targets > 8 || !(def.interval > 0))
+    {
+        error = "a sentry needs a range above 0 (at most 5000), a duration of 0 or more, an interval above 0, 1 to 8 targets and 0 <= min <= max damage";
+        return 0;
+    }
+    if (g_sentries.size() >= 32)
+    {
+        error = "at most 32 sentries at once";
+        return 0;
+    }
+    Sentry s;
+    s.id = g_nextId++;
+    s.def = def;
+    s.until = def.duration > 0 ? nowSeconds() + def.duration : 0;
+    g_sentries.push_back(std::move(s));
+    g_any.store(true, std::memory_order_relaxed);
+    return g_sentries.back().id;
+}
+
+bool Zones::cancelSentry(uint32_t id)
+{
+    for (size_t i = 0; i < g_sentries.size(); ++i)
+    {
+        if (g_sentries[i].id == id)
+        {
+            g_sentries.erase(g_sentries.begin() + static_cast<std::ptrdiff_t>(i));
+            g_any.store(!g_zones.empty() || !g_sentries.empty(), std::memory_order_relaxed);
+            return true;
+        }
+    }
+    return false;
+}
+
+std::vector<Zones::SentryInfo> Zones::sentries()
+{
+    std::vector<SentryInfo> out;
+    const double now = nowSeconds();
+    for (const Sentry& s : g_sentries)
+    {
+        SentryInfo i;
+        i.id = s.id;
+        i.def = s.def;
+        i.remaining = s.until ? std::max(0.0, s.until - now) : 0;
+        i.volleys = s.volleys;
+        i.hits = s.hits;
+        i.kills = s.kills;
+        i.damage = s.damage;
+        out.push_back(i);
+    }
+    return out;
+}
+
+uint64_t Zones::volleysTotal() { return g_volleysTotal; }
+uint64_t Zones::hitsTotal() { return g_hitsTotal; }
 
 uint64_t Zones::updatesSeen() { return g_calls * 1000000 + g_updates; }
 uint64_t Zones::ticksTotal() { return g_ticksTotal; }

@@ -707,15 +707,86 @@ namespace LuaNative
         }
         return 1;
     }
+    // native.sentry_create{owner, body, x, y, layer, range, duration, interval, min, max, targets, pick = 0 nearest | 1 weakest | 2 strongest,
+    // affects, experience, emitter_shot, emitter_muzzle, emitter_scale, muzzle_height, shot_height} -> id | nil, message
+    // native.sentry_cancel(id) -> bool; native.sentry_list() -> {{id, owner, body, x, y, range, remaining, volleys, hits, kills, damage}, ...}
+    int nativeSentryCreate(lua_State* L)
+    {
+        luaL_checktype(L, 1, LUA_TTABLE);
+        Zones::SentryDef d;
+        d.owner = static_cast<uint32_t>(numField(L, 1, "owner", 0));
+        d.body = static_cast<uint32_t>(numField(L, 1, "body", 0));
+        d.at.x = static_cast<int32_t>(numField(L, 1, "x", 0));
+        d.at.y = static_cast<int32_t>(numField(L, 1, "y", 0));
+        d.at.layer = static_cast<uint8_t>(numField(L, 1, "layer", 0));
+        d.range = numField(L, 1, "range", 400);
+        d.duration = numField(L, 1, "duration", 0);
+        d.interval = numField(L, 1, "interval", 1.5f);
+        d.damageMin = static_cast<int>(numField(L, 1, "min", 20));
+        d.damageMax = static_cast<int>(numField(L, 1, "max", static_cast<float>(d.damageMin)));
+        d.targets = static_cast<int>(numField(L, 1, "targets", 1));
+        d.pick = static_cast<Zones::Pick>(std::clamp(static_cast<int>(numField(L, 1, "pick", 0)), 0, 2));
+        d.affects = static_cast<Zones::Affects>(std::clamp(static_cast<int>(numField(L, 1, "affects", 0)), 0, 2));
+        d.experience = numField(L, 1, "experience", 1) != 0;
+        d.emitterShot = static_cast<uint32_t>(numField(L, 1, "emitter_shot", 0));
+        d.emitterMuzzle = static_cast<uint32_t>(numField(L, 1, "emitter_muzzle", 0));
+        d.emitterScale = numField(L, 1, "emitter_scale", 1);
+        d.muzzleHeight = numField(L, 1, "muzzle_height", 40);
+        d.shotHeight = numField(L, 1, "shot_height", 30);
+        const char* error = nullptr;
+        const uint32_t id = Zones::createSentry(d, error);
+        if (!id)
+        {
+            return pushFailure(L, error);
+        }
+        lua_pushnumber(L, id);
+        return 1;
+    }
+    int nativeSentryCancel(lua_State* L)
+    {
+        lua_pushboolean(L, Zones::cancelSentry(static_cast<uint32_t>(luaL_checknumber(L, 1))));
+        return 1;
+    }
+    int nativeSentryList(lua_State* L)
+    {
+        const auto list = Zones::sentries();
+        lua_createtable(L, static_cast<int>(list.size()), 0);
+        int n = 0;
+        for (const Zones::SentryInfo& z : list)
+        {
+            lua_createtable(L, 0, 11);
+            const auto num = [L](const char* k, double v) {
+                lua_pushnumber(L, v);
+                lua_setfield(L, -2, k);
+            };
+            num("id", z.id);
+            num("owner", z.def.owner);
+            num("body", z.def.body);
+            num("x", z.def.at.x);
+            num("y", z.def.at.y);
+            num("range", z.def.range);
+            num("remaining", z.remaining);
+            num("volleys", static_cast<double>(z.volleys));
+            num("hits", static_cast<double>(z.hits));
+            num("kills", static_cast<double>(z.kills));
+            num("damage", static_cast<double>(z.damage));
+            lua_rawseti(L, -2, ++n);
+        }
+        return 1;
+    }
     int nativeZoneStats(lua_State* L)
     {
-        lua_createtable(L, 0, 3);
+        lua_createtable(L, 0, 5);
         lua_pushnumber(L, static_cast<lua_Number>(Zones::updatesSeen()));
         lua_setfield(L, -2, "updates");
         lua_pushnumber(L, static_cast<lua_Number>(Zones::ticksTotal()));
         lua_setfield(L, -2, "ticks");
         lua_pushnumber(L, static_cast<lua_Number>(Zones::killsTotal()));
         lua_setfield(L, -2, "kills");
+        lua_pushnumber(L, static_cast<lua_Number>(Zones::volleysTotal()));
+        lua_setfield(L, -2, "volleys");
+        lua_pushnumber(L, static_cast<lua_Number>(Zones::hitsTotal()));
+        lua_setfield(L, -2, "hits");
         return 1;
     }
 
@@ -1575,6 +1646,9 @@ namespace LuaNative
             {"zone_clear", nativeZoneClear},
             {"zone_list", nativeZoneList},
             {"zone_stats", nativeZoneStats},
+            {"sentry_create", nativeSentryCreate},
+            {"sentry_cancel", nativeSentryCancel},
+            {"sentry_list", nativeSentryList},
             {"alias_create", nativeAliasCreate},
             {"alias_remove", nativeAliasRemove},
             {"alias_link", nativeAliasLink},
