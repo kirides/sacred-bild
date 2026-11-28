@@ -7,6 +7,8 @@ local res = {passed = 0, failed = 0}
 local function check(n, ok, d) if ok then res.passed = res.passed + 1 else res.failed = res.failed + 1 end print((ok and 'PASS ' or 'FAIL ') .. n .. (d ~= nil and (': ' .. tostring(d)) or '')) end
 local RF, RM, AF = B.STATS.damage_max_poison, B.STATS.resist_poison, B.FACTORS.armor_factor   -- values the base items do not touch
 local K = W.ENUMS.item_kind
+local stats_events = {}
+gear.on('creature.stats', function(e) stats_events[e.id] = (stats_events[e.id] or 0) + 1 end)
 
 local function base_of(word, kind)
   for _, r in ipairs(gear.data.object_types:search(word, 60)) do
@@ -47,6 +49,25 @@ gear.task(function()
   check('three pieces: damage stays', math.abs(f3[RF] - f2[RF]) < 1, f3[RF] - f0[RF])
   check('three pieces: +60 resistance', math.abs(f3[RM] - f2[RM] - 60) < 1, f3[RM] - f0[RM])
   check('three pieces: armour x1.5', math.abs(f3[AF] - f0[AF] * 1.5) < 0.01, f0[AF] .. ' -> ' .. f3[AF])
+  -- no feedback: once the three tiers are in, the creature's values stop being worked out anew (a set buff -> recalc -> look at it again must end)
+  gear.wait(1)
+  local n1 = stats_events[wolf.id] or 0
+  gear.wait(2)
+  local n2 = stats_events[wolf.id] or 0
+  check('no feedback loop: no recalc events once settled', n2 == n1, n2 - n1 .. ' more in 2 s')
+  check('few recalcs in total for 3 equips', n1 <= 20, n1)
+  -- a hostile rule that strips the set buff on every recalc: the guard must stop the ping-pong and the game must stay up
+  local before = stats_events[wolf.id] or 0
+  local h = gear.on('creature.stats', function(e) if e.id == wolf.id then B.remove(wolf, 'sets:ember:2') end end)
+  B.remove(wolf, 'sets:ember:2')   -- starts it: the set puts the buff back, the rule takes it away ...
+  gear.wait(3)
+  local flips = (stats_events[wolf.id] or 0) - before
+  check('ping-pong with a hostile rule is cut off', flips > 0 and flips < 150, flips .. ' recalcs in 3 s')
+  gear.off(h)
+  gear.wait(6)   -- the guard's quiet time is over
+  S.refresh(wolf)
+  gear.wait(1)
+  check('set bonus is back once the rule is gone', math.abs(B.fields(wolf)[RF] - f0[RF] - 40) < 1, B.fields(wolf)[RF] - f0[RF])
   local act = S.active(wolf)
   check('active lists the set', #act == 1 and act[1].count == 3, #act)
   -- The panel beside the item tooltip: the three pieces in the backpack, the cursor sweeps the open inventory until the game
