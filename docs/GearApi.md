@@ -1740,6 +1740,33 @@ Sends the creature the message a drunk potion sends its drinker, so a mod can gi
 - returns `ok` `boolean?`
 - returns `error` `string?`
 
+### GearEffectEntry
+
+| Field | Type | |
+|---|---|---|
+| `effect` | `integer` | The entry's kind (1 and 2 are the two entries the War Cry art leaves). |
+| `value` | `number` | The entry's value. |
+| `scale` | `number` | The entry's second number (a duration factor). |
+| `source` | `integer` | The ability that put the entry there (1089, War Cry). |
+
+#### `creature:effects() -> GearEffectEntry[]?, string?`
+
+The entries of the creature's effect list, the timed effects arts and spells leave on it (the list the `effect.add` event walks). Nil and a message when the creature is gone.
+
+- returns `entries` `GearEffectEntry[]?`
+- returns `error` `string?`
+
+#### `creature:add_effect(effect, value, scale, source) -> boolean?, string?`
+
+Puts one entry in the creature's effect list with the engine's own function (what the War Cry art calls for its caster and each follower), then the creature's values are worked out again. To copy an entry another creature has, pass the fields `effects()` gave.
+
+- `effect`: `integer`
+- `value`: `number`
+- `scale`: `number`
+- `source`: `integer`
+- returns `ok` `boolean?`
+- returns `error` `string?`
+
 #### `creature:level() -> integer?`
 
 - returns `integer?`

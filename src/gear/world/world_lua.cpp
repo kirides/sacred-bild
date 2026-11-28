@@ -226,6 +226,120 @@ namespace LuaNative
         return 1;
     }
 
+    // One entry of a stats block's effect list (stats +0x11A..+0x11E, 0x20 bytes each; see cStats_addEffect).
+    struct EffectEntry
+    {
+        uint32_t type;
+        float value, scale;
+        uint32_t source;
+    };
+
+    // The entries of the creature's effect list; false when its memory is not readable.
+    bool readEffects(uintptr_t creature, std::vector<EffectEntry>& out)
+    {
+        __try
+        {
+            const uintptr_t stats = creature + 0x3A8;
+            const uintptr_t begin = *reinterpret_cast<const uintptr_t*>(stats + 0x11A);
+            const uintptr_t end = *reinterpret_cast<const uintptr_t*>(stats + 0x11E);
+            if (!begin || end < begin || (end - begin) / 0x20 > 512)
+            {
+                return end == begin;
+            }
+            for (uintptr_t at = begin; at < end; at += 0x20)
+            {
+                EffectEntry e{};
+                e.type = *reinterpret_cast<const uint32_t*>(at);
+                e.value = *reinterpret_cast<const float*>(at + 0x14);
+                e.scale = *reinterpret_cast<const float*>(at + 0x18);
+                e.source = *reinterpret_cast<const uint32_t*>(at + 0x1C);
+                out.push_back(e);
+            }
+            return true;
+        }
+        __except (EXCEPTION_EXECUTE_HANDLER)
+        {
+            return false;
+        }
+    }
+
+    int callAddEffect(uintptr_t creature, uint32_t type, float value, float scale, uint32_t source)
+    {
+        __try
+        {
+            Gear::Addr::cStats_addEffect(reinterpret_cast<void*>(creature + 0x3A8), type, 0, value, scale, source, 0, 0, 0);
+            return 1;
+        }
+        __except (EXCEPTION_EXECUTE_HANDLER)
+        {
+            return -1;
+        }
+    }
+
+    // native.creature_effects(id) -> { {effect, value, scale, source}, ... } | nil, message
+    int nativeCreatureEffects(lua_State* L)
+    {
+        const uint32_t id = checkId(L, 1);
+        World::Object o;
+        const uintptr_t creature = World::objectAddress(id);
+        if (!id || !creature || !World::object(id, o) || !o.creature)
+        {
+            return pushFailure(L, "no such creature");
+        }
+        std::vector<EffectEntry> list;
+        if (!readEffects(creature, list))
+        {
+            return pushFailure(L, "the effect list is not readable");
+        }
+        lua_createtable(L, static_cast<int>(list.size()), 0);
+        int n = 0;
+        for (const EffectEntry& e : list)
+        {
+            lua_createtable(L, 0, 4);
+            lua_pushinteger(L, e.type);
+            lua_setfield(L, -2, "effect");
+            lua_pushnumber(L, e.value);
+            lua_setfield(L, -2, "value");
+            lua_pushnumber(L, e.scale);
+            lua_setfield(L, -2, "scale");
+            lua_pushinteger(L, e.source);
+            lua_setfield(L, -2, "source");
+            lua_rawseti(L, -2, ++n);
+        }
+        return 1;
+    }
+
+    // native.creature_add_effect(id, effect, value, scale, source) -> true | nil, message
+    int nativeCreatureAddEffect(lua_State* L)
+    {
+        const uint32_t id = checkId(L, 1);
+        const lua_Number effect = luaL_checknumber(L, 2);
+        const lua_Number value = luaL_checknumber(L, 3);
+        const lua_Number scale = luaL_checknumber(L, 4);
+        const lua_Number source = luaL_checknumber(L, 5);
+        World::Object o;
+        const uintptr_t creature = World::objectAddress(id);
+        if (!id || !creature || !World::object(id, o) || !o.creature)
+        {
+            return pushFailure(L, "no such creature");
+        }
+        if (!Gear::Addr::cStats_addEffect)
+        {
+            return pushFailure(L, "this game build has no effect list function");
+        }
+        if (!(effect >= 0 && effect < 256) || !(source >= 0 && source < 65536))
+        {
+            return pushFailure(L, "effect or source out of range");
+        }
+        if (callAddEffect(creature, static_cast<uint32_t>(effect), static_cast<float>(value), static_cast<float>(scale),
+                          static_cast<uint32_t>(source)) != 1)
+        {
+            return pushFailure(L, "the game faulted");
+        }
+        lua_pushboolean(L, 1);
+        return 1;
+    }
+
     // native.creature_raise(id, ability, levels) -> true | nil, message
     int nativeCreatureRaise(lua_State* L)
     {
@@ -1198,6 +1312,8 @@ namespace LuaNative
             {"open_teleporter", nativeOpenTeleporter},
             {"show_text", nativeShowText},
             {"creature_effect", nativeCreatureEffect},
+            {"creature_effects", nativeCreatureEffects},
+            {"creature_add_effect", nativeCreatureAddEffect},
             {"creature_raise", nativeCreatureRaise},
             {"kill_recorded_active", nativeKillRecordedActive},
             {"potion_pick_active", nativePotionPickActive},

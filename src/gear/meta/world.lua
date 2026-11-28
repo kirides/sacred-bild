@@ -456,6 +456,28 @@ function Creature:casting() end
 ---@return string? error
 function Creature:apply_effect(effect, value) end
 
+---@class GearEffectEntry
+---@field effect integer The entry's kind (1 and 2 are the two entries the War Cry art leaves).
+---@field value number The entry's value.
+---@field scale number The entry's second number (a duration factor).
+---@field source integer The ability that put the entry there (1089, War Cry).
+
+--- The entries of the creature's effect list, the timed effects arts and spells leave on it (the list the `effect.add` event walks). Nil and a
+--- message when the creature is gone.
+---@return GearEffectEntry[]? entries
+---@return string? error
+function Creature:effects() end
+
+--- Puts one entry in the creature's effect list with the engine's own function (what the War Cry art calls for its caster and each follower),
+--- then the creature's values are worked out again. To copy an entry another creature has, pass the fields `effects()` gave.
+---@param effect integer
+---@param value number
+---@param scale number
+---@param source integer
+---@return boolean? ok
+---@return string? error
+function Creature:add_effect(effect, value, scale, source) end
+
 ---@return integer?
 function Creature:level() end
 

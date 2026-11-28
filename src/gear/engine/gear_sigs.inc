@@ -115,6 +115,7 @@ static const Sig::Entry kGearSigs[] = {
     {"cCreature_weaponKind", "53 55 56 8B F1 57 33 FF 8B 86 D4 01 00 00", 0, Sig::Take::Match, &Gear::Addr::cCreature_weaponKind}, // 00546F80, 00546DF0
     {"cCreature_refreshMotions", "64 A1 00 00 00 00 6A FF 68 ?? ?? ?? ?? 50 8A 44 24 14", 0, Sig::Take::Match, &Gear::Addr::cCreature_refreshMotions}, // 0054E6D0, 0054E540
     {"cStats_recalc", "6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 64 89 25 00 00 00 00 81 EC 28 02 00 00", 0, Sig::Take::Match, &Gear::Addr::cStats_recalc}, // 005796A0, 00579560
+    {"cStats_addEffect", "64 A1 00 00 00 00 6A FF 68 ?? ?? ?? ?? 50 8B 44 24 20", 0, Sig::Take::Match, &Gear::Addr::cStats_addEffect}, // 00582D50, 00582C10
     {"textResources_set", "6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 64 89 25 00 00 00 00 51 53 55 56 57 8B 44 24 24 33 DB", 0, Sig::Take::Match, &Gear::Addr::textResources_set}, // 00672A60, 00672D40
     {"cStats_initSpells", "83 EC 10 53 55 8B 6C 24 1C 56 57 33 FF", 0, Sig::Take::Match, &Gear::Addr::cStats_initSpells}, // 0055FC00, 0055FAC0
     {"cStats_setCombo", "51 53 8B D9 8B 0D ?? ?? ?? ?? 56 8B 43 08 50 E8 ?? ?? ?? ??", 0, Sig::Take::Match, &Gear::Addr::cStats_setCombo}, // 005813D0, 00581290

@@ -255,6 +255,10 @@ GEAR = [
     # A stats block works out the combat values anew (thiscall (stats, 0, 1), ret 8): zeroes the resistances, damage
     # bonuses and factors (floats at +0x66 .. +0xF2) and adds up level, items and buffs. Gear buffs add theirs after it.
     ('cStats_recalc', 0x005796A0, 'func'),
+    # cStats::addEffect (thiscall (type, 0, value, scale, source ability, 0, 0, 0), ret 0x20): puts one entry in the stats' effect list
+    # (+0x11A..+0x11E, 0x20 bytes each: +0 type, +0x14 value, +0x18 scale, +0x1C source) and works the values out again; the War Cry
+    # art (0x514790) calls it for the caster and each follower (src/gear/world/world_lua.cpp, creature:add_effect).
+    ('cStats_addEffect', 0x00582D50, 'func'),
     # A text resource's new text (stdcall (id, wchar begin, end, capacity end), ret 0x10; takes the buffer, which it frees
     # with the engine's allocator): the network lobby names the heroes so (0x7EDC50, ids 0x2700 + slot - 1).
     ('textResources_set', 0x00672A60, 'func'),
