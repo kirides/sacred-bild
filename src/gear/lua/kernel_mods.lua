@@ -1663,6 +1663,8 @@ local function make_env(mod)
         if event == 'combat.constant' then native.combat_constant_active(true) end
         if event == 'creature.ability' then native.creature_ability_active(true) end
         if event == 'creature.created' then native.created_active(true) end
+        if event == 'item.equip' or event == 'item.unequip' then native.equip_active(true) end
+        if event == 'creature.stats' then native.recalc_active(true) end
         if event == 'ability.route' then native.route_active(true) end
         if event == 'rune.usable' then native.usable_active(true) end
         if event == 'pfx.select' then kernel.pfx.refresh() end
@@ -1691,6 +1693,9 @@ local function make_env(mod)
         if h.event == 'combat.constant' and #list == 0 then native.combat_constant_active(false) end
         if h.event == 'creature.ability' and #list == 0 then native.creature_ability_active(false) end
         if h.event == 'creature.created' and #list == 0 then native.created_active(false) end
+        if h.event == 'creature.stats' and #list == 0 then native.recalc_active(false) end
+        if (h.event == 'item.equip' or h.event == 'item.unequip')
+            and #(handlers['item.equip'] or {}) == 0 and #(handlers['item.unequip'] or {}) == 0 then native.equip_active(false) end
         if h.event == 'ability.route' and #list == 0 then native.route_active(false) end
         if h.event == 'rune.usable' and #list == 0 then native.usable_active(false) end
         if h.event == 'pfx.select' then kernel.pfx.refresh() end
@@ -1726,7 +1731,7 @@ local function make_env(mod)
     env.gear = gear
     -- The libraries shipped in the DLL (lua/<name>.lua): each is run in this mod's environment the first time the mod
     -- touches gear.<name>, so a mod that never uses one pays nothing for it.
-    local LIBRARIES = {lookup = true, fmt = true, toast = true, store = true, kit = true, npc = true}
+    local LIBRARIES = {lookup = true, fmt = true, toast = true, store = true, kit = true, npc = true, sets = true}
     local library_failed = {}
     setmetatable(gear, {__index = function(t, name)
         if not LIBRARIES[name] or library_failed[name] then return nil end
@@ -2903,6 +2908,32 @@ function kernel.poll_created()
     native.created_suppress(false)
 end
 
+-- `item.equip` / `item.unequip`: what creatures put on and took off since the last tick (src/gear/items/equipevents.cpp), in the order it
+-- happened. Only polled while a mod listens.
+function kernel.poll_equip()
+    local on, off = handlers['item.equip'], handlers['item.unequip']
+    if (not on or #on == 0) and (not off or #off == 0) then return end
+    for _, c in ipairs(native.take_equip()) do
+        local ok, err = pcall(kernel.dispatch, c.equip and 'item.equip' or 'item.unequip', {
+            creature = wrap(c.creature), id = c.creature, slot = c.slot, item_id = c.item, item = world.item(c.item), type = c.type,
+        })
+        if not ok then native.log('item.equip: ' .. tostring(err)) end
+    end
+end
+
+-- `creature.stats`: the creatures whose values the engine worked out anew (cStats::recalc) since the last tick, each once. Only while a mod listens.
+function kernel.poll_recalc()
+    local list = handlers['creature.stats']
+    if not list or #list == 0 then return end
+    for _, id in ipairs(native.take_recalc()) do
+        local c = world.object(id)
+        if c then
+            local ok, err = pcall(kernel.dispatch, 'creature.stats', {creature = wrap(id), id = id})
+            if not ok then native.log('creature.stats: ' .. tostring(err)) end
+        end
+    end
+end
+
 function kernel.poll_kills()
     while true do
         local k = native.net_kill and native.net_kill()
@@ -3012,6 +3043,10 @@ function kernel.tick(dt)
     if pr then pr.mark('kernel.poll_kills') end
     kernel.poll_created()
     if pr then pr.mark('kernel.poll_created') end
+    kernel.poll_equip()
+    if pr then pr.mark('kernel.poll_equip') end
+    kernel.poll_recalc()
+    if pr then pr.mark('kernel.poll_recalc') end
     kernel.boss.poll()
     if pr then pr.mark('kernel.boss.poll') end
     kernel.buffs.poll()

@@ -1,0 +1,1 @@
+return {id = 'settest', name = 'Item set test', version = '0.1.0', author = 'Sacred Gear', description = 'An automation run: gear.sets with three own item types worn by a wolf.', automation = true, config = {}}

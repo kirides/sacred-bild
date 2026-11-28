@@ -78,6 +78,7 @@ of `gear.config` (declare your own with `---@type {my_setting: number}` on a loc
 - [World (gear.world)](#world-gearworld)
 - [Party (gear.party)](#party-gearparty)
 - [Buffs (gear.buffs)](#buffs-gearbuffs)
+- [Item sets (gear.sets)](#item-sets-gearsets)
 - [Skill effects (gear.pfx)](#skill-effects-gearpfx)
 - [Classes (gear.classes)](#classes-gearclasses)
 - [Models (gear.models)](#models-gearmodels)
@@ -162,6 +163,9 @@ of `gear.config` (declare your own with `---@type {my_setting: number}` on a loc
 | `'rune.usable'` | A hero type is checked for the class mask of an ability (reading a rune): `(type, ability, vanilla)`; return true or false, or nil to leave it. |
 | `'pfx.select'` | An art or spell is making an effect (the engine sets up an effect object of type `fx`): `(ctx)`, see `GearPfxContext`; return the id of a `gear.pfx` variant to use, or nil for the engine's own look. Asked for every effect while a handler exists, so keep it short. |
 | `'item.use'` | A potion is drunk: `(e)`, see `GearItemUse`; return `'consume'` (no effect, the potion is used up as ever), `'keep'` (no effect, the potion stays; the drinking sound plays) or nil (the engine's effect). Not asked while Lua code itself runs, so a drink a mod starts (`creature:drink_potion`) has the engine's effect. |
+| `'item.equip'` | A creature put an item on (any hero, mercenary or monster: the equipment window, a double click, the weapon keys, the engine giving a creature its gear): `(e)`, see `GearEquipChange`. Delivered on the next tick, in the order it happened; equipping over a worn item raises `item.unequip` for the old one first. |
+| `'item.unequip'` | A creature took an item off (it goes to the backpack, the cursor or the ground, or is replaced): `(e)`, see `GearEquipChange`. |
+| `'creature.stats'` | The engine worked out a creature's combat values anew (a change of items, a level, a buff, a loaded savegame that restored its equipment): `(e)`, see `GearCreatureStats`. Delivered on the next tick, once per creature however often it happened. |
 | `'creature.created'` | The engine's own code created a creature (a sector filled with its spawn table, a script, a respawn): `(e)`, see `GearCreatureCreated`. Delivered on the next tick, so the creature is complete. Not for creatures `gear.world.spawn` makes, nor for those a savegame loads. |
 | `'creature.ability'` | The creature AI picks the ability (skill or spell id) a creature uses; a handler may return another id. |
 | `'level.factor'` | The engine asks for the integer factor of a level (a hook inside its own code; the first handler that returns a number answers). |
@@ -195,6 +199,28 @@ What the `potion.pick` event gets: the arguments of the engine's potion picker a
 | `tier` | `integer` | -1, or 0 to 5 to force the tier (5 healing, 4 concentration, 3 antidote, 2 hell's blood, 1 and 0 mentor in the game's table). |
 | `address` | `integer` | The caller's return address (English Sacred.exe). |
 | `site` | `string` | The caller's name: 'merchant.first' (the stock of a merchant the window did not show last), 'merchant.reopen', 'merchant.refresh', 'merchant.wrapper', 'merchant.helper', 'death.drop', 'loot', 'loot.other'; nil for another caller. (optional) |
+
+### GearEquipChange
+
+What the `item.equip` and `item.unequip` events get.
+
+| Field | Type | |
+|---|---|---|
+| `creature` | `Creature` | Who wears or wore it. |
+| `id` | `integer` | Its object id. |
+| `slot` | `integer` | The equipment slot 0 to 18 (`gear.world.ENUMS.equipment_slot`). |
+| `item` | `GearItem` | The item as it is now (nil when it is already gone). (optional) |
+| `item_id` | `integer` | The item's object id. |
+| `type` | `integer` | The item's object type id (also when the item is gone). |
+
+### GearCreatureStats
+
+What the `creature.stats` event gets.
+
+| Field | Type | |
+|---|---|---|
+| `creature` | `Creature` |  |
+| `id` | `integer` | Its object id. |
 
 ### GearCreatureCreated
 
@@ -329,6 +355,7 @@ The files below a folder that the layers provide (not the loose files on disk), 
 | `lookup` | `GearLookup` | Finding things of the game (items, creatures, abilities, a mod's own kinds) by a few letters, with a picker window. |
 | `fmt` | `GearFmt` | Numbers, times and texts made ready to show (thousands, clocks, cut to a length, markup removed). |
 | `kit` | `GearKit` | The core widgets of RmlUi screens as markup (window, tabs, buttons, check boxes, sliders, rows, bars, lists, a confirm dialog); the same classes work in Gear's plain look and in the theme mods. |
+| `sets` | `GearSets` | Item sets: bonuses for two, three, four ... worn pieces of a set of items, with the set's pieces and bonuses listed beside the item tooltip. |
 | `npc` | `GearNpc` | Custom NPCs made of the game's own models: a name, dialog pages whose buttons mods react to, a daily routine. |
 | `toast` | `GearToast` | Short messages that stack up on the screen and fade; the layout editor moves them. |
 | `events` | `GearEvents` | Hooks between mods: declare the custom events the mod emits, list what is declared. |
@@ -397,6 +424,9 @@ Forms:
 - `fun(event: 'rune.usable', fn: fun(type: integer, ability: integer, vanilla: boolean): boolean?): GearHandler`
 - `fun(event: 'pfx.select', fn: fun(ctx: GearPfxContext): integer?): GearHandler`
 - `fun(event: 'item.use', fn: fun(e: GearItemUse): ('consume'|'keep')?): GearHandler`
+- `fun(event: 'item.equip', fn: fun(e: GearEquipChange)): GearHandler`
+- `fun(event: 'item.unequip', fn: fun(e: GearEquipChange)): GearHandler`
+- `fun(event: 'creature.stats', fn: fun(e: GearCreatureStats)): GearHandler`
 - `fun(event: 'creature.created', fn: fun(e: GearCreatureCreated)): GearHandler`
 - `fun(event: 'creature.ability', fn: fun(type: integer, vanilla: integer, index: integer, address: integer): integer?): GearHandler`
 - `fun(event: 'level.factor', fn: fun(level: number, site: integer): number?): GearHandler`
@@ -2470,6 +2500,117 @@ Ends one of its Gear buffs (`gear.buffs.remove`).
 
 - `key`: `string`
 - returns `found` `boolean`
+
+## Item sets (gear.sets)
+
+A set is a list of item types (the game's own, or your own made with `gear.inv.define_type`) with bonuses for two, three, four ... worn pieces, like the game's own set items. The game's bonuses are code that no mod can extend, so Gear does it: when the engine works a creature's values out anew (`creature.stats`: items put on or taken off, a savegame that restores a hero's equipment, a level) and when a set is defined, it counts the pieces of each set the creature wears and keeps one Gear buff (`gear.buffs`) for each tier reached (nothing polls); the bonuses of the lower tiers stay while a higher one is reached. Bonuses are what a buff can do: resistances, damage, factors, speeds, an overlay. A panel beside the game's item tooltip names the set and lists its pieces (the worn ones green) and its bonuses (the reached ones green); `gear.sets.panel(false)` turns it off. Only different piece types count: two worn rings of one type are one piece. The library is shipped in the DLL (`src/gear/lua/sets.lua`) and runs once per mod, the first time the mod uses `gear.sets`. Test: `src/gear/examples/settest`.
+
+### GearSetPiece
+
+A piece of a set: an item type, or a table that also gives the name the panel shows for it.
+
+`integer|{type: integer, name: string?}`
+
+### GearSetBonus
+
+What a set bonus does: a buff body (see `gear.buffs.define`) and an optional text for the panel.
+
+| Field | Type | |
+|---|---|---|
+| `stats` | `table<string\|integer, number>` |  (optional) |
+| `factors` | `table<string\|integer, number>` |  (optional) |
+| `speeds` | `table<string\|integer, number>` |  (optional) |
+| `speed_factors` | `table<string\|integer, number>` |  (optional) |
+| `overlay` | `string\|integer` |  (optional) |
+| `text` | `string\|string[]` | The panel's words for it (default: one generated line per value, "+40 fire resistance"). (optional) |
+
+### GearSetDef
+
+The definition `define` takes.
+
+| Field | Type | |
+|---|---|---|
+| `id` | `string` | Yours alone, kept stable. |
+| `name` | `string` | The set's name in the panel. (optional) |
+| `pieces` | `GearSetPiece[]` |  |
+| `bonuses` | `table<integer, GearSetBonus>` | By the number of worn pieces (1 to the number of pieces). |
+| `color` | `integer` | The name's colour in the panel (0xAARRGGBB). (optional) |
+
+### GearSet
+
+A set as defined.
+
+| Field | Type | |
+|---|---|---|
+| `id` | `string` |  |
+| `name` | `string` |  |
+| `pieces` | `integer[]` | The item types. |
+| `names` | `table<integer, string?>` | The panel's names of the pieces. |
+| `tiers` | `{count: integer, lines: string[], buff: string}[]` | In ascending order of `count`. |
+
+### GearSetWorn
+
+A set a hero wears pieces of.
+
+| Field | Type | |
+|---|---|---|
+| `set` | `GearSet` |  |
+| `count` | `integer` |  |
+| `pieces` | `integer[]` | The item types worn. |
+
+### GearSets
+
+Reached as `gear.sets`.
+
+Item sets.
+
+#### `gear.sets.define(def) -> GearSet`
+
+Defines (or redefines) a set. A piece belongs to one set: a later set that lists it takes it over. Also defines the Gear buffs of the tiers (`set_<id>_<count>`). Define sets every time the mod starts.
+
+- `def`: `GearSetDef`
+- returns `GearSet`
+
+#### `gear.sets.of(type) -> GearSet?`
+
+The set an item type belongs to, or nil.
+
+- `type`: `integer`
+- returns `GearSet?`
+
+#### `gear.sets.definitions() -> GearSet[]`
+
+The sets that are defined (by every mod), in the order they were defined.
+
+- returns `GearSet[]`
+
+#### `gear.sets.count(creature, set) -> integer, integer[]`
+
+How many pieces of a set a creature wears (as of now), and which (item types).
+
+- `creature`: `Creature`
+- `set`: `string|GearSet`
+- returns `count` `integer`
+- returns `pieces` `integer[]`
+
+#### `gear.sets.active(creature) -> GearSetWorn[]`
+
+The sets a hero wears at least one piece of, as of the last poll.
+
+- `creature`: `Creature`
+- returns `GearSetWorn[]`
+
+#### `gear.sets.refresh(creature)`
+
+Puts the bonuses of `creature` (or, without one, of the player's heroes and mercenaries) in line with what it wears now. Everything that changes worn items through the engine does this by itself; call it for a creature given gear with `creature:carry`, which raises no event.
+
+- `creature`: `Creature` (optional)
+
+#### `gear.sets.panel(on)`
+
+Turns the panel beside the item tooltip on or off (default on).
+
+- `on`: `boolean`
 
 ## Skill effects (gear.pfx)
 

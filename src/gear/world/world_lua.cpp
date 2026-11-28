@@ -5,6 +5,7 @@
 #include "chat.h"
 #include "world/classes.h"
 #include "items/itemuse.h"
+#include "items/equipevents.h"
 #include "items/drops.h"
 #include "gamecfg.h"
 #include "gear.h"
@@ -150,6 +151,37 @@ namespace LuaNative
             return pushFailure(L, error);
         }
         lua_pushboolean(L, 1);
+        return 1;
+    }
+
+    // native.equip_active(bool): whether some mod handles `item.equip` or `item.unequip` (the engine's equip and unequip are recorded only then)
+    int nativeEquipActive(lua_State* L)
+    {
+        EquipEvents::setActive(lua_toboolean(L, 1) != 0);
+        return 0;
+    }
+
+    // native.take_equip() -> {{creature, slot, item, type, equip}, ...}: the changes of worn items since the last call
+    int nativeTakeEquip(lua_State* L)
+    {
+        const std::vector<EquipEvents::Change> list = EquipEvents::take();
+        lua_createtable(L, static_cast<int>(list.size()), 0);
+        int n = 0;
+        for (const EquipEvents::Change& c : list)
+        {
+            lua_createtable(L, 0, 5);
+            lua_pushnumber(L, c.creature);
+            lua_setfield(L, -2, "creature");
+            lua_pushnumber(L, c.slot);
+            lua_setfield(L, -2, "slot");
+            lua_pushnumber(L, c.item);
+            lua_setfield(L, -2, "item");
+            lua_pushnumber(L, c.type);
+            lua_setfield(L, -2, "type");
+            lua_pushboolean(L, c.equip ? 1 : 0);
+            lua_setfield(L, -2, "equip");
+            lua_rawseti(L, -2, ++n);
+        }
         return 1;
     }
 
@@ -1439,6 +1471,8 @@ namespace LuaNative
             {"creature_learn", nativeCreatureLearn},
             {"creature_forget", nativeCreatureForget},
             {"item_use_active", nativeItemUseActive},
+            {"equip_active", nativeEquipActive},
+            {"take_equip", nativeTakeEquip},
             {"portals", nativePortals},
             {"open_teleporter", nativeOpenTeleporter},
             {"show_text", nativeShowText},

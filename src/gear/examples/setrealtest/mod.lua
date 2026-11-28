@@ -1,0 +1,1 @@
+return {id = 'setrealtest', name = 'Item set test on the hero', version = '0.1.0', author = 'Sacred Gear', description = 'An automation run: gear.sets with the hero\'s own weapon and shield; weapon switches, savegames and reloads.', automation = true, config = {}}

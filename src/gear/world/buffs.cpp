@@ -7,6 +7,9 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <atomic>
+#include <mutex>
+#include <set>
 #include <cmath>
 #include <cstring>
 #include <map>
@@ -143,9 +146,33 @@ namespace
         }
     }
 
+    // The creatures whose values the engine worked out anew since the last takeRecalced() (the event `creature.stats`), each once.
+    std::atomic<bool> g_recalcActive{false};
+    std::mutex g_recalcLock;
+    std::set<uint32_t> g_recalced;
+    constexpr size_t kRecalcMax = 4096;
+
+    void noteRecalc(uintptr_t stats)
+    {
+        uintptr_t owner = 0;
+        uint32_t id = 0;
+        if (readAt(stats, kStatsOwner, owner) && readAt(owner, kId, id) && id)
+        {
+            std::lock_guard<std::mutex> lock(g_recalcLock);
+            if (g_recalced.size() < kRecalcMax)
+            {
+                g_recalced.insert(id);
+            }
+        }
+    }
+
     void __fastcall hookRecalc(void* stats, void* edx, uint32_t a, uint32_t b)
     {
         g_origRecalc(stats, edx, a, b);
+        if (g_recalcActive.load(std::memory_order_relaxed))
+        {
+            noteRecalc(reinterpret_cast<uintptr_t>(stats));
+        }
         __try
         {
             addBuffs(reinterpret_cast<uintptr_t>(stats));
@@ -228,6 +255,24 @@ namespace Buffs
             return;
         }
         Patch::hook(g_origRecalc, Addr::cStats_recalc, hookRecalc, "cStats_recalc");
+    }
+
+    void setRecalcActive(bool on)
+    {
+        g_recalcActive.store(on);
+        if (!on)
+        {
+            std::lock_guard<std::mutex> lock(g_recalcLock);
+            g_recalced.clear();
+        }
+    }
+
+    std::vector<uint32_t> takeRecalced()
+    {
+        std::lock_guard<std::mutex> lock(g_recalcLock);
+        std::vector<uint32_t> out(g_recalced.begin(), g_recalced.end());
+        g_recalced.clear();
+        return out;
     }
 
     void frame()

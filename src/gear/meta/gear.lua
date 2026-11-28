@@ -52,6 +52,9 @@
 ---| 'rune.usable' # A hero type is checked for the class mask of an ability (reading a rune): `(type, ability, vanilla)`; return true or false, or nil to leave it.
 ---| 'pfx.select' # An art or spell is making an effect (the engine sets up an effect object of type `fx`): `(ctx)`, see `GearPfxContext`; return the id of a `gear.pfx` variant to use, or nil for the engine's own look. Asked for every effect while a handler exists, so keep it short.
 ---| 'item.use' # A potion is drunk: `(e)`, see `GearItemUse`; return `'consume'` (no effect, the potion is used up as ever), `'keep'` (no effect, the potion stays; the drinking sound plays) or nil (the engine's effect). Not asked while Lua code itself runs, so a drink a mod starts (`creature:drink_potion`) has the engine's effect.
+---| 'item.equip' # A creature put an item on (any hero, mercenary or monster: the equipment window, a double click, the weapon keys, the engine giving a creature its gear): `(e)`, see `GearEquipChange`. Delivered on the next tick, in the order it happened; equipping over a worn item raises `item.unequip` for the old one first.
+---| 'item.unequip' # A creature took an item off (it goes to the backpack, the cursor or the ground, or is replaced): `(e)`, see `GearEquipChange`.
+---| 'creature.stats' # The engine worked out a creature's combat values anew (a change of items, a level, a buff, a loaded savegame that restored its equipment): `(e)`, see `GearCreatureStats`. Delivered on the next tick, once per creature however often it happened.
 ---| 'creature.created' # The engine's own code created a creature (a sector filled with its spawn table, a script, a respawn): `(e)`, see `GearCreatureCreated`. Delivered on the next tick, so the creature is complete. Not for creatures `gear.world.spawn` makes, nor for those a savegame loads.
 ---| 'creature.ability' # The creature AI picks the ability (skill or spell id) a creature uses; a handler may return another id.
 ---| 'level.factor' # The engine asks for the integer factor of a level (a hook inside its own code; the first handler that returns a number answers).
@@ -72,6 +75,20 @@
 ---@field tier integer -1, or 0 to 5 to force the tier (5 healing, 4 concentration, 3 antidote, 2 hell's blood, 1 and 0 mentor in the game's table).
 ---@field address integer The caller's return address (English Sacred.exe).
 ---@field site string? The caller's name: 'merchant.first' (the stock of a merchant the window did not show last), 'merchant.reopen', 'merchant.refresh', 'merchant.wrapper', 'merchant.helper', 'death.drop', 'loot', 'loot.other'; nil for another caller.
+
+--- What the `item.equip` and `item.unequip` events get.
+---@class GearEquipChange
+---@field creature Creature Who wears or wore it.
+---@field id integer Its object id.
+---@field slot integer The equipment slot 0 to 18 (`gear.world.ENUMS.equipment_slot`).
+---@field item GearItem? The item as it is now (nil when it is already gone).
+---@field item_id integer The item's object id.
+---@field type integer The item's object type id (also when the item is gone).
+
+--- What the `creature.stats` event gets.
+---@class GearCreatureStats
+---@field creature Creature
+---@field id integer Its object id.
 
 --- What the `creature.created` event gets.
 ---@class GearCreatureCreated
@@ -174,6 +191,7 @@ function GearVfs.list(prefix) end
 ---@field lookup GearLookup Finding things of the game (items, creatures, abilities, a mod's own kinds) by a few letters, with a picker window.
 ---@field fmt GearFmt Numbers, times and texts made ready to show (thousands, clocks, cut to a length, markup removed).
 ---@field kit GearKit The core widgets of RmlUi screens as markup (window, tabs, buttons, check boxes, sliders, rows, bars, lists, a confirm dialog); the same classes work in Gear's plain look and in the theme mods.
+---@field sets GearSets Item sets: bonuses for two, three, four ... worn pieces of a set of items, with the set's pieces and bonuses listed beside the item tooltip.
 ---@field npc GearNpc Custom NPCs made of the game's own models: a name, dialog pages whose buttons mods react to, a daily routine.
 ---@field toast GearToast Short messages that stack up on the screen and fade; the layout editor moves them.
 ---@field events GearEvents Hooks between mods: declare the custom events the mod emits, list what is declared.
@@ -239,6 +257,9 @@ gear = {}
 ---@overload fun(event: 'rune.usable', fn: fun(type: integer, ability: integer, vanilla: boolean): boolean?): GearHandler
 ---@overload fun(event: 'pfx.select', fn: fun(ctx: GearPfxContext): integer?): GearHandler
 ---@overload fun(event: 'item.use', fn: fun(e: GearItemUse): ('consume'|'keep')?): GearHandler
+---@overload fun(event: 'item.equip', fn: fun(e: GearEquipChange)): GearHandler
+---@overload fun(event: 'item.unequip', fn: fun(e: GearEquipChange)): GearHandler
+---@overload fun(event: 'creature.stats', fn: fun(e: GearCreatureStats)): GearHandler
 ---@overload fun(event: 'creature.created', fn: fun(e: GearCreatureCreated)): GearHandler
 ---@overload fun(event: 'creature.ability', fn: fun(type: integer, vanilla: integer, index: integer, address: integer): integer?): GearHandler
 ---@overload fun(event: 'level.factor', fn: fun(level: number, site: integer): number?): GearHandler

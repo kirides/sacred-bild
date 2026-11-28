@@ -1,0 +1,1 @@
+return {id = 'equiptest', name = 'Equip events test', version = '0.1.0', author = 'Sacred Gear', description = 'An automation run: the events item.equip and item.unequip.', automation = true, config = {}}
