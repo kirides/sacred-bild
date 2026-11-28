@@ -60,6 +60,16 @@ function creature_mt:apply_effect(effect, value)
     assert(type(effect) == 'number' and type(value) == 'number', 'effect and value must be numbers')
     return native.creature_effect(self.id, math.floor(effect), math.floor(value))
 end
+-- effects() -> { {effect, value, scale, source}, ... } | nil, message: the entries of the creature's effect list (timed effects of arts and spells)
+function creature_mt:effects()
+    return native.creature_effects(self.id)
+end
+-- add_effect(effect, value, scale, source) -> true | nil, message: the engine's own add of one effect entry (what the War Cry art does for its followers)
+function creature_mt:add_effect(effect, value, scale, source)
+    assert(type(effect) == 'number' and type(value) == 'number' and type(scale) == 'number' and type(source) == 'number',
+        'effect, value, scale and source must be numbers')
+    return native.creature_add_effect(self.id, math.floor(effect), value, scale, math.floor(source))
+end
 function creature_mt:gold() local o = info(self); return o and o.gold end
 function creature_mt:level() local o = info(self); return o and o.level end
 function creature_mt:experience() local o = info(self); return o and o.exp end

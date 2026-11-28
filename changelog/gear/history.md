@@ -1,3 +1,8 @@
+## v0.19.0 (2026-11-28)
+
+- New: `creature:effects()` lists the entries of a creature's effect list (the timed effects arts and spells leave on it): `effect`, `value`, `scale` (the time left) and `source` (the ability that put it there).
+- New: `creature:add_effect(effect, value, scale, source)` puts one entry in a creature's effect list with the game's own function, so a mod can give a creature the effect another one has (the Companions mod shares the Dwarf's War Cry with the heroes near the caster this way).
+
 ## v0.18.0 (2026-11-28)
 
 - New: `gear.inv.define_type(type, base, name_text, {look = item_type, size = {w, h}, icon_scale = n})` gives an item type of a mod's own the look of another one (its model, inventory icon), and optionally another size in cells and icon scale. A potion can look like a scroll and take one cell (the Town Portal item does) and still be used through `item.use`.
