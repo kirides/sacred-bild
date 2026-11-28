@@ -2479,7 +2479,7 @@ A variant is a set of changes to an engine effect: other textures (names from th
 
 A rule says when: `fx` (an effect type or list; without it every effect), `ability` (the art or spell in flight, an alias too), and the cast level (`min_level`, `max_level`), then `use` a variant, or `select` a function that gets the context and returns one. A handler of `gear.on('pfx.select', function(ctx) ... end)` does the same in code. The context: `fx`, `creature` (the creature whose art or spell state machine makes the effect, nil for an effect the engine made on its own), `ability`, `level` (the cast level), `parent` (the variant of the effect that made this one).
 
-Limits: a variant is chosen when the effect's first frame runs, so a rule decides per effect. An effect made by a variant's effect takes the parent's variant. Effects the engine made on its own have no `creature`. The look is local: in a network game other players see the engine's own effect. The textures are the ones already in the game's texture list (`docs/GearPfx.md` has the names).
+Limits: a variant is chosen when the effect's first frame runs, so a rule decides per effect. An effect made by a variant's effect takes the parent's variant. Effects the engine made on its own have no `creature`. The look is local: in a network game other players see the engine's own effect. The textures are the ones already in the game's texture list (`docs/GearPfx.md` has the names). **Emitters** (`gear.pfx.emitter`) are effects of a mod's own design: a texture (one of the game's, or an image file of the mod: PNG, TGA, JPG or DDS), the size, count, life and motion of the particles, their colour and fading, an atlas of frames. An emitter is started where the mod says (`gear.pfx.emit` at a map position or on a creature) and is drawn by the game's own particle sprite drawing, so it looks the same on every renderer (Direct3D 9 and NVRHI). Limits: at most 300 particles at once per emitter; the particles fly free (no collision, no lighting, no shadows); the effect is local (peers see nothing).
 
 ### GearPfx
 
@@ -2559,11 +2559,71 @@ Removes a rule.
 
 - `rule`: `table|integer`
 
-#### `gear.pfx.stats() -> {live: integer, applied: integer}`
+### GearPfxEmitterDef
+
+An emitter of a mod's own design (all numbers optional).
+
+| Field | Type | |
+|---|---|---|
+| `id` | `integer` | The mod's number for it (1 and up, whole; shares the numbers of variants only by convention: it is a separate table). |
+| `name` | `string` | Shown in lists. (optional) |
+| `texture` | `string` | A texture of the game's list (`PARTICLE_GLOW01.TGA`, `docs/GearPfxTypes.md`). (optional) |
+| `file` | `string` | Or a path inside the mod (PNG, TGA, JPG or DDS, up to 4096 pixels a side). (optional) |
+| `atlas` | `integer` | The texture holds atlas x atlas frames, row by row (1 to 8, default 1). (optional) |
+| `animate` | `boolean` | The frames follow the particle's life (default true; false: a random frame each). (optional) |
+| `additive` | `boolean` | Glow (adds light, default true) or ordinary alpha blending. (optional) |
+| `duration` | `number` | Seconds the emitter makes particles (0: only the burst). Default 1. (optional) |
+| `rate` | `number` | Particles a second (default 20). (optional) |
+| `burst` | `integer` | Particles made at once at the start. (optional) |
+| `life` | `number\|number[]` | Seconds a particle lives, or `{min, max}` (default 0.8 to 1.2). (optional) |
+| `size` | `number\|number[]` | Half the sprite's edge at birth in world units, or `{min, max}` (default 10). (optional) |
+| `size_end` | `number` | The size at death as a multiple of the start size (default 1). (optional) |
+| `speed` | `number\|number[]` | World units a second at birth, or `{min, max}` (default 20 to 40). (optional) |
+| `elevation` | `number` | Degrees above the ground the particles start (90 up, 0 outwards, default 90). (optional) |
+| `spread` | `number` | Degrees of random cone around that direction (180 or more: any direction, default 20). (optional) |
+| `gravity` | `number` | Downwards acceleration in world units a second squared (negative rises). (optional) |
+| `drag` | `number` | Fraction of the speed lost a second. (optional) |
+| `radius` | `number` | Particles start inside a circle of this radius on the ground. (optional) |
+| `height` | `number` | Particles start this much above the emitter. (optional) |
+| `color_start` | `integer` | 0xRRGGBB at birth (default white). (optional) |
+| `color_end` | `integer` | 0xRRGGBB at death. (optional) |
+| `alpha` | `number` | Highest opacity 0 to 1 (default 1). (optional) |
+| `fade_in` | `number` | Fraction of the life to reach it (default 0.1). (optional) |
+| `fade_out` | `number` | Fraction of the life it fades out in at the end (default 0.5). (optional) |
+| `rotation` | `number\|number[]` | Start angle in degrees, or `{min, max}`. (optional) |
+| `spin` | `number` | Degrees a second up to this, in a random direction. (optional) |
+| `max` | `integer` | Particles alive at once (1 to 300, default 150). (optional) |
+
+#### `gear.pfx.emitter(def) -> integer`
+
+Defines (or replaces) an emitter. Returns its id. Raises an error for a bad definition or an unreadable file.
+
+- `def`: `GearPfxEmitterDef`
+- returns `id` `integer`
+
+#### `gear.pfx.remove_emitter(id) -> boolean`
+
+Removes an emitter definition (emitters already running finish).
+
+- `id`: `integer`
+- returns `found` `boolean`
+
+#### `gear.pfx.emit(id, a, b, c) -> integer?, string?`
+
+Starts an emitter at a map position (`x`, `y`) or on a creature (its model's position). `opts`: `layer`, `height` (the emitter sits this far above the ground, default 0) and `scale` (multiplies sizes and speeds). Returns the effect object's id, or nil and a message.
+
+- `id`: `integer`
+- `a`: `number|Creature`
+- `b`: `number|{layer: integer?, height: number?, scale: number?}` (optional)
+- `c`: `{layer: integer?, height: number?, scale: number?}` (optional)
+- returns `object` `integer?`
+- returns `error` `string?`
+
+#### `gear.pfx.stats() -> {live: integer, applied: integer, emitters: integer, emitters_started: integer}`
 
 For tests: how many particle systems carry a variant now and how often a variant was applied.
 
-- returns `{live: integer, applied: integer}`
+- returns `{live: integer, applied: integer, emitters: integer, emitters_started: integer}`
 
 ## Classes (gear.classes)
 

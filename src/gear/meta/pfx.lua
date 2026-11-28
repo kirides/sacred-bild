@@ -22,6 +22,11 @@
 --: Effects the engine made on its own have no `creature`. The look is local: in a network game other players
 --: see the engine's own effect. The textures are the ones already in the game's texture list (`docs/GearPfx.md` has the names).
 
+--: **Emitters** (`gear.pfx.emitter`) are effects of a mod's own design: a texture (one of the game's, or an image file of the mod: PNG, TGA, JPG or DDS), the
+--: size, count, life and motion of the particles, their colour and fading, an atlas of frames. An emitter is started where the mod says (`gear.pfx.emit` at a
+--: map position or on a creature) and is drawn by the game's own particle sprite drawing, so it looks the same on every renderer (Direct3D 9 and NVRHI).
+--: Limits: at most 300 particles at once per emitter; the particles fly free (no collision, no lighting, no shadows); the effect is local (peers see nothing).
+
 -- path gear.pfx
 ---@class GearPfx
 local GearPfx = {}
@@ -78,6 +83,57 @@ function GearPfx.rule(rule) end
 ---@param rule table|integer
 function GearPfx.remove_rule(rule) end
 
+--- An emitter of a mod's own design (all numbers optional).
+---@class GearPfxEmitterDef
+---@field id integer The mod's number for it (1 and up, whole; shares the numbers of variants only by convention: it is a separate table).
+---@field name? string Shown in lists.
+---@field texture? string A texture of the game's list (`PARTICLE_GLOW01.TGA`, `docs/GearPfxTypes.md`).
+---@field file? string Or a path inside the mod (PNG, TGA, JPG or DDS, up to 4096 pixels a side).
+---@field atlas? integer The texture holds atlas x atlas frames, row by row (1 to 8, default 1).
+---@field animate? boolean The frames follow the particle's life (default true; false: a random frame each).
+---@field additive? boolean Glow (adds light, default true) or ordinary alpha blending.
+---@field duration? number Seconds the emitter makes particles (0: only the burst). Default 1.
+---@field rate? number Particles a second (default 20).
+---@field burst? integer Particles made at once at the start.
+---@field life? number|number[] Seconds a particle lives, or `{min, max}` (default 0.8 to 1.2).
+---@field size? number|number[] Half the sprite's edge at birth in world units, or `{min, max}` (default 10).
+---@field size_end? number The size at death as a multiple of the start size (default 1).
+---@field speed? number|number[] World units a second at birth, or `{min, max}` (default 20 to 40).
+---@field elevation? number Degrees above the ground the particles start (90 up, 0 outwards, default 90).
+---@field spread? number Degrees of random cone around that direction (180 or more: any direction, default 20).
+---@field gravity? number Downwards acceleration in world units a second squared (negative rises).
+---@field drag? number Fraction of the speed lost a second.
+---@field radius? number Particles start inside a circle of this radius on the ground.
+---@field height? number Particles start this much above the emitter.
+---@field color_start? integer 0xRRGGBB at birth (default white).
+---@field color_end? integer 0xRRGGBB at death.
+---@field alpha? number Highest opacity 0 to 1 (default 1).
+---@field fade_in? number Fraction of the life to reach it (default 0.1).
+---@field fade_out? number Fraction of the life it fades out in at the end (default 0.5).
+---@field rotation? number|number[] Start angle in degrees, or `{min, max}`.
+---@field spin? number Degrees a second up to this, in a random direction.
+---@field max? integer Particles alive at once (1 to 300, default 150).
+
+--- Defines (or replaces) an emitter. Returns its id. Raises an error for a bad definition or an unreadable file.
+---@param def GearPfxEmitterDef
+---@return integer id
+function GearPfx.emitter(def) end
+
+--- Removes an emitter definition (emitters already running finish).
+---@param id integer
+---@return boolean found
+function GearPfx.remove_emitter(id) end
+
+--- Starts an emitter at a map position (`x`, `y`) or on a creature (its model's position). `opts`: `layer`, `height` (the emitter sits this far above the
+--- ground, default 0) and `scale` (multiplies sizes and speeds). Returns the effect object's id, or nil and a message.
+---@param id integer
+---@param a number|Creature
+---@param b? number|{layer: integer?, height: number?, scale: number?}
+---@param c? {layer: integer?, height: number?, scale: number?}
+---@return integer? object
+---@return string? error
+function GearPfx.emit(id, a, b, c) end
+
 --- For tests: how many particle systems carry a variant now and how often a variant was applied.
----@return {live: integer, applied: integer}
+---@return {live: integer, applied: integer, emitters: integer, emitters_started: integer}
 function GearPfx.stats() end
