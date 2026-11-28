@@ -3,6 +3,7 @@
 #include "engine/build.h"
 #include "diag/d3d_stats.h"
 #include "gpu_skin.h"
+#include "world_labels.h"
 #include "game/pets.h"
 #include "display/resolution.h"
 #include "ui/ui_canvas.h"
@@ -1029,6 +1030,10 @@ HRESULT DeviceProxy::DrawPrimitive(D3DPRIMITIVETYPE type, DWORD fvf, LPVOID vert
         return D3D_OK;
     }
     flushLines();
+    if (WorldLabels::active() && verts && Fvf::pretransformed(fvf))
+    {
+        verts = const_cast<void*>(WorldLabels::scale(verts, count, Fvf::stride(fvf), m_texture0 != nullptr));
+    }
     if (batching())
     {
         if (Fvf::pretransformed(fvf))

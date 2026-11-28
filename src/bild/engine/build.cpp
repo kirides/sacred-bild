@@ -29,6 +29,7 @@
 #include "perf/sound_lock.h"
 #include "render/sprite_quads.h"
 #include "render/world_statics.h"
+#include "render/world_labels.h"
 #include "ui/ui_anchor.h"
 #include "ui/ui_windows.h"
 #include "ui/ui_canvas.h"
@@ -149,6 +150,7 @@ void Sacred::installHooks()
     Controller::install();
     ClickWalk::install();
     Zoom::install();
+    WorldLabels::install();
     OptionsScreen::install();
     Movie::install();
     FastInflate::install();

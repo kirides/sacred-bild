@@ -273,6 +273,10 @@ namespace Sacred::Addr
     // cWorldView0 vtable slot 5: draws the isometric world (arg: device).
     inline Thiscall<void(cWorldView* self, IDirect3DDevice7* device)> cWorldView0_render{}; // ENG 00632140
 
+    // The Alt labels (item, object and NPC names, dialog texts): a background quad and glyph quads per label, in
+    // screen pixels (arg: device).
+    inline Thiscall<void(cWorldView* self, IDirect3DDevice7* device)> cWorldView_drawOverheadLabels{}; // ENG 00627180
+
     // cUI_Manager::render(device): letterbox bars + all UI windows.
     inline Thiscall<void(cUI_Manager* self, IDirect3DDevice7* device)> cUI_Manager_render{}; // ENG 00758ED0
 

@@ -864,6 +864,12 @@
    "451BBE74:sacredreborn.exe": "006322B0",
    "43146D12": "00631E10"
   },
+  "cWorldView_drawOverheadLabels": {
+   "452F85C7": "00627180",
+   "451BBE74": "00627260",
+   "451BBE74:sacredreborn.exe": "00627260",
+   "43146D12": "00626DE0"
+  },
   "cWorldView_renderTileRow": {
    "452F85C7": "0062AE90",
    "451BBE74": "0062B000",

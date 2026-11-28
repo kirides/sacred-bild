@@ -117,6 +117,7 @@ SACRED = [
     ('worldToPixels', 0x00623B60, 'func'),
     ('g_unzoomedProjection', 0x0182ED70, 'data'),
     ('cWorldView0_render', 0x00632140, 'func'),
+    ('cWorldView_drawOverheadLabels', 0x00627180, 'func'),
     ('cWorldView_renderTileRow', 0x0062AE90, 'func'),
     ('cWorldView_drawTileLayers', 0x0062D3C0, 'func'),
     ('tileRowGroundQuad', 0x0062B103, 'code'),
