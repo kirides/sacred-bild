@@ -4,6 +4,7 @@
 #include "world/classes.h"
 #include "items/itemtip.h"
 #include "items/itemuse.h"
+#include "items/equipevents.h"
 #include "items/itemtexture.h"
 #include "world/killstat.h"
 #include "items/drops.h"
@@ -70,6 +71,7 @@ bool Hooks::install()
     Savegames::install();
     ItemTip::install();
     ItemUse::install();
+    EquipEvents::install();
     ItemTexture::install();
     KillStat::install();
     PotionPick::install();

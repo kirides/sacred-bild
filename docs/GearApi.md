@@ -163,6 +163,8 @@ of `gear.config` (declare your own with `---@type {my_setting: number}` on a loc
 | `'rune.usable'` | A hero type is checked for the class mask of an ability (reading a rune): `(type, ability, vanilla)`; return true or false, or nil to leave it. |
 | `'pfx.select'` | An art or spell is making an effect (the engine sets up an effect object of type `fx`): `(ctx)`, see `GearPfxContext`; return the id of a `gear.pfx` variant to use, or nil for the engine's own look. Asked for every effect while a handler exists, so keep it short. |
 | `'item.use'` | A potion is drunk: `(e)`, see `GearItemUse`; return `'consume'` (no effect, the potion is used up as ever), `'keep'` (no effect, the potion stays; the drinking sound plays) or nil (the engine's effect). Not asked while Lua code itself runs, so a drink a mod starts (`creature:drink_potion`) has the engine's effect. |
+| `'item.equip'` | A creature put an item on (any hero, mercenary or monster: the equipment window, a double click, the weapon keys, the engine giving a creature its gear): `(e)`, see `GearEquipChange`. Delivered on the next tick, in the order it happened; equipping over a worn item raises `item.unequip` for the old one first. |
+| `'item.unequip'` | A creature took an item off (it goes to the backpack, the cursor or the ground, or is replaced): `(e)`, see `GearEquipChange`. |
 | `'creature.created'` | The engine's own code created a creature (a sector filled with its spawn table, a script, a respawn): `(e)`, see `GearCreatureCreated`. Delivered on the next tick, so the creature is complete. Not for creatures `gear.world.spawn` makes, nor for those a savegame loads. |
 | `'creature.ability'` | The creature AI picks the ability (skill or spell id) a creature uses; a handler may return another id. |
 | `'level.factor'` | The engine asks for the integer factor of a level (a hook inside its own code; the first handler that returns a number answers). |
@@ -196,6 +198,19 @@ What the `potion.pick` event gets: the arguments of the engine's potion picker a
 | `tier` | `integer` | -1, or 0 to 5 to force the tier (5 healing, 4 concentration, 3 antidote, 2 hell's blood, 1 and 0 mentor in the game's table). |
 | `address` | `integer` | The caller's return address (English Sacred.exe). |
 | `site` | `string` | The caller's name: 'merchant.first' (the stock of a merchant the window did not show last), 'merchant.reopen', 'merchant.refresh', 'merchant.wrapper', 'merchant.helper', 'death.drop', 'loot', 'loot.other'; nil for another caller. (optional) |
+
+### GearEquipChange
+
+What the `item.equip` and `item.unequip` events get.
+
+| Field | Type | |
+|---|---|---|
+| `creature` | `Creature` | Who wears or wore it. |
+| `id` | `integer` | Its object id. |
+| `slot` | `integer` | The equipment slot 0 to 18 (`gear.world.ENUMS.equipment_slot`). |
+| `item` | `GearItem` | The item as it is now (nil when it is already gone). (optional) |
+| `item_id` | `integer` | The item's object id. |
+| `type` | `integer` | The item's object type id (also when the item is gone). |
 
 ### GearCreatureCreated
 
@@ -399,6 +414,8 @@ Forms:
 - `fun(event: 'rune.usable', fn: fun(type: integer, ability: integer, vanilla: boolean): boolean?): GearHandler`
 - `fun(event: 'pfx.select', fn: fun(ctx: GearPfxContext): integer?): GearHandler`
 - `fun(event: 'item.use', fn: fun(e: GearItemUse): ('consume'|'keep')?): GearHandler`
+- `fun(event: 'item.equip', fn: fun(e: GearEquipChange)): GearHandler`
+- `fun(event: 'item.unequip', fn: fun(e: GearEquipChange)): GearHandler`
 - `fun(event: 'creature.created', fn: fun(e: GearCreatureCreated)): GearHandler`
 - `fun(event: 'creature.ability', fn: fun(type: integer, vanilla: integer, index: integer, address: integer): integer?): GearHandler`
 - `fun(event: 'level.factor', fn: fun(level: number, site: integer): number?): GearHandler`

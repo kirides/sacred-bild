@@ -229,6 +229,10 @@ local function start()
     started = true
     gear.every(0.5, poll)
     gear.on('draw', draw)
+    -- What a creature puts on or takes off updates it at once (the poll stays as the safety net).
+    local function changed(e) if e.creature then pcall(update, e.creature) end end
+    gear.on('item.equip', changed)
+    gear.on('item.unequip', changed)
     -- A savegame load or a new game ends every buff: forget what was applied so the next poll sets it again.
     gear.on('buff.ended', function(_, key)
         if type(key) == 'string' and key:find('^sets:') then state = {} end
