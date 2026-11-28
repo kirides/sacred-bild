@@ -674,6 +674,64 @@ bool World::setHealth(uint32_t id, int32_t health, const char*& error)
     return true;
 }
 
+bool World::hurt(uint32_t id, int32_t amount, Hurt& out, const char*& error)
+{
+    void* m = manager();
+    const uintptr_t o = changesAllowed() ? live(m, id) : 0;
+    int32_t health = 0;
+    uint16_t state = 0;
+    if (!o || !callIsCreature(o) || !readAt(o, kHealth, health) || !readAt<uint16_t>(o, 0xFC, state) || amount < 1)
+    {
+        error = "no such creature, or world changes are not possible now";
+        return false;
+    }
+    out = Hurt{};
+    readAt(o, kExperience, out.experience);
+    if (health <= 0 || state == 9)
+    {
+        out.health = std::max(health, 0);
+        return true;        // already dying or dead
+    }
+    const bool hero = id >= 1 && id <= kHeroIds;
+    int32_t left = health - amount;
+    if (left <= 0 && hero)
+    {
+        left = 1;
+    }
+    if (left <= 0)
+    {
+        // The death the engine's update runs: health 0 and the creature's state word 9 with stage 0 (the dispatch at 00539833 goes to
+        // 0053E7C0 for state 9 and stage 0: dying state, blood, corpse). The same words the engine's own cheat handler writes (0057FD80).
+        const int32_t zero = 0;
+        const uint16_t dying = 9, stage = 0;
+        if (!safeStore(reinterpret_cast<void*>(o + kHealth), &zero, sizeof(zero)) || !safeStore(reinterpret_cast<void*>(o + 0xFC), &dying, sizeof(dying)) ||
+            !safeStore(reinterpret_cast<void*>(o + 0xFE), &stage, sizeof(stage)))
+        {
+            error = "cannot write the creature";
+            return false;
+        }
+        out.dealt = health;
+        out.health = 0;
+        out.killed = true;
+        return true;
+    }
+    if (!safeStore(reinterpret_cast<void*>(o + kHealth), &left, sizeof(left)))
+    {
+        error = "cannot write the creature";
+        return false;
+    }
+    out.dealt = health - left;
+    out.health = left;
+    return true;
+}
+
+bool World::creatureState(uintptr_t object, uint32_t& id, Position& at, int32_t& health)
+{
+    uint32_t flags = 0;
+    return object && readAt(object, kId, id) && readAt(object, kFlags, flags) && !(flags & kFlagGone) && readPos(object, at) &&
+           readAt(object, kHealth, health);
+}
+
 bool World::allegiance(uint32_t id, uint32_t& faction, uint32_t& behavior)
 {
     void* m = available() ? manager() : nullptr;

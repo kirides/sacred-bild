@@ -71,6 +71,7 @@ local function check_session()
         labels = {}
         kernel.boss.reset()
         native.clear_pets()
+        if native.zone_clear then native.zone_clear() end
     end
     if h then
         session_hero = h

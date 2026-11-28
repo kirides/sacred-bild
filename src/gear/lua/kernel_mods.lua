@@ -1423,6 +1423,7 @@ local function make_env(mod)
         apply = function(target, buff, opts) return kernel.buffs.apply(mod, target, buff, opts) end,
         remove = kernel.buffs.remove, list = kernel.buffs.list, fields = kernel.buffs.fields, speeds = kernel.buffs.speeds,
         change = kernel.buffs.change, overlay = kernel.buffs.overlay, set_overlay = kernel.buffs.set_overlay}
+    gear.zones = {create = kernel.zones.create, cancel = kernel.zones.cancel, list = kernel.zones.list, stats = kernel.zones.stats}
     gear.pfx = {
         define = function(def) return kernel.pfx.define(mod, def) end, undefine = kernel.pfx.undefine,
         definitions = kernel.pfx.definitions, rule = function(r) return kernel.pfx.rule(mod, r) end,
@@ -2603,6 +2604,38 @@ kernel.init_pfx = function()
 end
 kernel.init_pfx()
 
+-- Ground zones (gear.zones, src/gear/world/zones.cpp): a circle on the ground that lasts a while and hurts the creatures standing in it through the
+-- engine's own creature update (no timer, no loop: see docs/GearZones.md).
+do
+    local Z = {}
+    kernel.zones = Z
+    local AFFECTS = {enemies = 0, allies = 1, all = 2}
+    -- create{x, y, layer} or {at = creature}; owner = creature (default: the local hero); radius, duration (seconds, 0: until cancelled),
+    -- interval (seconds between two ticks on one creature), damage (a number or {min, max}), affects = 'enemies' | 'allies' | 'all',
+    -- experience (the owner gets the experience of what it kills, default true), emitter (a gear.pfx emitter id), emitter_scale, emitter_height.
+    function Z.create(opts)
+        assert(type(opts) == 'table', 'zones.create takes a table')
+        local x, y, layer = opts.x, opts.y, opts.layer or 0
+        if opts.at then x, y, layer = opts.at:position() end
+        assert(type(x) == 'number' and type(y) == 'number', 'a zone needs x and y (or at = creature)')
+        local lo, hi = 10, 10
+        if type(opts.damage) == 'number' then lo, hi = opts.damage, opts.damage
+        elseif type(opts.damage) == 'table' then lo, hi = opts.damage[1], opts.damage[2] or opts.damage[1] end
+        local affects = AFFECTS[opts.affects or 'enemies']
+        assert(affects, "affects is 'enemies', 'allies' or 'all'")
+        local owner = opts.owner
+        local id, err = native.zone_create{owner = owner and owner.id or 0, x = x, y = y, layer = layer, radius = opts.radius or 100,
+            duration = opts.duration or 5, interval = opts.interval or 1, min = lo, max = hi, affects = affects,
+            experience = opts.experience == false and 0 or 1, emitter = opts.emitter or 0, emitter_scale = opts.emitter_scale or 1,
+            emitter_height = opts.emitter_height or 0}
+        if not id then return nil, err end
+        return id
+    end
+    function Z.cancel(id) return native.zone_cancel(id) end
+    function Z.list() return native.zone_list() end
+    function Z.stats() return native.zone_stats() end
+end
+
 -- `rune.usable`: a hero of `type` is checked for the class mask of `ability` (reading a rune); `vanilla` is the engine's answer. A handler
 -- returns true or false, or nil to leave it.
 function kernel.rune_usable(type_id, ability, vanilla)
@@ -2856,6 +2889,7 @@ function kernel.savegame.poll()
         kernel.dispatch('savegame.leaving', kernel.savegame.scope, kind)
         kernel.boss.reset()
         native.clear_pets()
+        if native.zone_clear then native.zone_clear() end
         kernel.savegame.kind = kind
         kernel.savegame.scope = kind ~= 'new' and scope or nil
         kernel.savegame.each(kernel.savegame.enter)

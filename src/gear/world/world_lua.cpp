@@ -28,6 +28,7 @@
 #include "world/buffs.h"
 #include "world/pfx.h"
 #include "world/pfx_emit.h"
+#include "world/zones.h"
 #include "world/party.h"
 #include "ui/padnav.h"
 #include "pipe.h"
@@ -637,6 +638,84 @@ namespace LuaNative
         lua_setfield(L, -2, "live");
         lua_pushnumber(L, static_cast<lua_Number>(PfxEmit::startedCount()));
         lua_setfield(L, -2, "started");
+        return 1;
+    }
+
+    // native.zone_create{owner, x, y, layer, radius, duration, interval, min, max, affects = 0 enemies | 1 allies | 2 all, experience, emitter,
+    // emitter_scale, emitter_height} -> zone id | nil, message; native.zone_cancel(id) -> bool; native.zone_clear();
+    // native.zone_list() -> {{id, owner, x, y, layer, radius, remaining, ticks, kills, damage}, ...}; native.zone_stats() -> {updates, ticks, kills}
+    int nativeZoneCreate(lua_State* L)
+    {
+        luaL_checktype(L, 1, LUA_TTABLE);
+        Zones::Def d;
+        d.owner = static_cast<uint32_t>(numField(L, 1, "owner", 0));
+        d.at.x = static_cast<int32_t>(numField(L, 1, "x", 0));
+        d.at.y = static_cast<int32_t>(numField(L, 1, "y", 0));
+        d.at.layer = static_cast<uint8_t>(numField(L, 1, "layer", 0));
+        d.radius = numField(L, 1, "radius", 100);
+        d.duration = numField(L, 1, "duration", 5);
+        d.interval = numField(L, 1, "interval", 1);
+        d.damageMin = static_cast<int>(numField(L, 1, "min", 10));
+        d.damageMax = static_cast<int>(numField(L, 1, "max", static_cast<float>(d.damageMin)));
+        d.affects = static_cast<Zones::Affects>(std::clamp(static_cast<int>(numField(L, 1, "affects", 0)), 0, 2));
+        d.experience = numField(L, 1, "experience", 1) != 0;
+        d.emitter = static_cast<uint32_t>(numField(L, 1, "emitter", 0));
+        d.emitterScale = numField(L, 1, "emitter_scale", 1);
+        d.emitterHeight = numField(L, 1, "emitter_height", 0);
+        const char* error = nullptr;
+        const uint32_t id = Zones::create(d, error);
+        if (!id)
+        {
+            return pushFailure(L, error);
+        }
+        lua_pushnumber(L, id);
+        return 1;
+    }
+    int nativeZoneCancel(lua_State* L)
+    {
+        lua_pushboolean(L, Zones::cancel(static_cast<uint32_t>(luaL_checknumber(L, 1))));
+        return 1;
+    }
+    int nativeZoneClear(lua_State*)
+    {
+        Zones::clear();
+        return 0;
+    }
+    int nativeZoneList(lua_State* L)
+    {
+        const auto zones = Zones::list();
+        lua_createtable(L, static_cast<int>(zones.size()), 0);
+        int n = 0;
+        for (const Zones::Info& z : zones)
+        {
+            lua_createtable(L, 0, 10);
+            const auto num = [L](const char* k, double v) {
+                lua_pushnumber(L, v);
+                lua_setfield(L, -2, k);
+            };
+            num("id", z.id);
+            num("owner", z.def.owner);
+            num("x", z.def.at.x);
+            num("y", z.def.at.y);
+            num("layer", z.def.at.layer);
+            num("radius", z.def.radius);
+            num("remaining", z.remaining);
+            num("ticks", static_cast<double>(z.ticks));
+            num("kills", static_cast<double>(z.kills));
+            num("damage", static_cast<double>(z.damage));
+            lua_rawseti(L, -2, ++n);
+        }
+        return 1;
+    }
+    int nativeZoneStats(lua_State* L)
+    {
+        lua_createtable(L, 0, 3);
+        lua_pushnumber(L, static_cast<lua_Number>(Zones::updatesSeen()));
+        lua_setfield(L, -2, "updates");
+        lua_pushnumber(L, static_cast<lua_Number>(Zones::ticksTotal()));
+        lua_setfield(L, -2, "ticks");
+        lua_pushnumber(L, static_cast<lua_Number>(Zones::killsTotal()));
+        lua_setfield(L, -2, "kills");
         return 1;
     }
 
@@ -1491,6 +1570,11 @@ namespace LuaNative
             {"pfx_emitter_undefine", nativePfxEmitterUndefine},
             {"pfx_emit", nativePfxEmit},
             {"pfx_emitter_stats", nativePfxEmitterStats},
+            {"zone_create", nativeZoneCreate},
+            {"zone_cancel", nativeZoneCancel},
+            {"zone_clear", nativeZoneClear},
+            {"zone_list", nativeZoneList},
+            {"zone_stats", nativeZoneStats},
             {"alias_create", nativeAliasCreate},
             {"alias_remove", nativeAliasRemove},
             {"alias_link", nativeAliasLink},

@@ -351,6 +351,8 @@ GEAR = [
     # ret 4) and its update by handle (thiscall (manager, handle, dt), ret 8), the manager singleton (+0x18 the vector of systems by
     # handle), the texture lookup by name (thiscall (texture manager, name) -> handle, ret 4), the shared sprite drawing of the particle
     # systems (thiscall (system, device, ...), ret 0x60).
+    # Ground zones: the creature class's update, run for every creature every tick (vtable 0x891184 slot 1), thiscall (creature, dt), ret 4.
+    ('creatureUpdate', 0x005375C0, 'func'),
     ('cObjectFX_setup', 0x005A0C50, 'func'),
     ('particleMgr_add', 0x007CB830, 'func'),
     ('particleMgr_update', 0x007CC080, 'func'),

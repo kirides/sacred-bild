@@ -465,4 +465,8 @@ namespace Gear::Addr
     inline Sacred::Thiscall<uint32_t(void* textures, const char* name)> textureMgr_find{};
     inline uintptr_t particle_drawSprites{};
     inline uintptr_t particle_drawGroundSprite{};
+
+    // Ground zones (src/gear/world/zones.cpp). ENG 005375C0: the creature class's update (vtable 0x891184, slot 1: run for every creature every game tick, thiscall (creature, dt),
+    // ret 4; its state dispatch at 00539833 switches on the state word +0xFC). Slot 6 (0052E590) is the message handler, not the update.
+    inline Sacred::Thiscall<void*(void* creature, float dt)> creatureUpdate{};
 }

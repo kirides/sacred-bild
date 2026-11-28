@@ -116,6 +116,22 @@ namespace World
 
     // Sets a creature's health (clamped to 1..max: a mod does not kill through this) or a hero's gold.
     bool setHealth(uint32_t id, int32_t health, const char*& error);
+
+    // Takes `amount` (1 and up) health from a creature the way an attack's hit does, with the engine finishing the job: a creature that goes to
+    // 0 health dies through the engine's own death (the state the creature's update runs into the death handler 0053E7C0: dying animation,
+    // blood, corpse, loot roll of its own death handler; no kill credit and no experience, the caller awards those). Heroes (ids 1..16) and
+    // creatures already dying stay at 1 health at least (a mod's area damage does not kill a player's hero). Single player only (changesAllowed).
+    struct Hurt
+    {
+        int32_t dealt = 0;          // health taken
+        int32_t health = 0;         // health left
+        bool killed = false;        // this call made it die
+        uint32_t experience = 0;    // the creature's experience word (+0x3B4: what a monster gives when it dies)
+    };
+    bool hurt(uint32_t id, int32_t amount, Hurt& out, const char*& error);
+    // For code that runs inside the engine's own creature update: the object at `object` as an id, position and health; false if it is no
+    // live object of this world (no creature check: the caller got the pointer as the `this` of a creature function).
+    bool creatureState(uintptr_t object, uint32_t& id, Position& at, int32_t& health);
     // Gives creature `id` the allegiance of creature `from`: the faction (the class index of the game's 16x16 relation table, +0x1F0)
     // and the low word of the behavior flags (+0x1F4: 1 = aggressive). A plain create takes the faction of the type; the game's
     // sector fill and scripts set it per creature (a soldier can be hostile to the hero by its spawn, neutral by its type).
