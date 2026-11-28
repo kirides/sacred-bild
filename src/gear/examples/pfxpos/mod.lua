@@ -1,0 +1,1 @@
+return { id = 'pfxpos', name = 'pfx position probe', version = '0.1.0', author = 'Sacred Gear', description = 'Prints the hero position and casts a spell (run with GEAR_PFXTRACE=1).', automation = true, config = { quit = true } }

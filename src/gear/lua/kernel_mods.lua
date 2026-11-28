@@ -1426,7 +1426,9 @@ local function make_env(mod)
     gear.pfx = {
         define = function(def) return kernel.pfx.define(mod, def) end, undefine = kernel.pfx.undefine,
         definitions = kernel.pfx.definitions, rule = function(r) return kernel.pfx.rule(mod, r) end,
-        remove_rule = kernel.pfx.remove_rule, stats = kernel.pfx.stats}
+        remove_rule = kernel.pfx.remove_rule, stats = kernel.pfx.stats,
+        emitter = function(def) return kernel.pfx.emitter(mod, def) end, remove_emitter = kernel.pfx.remove_emitter,
+        emit = kernel.pfx.emit}
     -- Hero files (the network game's Save\HeroNN.pax and the mod's own heroes\*.pax): list, bring one into the party,
     -- write the controlled hero to one.
     gear.party.hero_files = function()
@@ -2552,7 +2554,47 @@ kernel.init_pfx = function()
         return nil
     end
 
-    function P.stats() return native.pfx_stats() end
+    function P.stats()
+        local st = native.pfx_stats()
+        local es = native.pfx_emitter_stats()
+        st.emitters, st.emitters_started = es.live, es.started
+        return st
+    end
+
+    -- Custom emitters (gear.pfx.emitter): `texture` is a game texture name, or `file` a path inside the mod (PNG, TGA, JPG, DDS).
+    P.emitters = {}
+    function P.emitter(m, def)
+        assert(type(def) == 'table', 'emitter takes a table')
+        local id = def.id
+        assert(type(id) == 'number' and id >= 1 and id == math.floor(id) and id < 2 ^ 31, 'an emitter needs a whole number id of 1 or more')
+        local d = {}
+        for k, v in pairs(def) do d[k] = v end
+        d.life = def.life or def.lifetime
+        if def.file then
+            local bytes, err = native.read_file(m.dir, def.file)
+            assert(bytes, 'emitter file ' .. tostring(def.file) .. ': ' .. tostring(err))
+            d.file_bytes = bytes
+        end
+        local ok, err = native.pfx_emitter_define(d)
+        assert(ok, err or 'the emitter was not accepted')
+        P.emitters[id] = m.id
+        return id
+    end
+    function P.remove_emitter(id)
+        P.emitters[id] = nil
+        return native.pfx_emitter_undefine(id)
+    end
+    -- emit(id, x, y, opts) at a map position, or emit(id, creature, opts) at a creature; opts = {layer, height, scale}.
+    -- Returns the effect object id, or nil and a message.
+    function P.emit(id, a, b, c)
+        if type(a) == 'table' or type(a) == 'userdata' then
+            local opts = b or {}
+            local x, y = a:position()
+            return native.pfx_emit(id, x, y, opts.layer or 0, opts.height or 0, opts.scale or 1, a.id)
+        end
+        local opts = c or {}
+        return native.pfx_emit(id, a, b, opts.layer or 0, opts.height or 0, opts.scale or 1, 0)
+    end
 end
 kernel.init_pfx()
 

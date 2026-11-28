@@ -245,6 +245,7 @@ if(SACREDGEAR)
     src/gear/items/shop.cpp
     src/gear/world/buffs.cpp
     src/gear/world/pfx.cpp
+    src/gear/world/pfx_emit.cpp
     src/gear/tables.cpp
     src/gear/overlay.cpp
     src/gear/sitehook.cpp

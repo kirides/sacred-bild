@@ -26,6 +26,7 @@
 #include "overlay.h"
 #include "world/buffs.h"
 #include "world/pfx.h"
+#include "world/pfx_emit.h"
 #include "world/party.h"
 #include "ui/padnav.h"
 #include "pipe.h"
@@ -474,6 +475,136 @@ namespace LuaNative
         lua_setfield(L, -2, "live");
         lua_pushnumber(L, static_cast<lua_Number>(Pfx::appliedCount()));
         lua_setfield(L, -2, "applied");
+        return 1;
+    }
+
+
+    // native.pfx_emitter_define(def) -> true | nil, message; native.pfx_emitter_undefine(id) -> bool
+    // native.pfx_emit(id, x, y, layer, height, scale, creature_id) -> effect object id | nil, message
+    float numField(lua_State* L, int idx, const char* name, float fallback)
+    {
+        lua_getfield(L, idx, name);
+        const float v = lua_isnumber(L, -1) ? static_cast<float>(lua_tonumber(L, -1)) : fallback;
+        lua_pop(L, 1);
+        return v;
+    }
+    PfxEmit::Range rangeField(lua_State* L, int idx, const char* name, PfxEmit::Range fallback)
+    {
+        lua_getfield(L, idx, name);
+        PfxEmit::Range r = fallback;
+        if (lua_isnumber(L, -1))
+        {
+            r.lo = r.hi = static_cast<float>(lua_tonumber(L, -1));
+        }
+        else if (lua_istable(L, -1))
+        {
+            lua_rawgeti(L, -1, 1);
+            lua_rawgeti(L, -2, 2);
+            if (lua_isnumber(L, -2))
+            {
+                r.lo = static_cast<float>(lua_tonumber(L, -2));
+                r.hi = lua_isnumber(L, -1) ? static_cast<float>(lua_tonumber(L, -1)) : r.lo;
+            }
+            lua_pop(L, 2);
+        }
+        lua_pop(L, 1);
+        return r;
+    }
+    int nativePfxEmitterDefine(lua_State* L)
+    {
+        luaL_checktype(L, 1, LUA_TTABLE);
+        PfxEmit::Def d;
+        d.id = static_cast<uint32_t>(numField(L, 1, "id", 0));
+        lua_getfield(L, 1, "texture");
+        if (lua_isstring(L, -1))
+        {
+            d.texture = lua_tostring(L, -1);
+        }
+        lua_pop(L, 1);
+        lua_getfield(L, 1, "file_bytes");
+        if (lua_isstring(L, -1))
+        {
+            size_t n = 0;
+            const char* b = lua_tolstring(L, -1, &n);
+            d.file.assign(b, n);
+        }
+        lua_pop(L, 1);
+        lua_getfield(L, 1, "name");
+        if (lua_isstring(L, -1))
+        {
+            d.name = lua_tostring(L, -1);
+        }
+        lua_pop(L, 1);
+        d.atlas = static_cast<int>(numField(L, 1, "atlas", 1));
+        lua_getfield(L, 1, "animate");
+        if (!lua_isnil(L, -1))
+        {
+            d.animate = lua_toboolean(L, -1) != 0;
+        }
+        lua_pop(L, 1);
+        lua_getfield(L, 1, "additive");
+        if (!lua_isnil(L, -1))
+        {
+            d.additive = lua_toboolean(L, -1) != 0;
+        }
+        lua_pop(L, 1);
+        d.duration = numField(L, 1, "duration", d.duration);
+        d.rate = numField(L, 1, "rate", d.rate);
+        d.burst = static_cast<int>(numField(L, 1, "burst", 0));
+        d.life = rangeField(L, 1, "life", d.life);
+        d.size = rangeField(L, 1, "size", d.size);
+        d.sizeEnd = numField(L, 1, "size_end", d.sizeEnd);
+        d.speed = rangeField(L, 1, "speed", d.speed);
+        d.elevation = numField(L, 1, "elevation", d.elevation);
+        d.spread = numField(L, 1, "spread", d.spread);
+        d.gravity = numField(L, 1, "gravity", d.gravity);
+        d.drag = numField(L, 1, "drag", d.drag);
+        d.radius = numField(L, 1, "radius", d.radius);
+        d.height = numField(L, 1, "height", d.height);
+        d.colorStart = static_cast<uint32_t>(numField(L, 1, "color_start", static_cast<float>(d.colorStart))) & 0xFFFFFF;
+        d.colorEnd = static_cast<uint32_t>(numField(L, 1, "color_end", static_cast<float>(d.colorEnd))) & 0xFFFFFF;
+        d.alpha = numField(L, 1, "alpha", d.alpha);
+        d.fadeIn = numField(L, 1, "fade_in", d.fadeIn);
+        d.fadeOut = numField(L, 1, "fade_out", d.fadeOut);
+        d.rotation = rangeField(L, 1, "rotation", d.rotation);
+        d.spin = numField(L, 1, "spin", d.spin);
+        d.max = static_cast<int>(numField(L, 1, "max", static_cast<float>(d.max)));
+        const char* error = nullptr;
+        if (!PfxEmit::define(std::move(d), error))
+        {
+            return pushFailure(L, error);
+        }
+        lua_pushboolean(L, 1);
+        return 1;
+    }
+    int nativePfxEmitterUndefine(lua_State* L)
+    {
+        lua_pushboolean(L, PfxEmit::undefine(static_cast<uint32_t>(luaL_checknumber(L, 1))));
+        return 1;
+    }
+    int nativePfxEmit(lua_State* L)
+    {
+        World::Position at;
+        at.x = static_cast<int32_t>(luaL_checknumber(L, 2));
+        at.y = static_cast<int32_t>(luaL_checknumber(L, 3));
+        at.layer = static_cast<uint8_t>(luaL_optnumber(L, 4, 0));
+        const char* error = nullptr;
+        const uint32_t id = PfxEmit::emit(static_cast<uint32_t>(luaL_checknumber(L, 1)), at, static_cast<float>(luaL_optnumber(L, 5, 0)),
+                                          static_cast<float>(luaL_optnumber(L, 6, 1)), static_cast<uint32_t>(luaL_optnumber(L, 7, 0)), error);
+        if (!id)
+        {
+            return pushFailure(L, error);
+        }
+        lua_pushnumber(L, id);
+        return 1;
+    }
+    int nativePfxEmitterStats(lua_State* L)
+    {
+        lua_createtable(L, 0, 2);
+        lua_pushnumber(L, static_cast<lua_Number>(PfxEmit::liveCount()));
+        lua_setfield(L, -2, "live");
+        lua_pushnumber(L, static_cast<lua_Number>(PfxEmit::startedCount()));
+        lua_setfield(L, -2, "started");
         return 1;
     }
 
@@ -1322,6 +1453,10 @@ namespace LuaNative
             {"pfx_undefine", nativePfxUndefine},
             {"pfx_watch", nativePfxWatch},
             {"pfx_stats", nativePfxStats},
+            {"pfx_emitter_define", nativePfxEmitterDefine},
+            {"pfx_emitter_undefine", nativePfxEmitterUndefine},
+            {"pfx_emit", nativePfxEmit},
+            {"pfx_emitter_stats", nativePfxEmitterStats},
             {"alias_create", nativeAliasCreate},
             {"alias_remove", nativeAliasRemove},
             {"alias_link", nativeAliasLink},

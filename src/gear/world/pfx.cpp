@@ -1,4 +1,5 @@
 #include "pfx.h"
+#include "pfx_emit.h"
 
 #include "engine/gear_addr.h"
 #include "log.h"
@@ -344,6 +345,7 @@ namespace
     uint32_t __fastcall hookFind(void* self, void* edx, const char* name)
     {
         g_textureManager = self;
+        PfxEmit::noteLookupManager(self);
         return g_origFind(self, edx, name);
     }
 
@@ -564,6 +566,19 @@ namespace
     void __fastcall hookSetup(void* fx, void* edx, uint32_t effect)
     {
         g_origSetup(fx, edx, effect);
+        {
+            uint16_t emitHandle = 0;
+            if (readAt(fx, kFxHandle, emitHandle))
+            {
+                if (const uintptr_t emitSystem = systemOf(manager(), emitHandle))
+                {
+                    if (PfxEmit::onSetup(fx, effect, emitSystem))
+                    {
+                        return;
+                    }
+                }
+            }
+        }
         if (g_trace)
         {
             uint16_t th = 0;
