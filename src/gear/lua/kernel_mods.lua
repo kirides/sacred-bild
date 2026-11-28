@@ -1662,6 +1662,7 @@ local function make_env(mod)
         if event == 'creature.ability' then native.creature_ability_active(true) end
         if event == 'creature.created' then native.created_active(true) end
         if event == 'item.equip' or event == 'item.unequip' then native.equip_active(true) end
+        if event == 'creature.stats' then native.recalc_active(true) end
         if event == 'ability.route' then native.route_active(true) end
         if event == 'rune.usable' then native.usable_active(true) end
         if event == 'pfx.select' then kernel.pfx.refresh() end
@@ -1690,6 +1691,7 @@ local function make_env(mod)
         if h.event == 'combat.constant' and #list == 0 then native.combat_constant_active(false) end
         if h.event == 'creature.ability' and #list == 0 then native.creature_ability_active(false) end
         if h.event == 'creature.created' and #list == 0 then native.created_active(false) end
+        if h.event == 'creature.stats' and #list == 0 then native.recalc_active(false) end
         if (h.event == 'item.equip' or h.event == 'item.unequip')
             and #(handlers['item.equip'] or {}) == 0 and #(handlers['item.unequip'] or {}) == 0 then native.equip_active(false) end
         if h.event == 'ability.route' and #list == 0 then native.route_active(false) end
@@ -2877,6 +2879,19 @@ function kernel.poll_equip()
     end
 end
 
+-- `creature.stats`: the creatures whose values the engine worked out anew (cStats::recalc) since the last tick, each once. Only while a mod listens.
+function kernel.poll_recalc()
+    local list = handlers['creature.stats']
+    if not list or #list == 0 then return end
+    for _, id in ipairs(native.take_recalc()) do
+        local c = world.object(id)
+        if c then
+            local ok, err = pcall(kernel.dispatch, 'creature.stats', {creature = wrap(id), id = id})
+            if not ok then native.log('creature.stats: ' .. tostring(err)) end
+        end
+    end
+end
+
 function kernel.poll_kills()
     while true do
         local k = native.net_kill and native.net_kill()
@@ -2988,6 +3003,8 @@ function kernel.tick(dt)
     if pr then pr.mark('kernel.poll_created') end
     kernel.poll_equip()
     if pr then pr.mark('kernel.poll_equip') end
+    kernel.poll_recalc()
+    if pr then pr.mark('kernel.poll_recalc') end
     kernel.boss.poll()
     if pr then pr.mark('kernel.boss.poll') end
     kernel.buffs.poll()

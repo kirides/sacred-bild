@@ -659,6 +659,27 @@ namespace LuaNative
         return 1;
     }
 
+    // native.recalc_active(bool): whether some mod handles `creature.stats`
+    int nativeRecalcActive(lua_State* L)
+    {
+        Buffs::setRecalcActive(lua_toboolean(L, 1) != 0);
+        return 0;
+    }
+
+    // native.take_recalc() -> {id, ...}: the creatures whose values the engine worked out anew since the last call
+    int nativeTakeRecalc(lua_State* L)
+    {
+        const std::vector<uint32_t> ids = Buffs::takeRecalced();
+        lua_createtable(L, static_cast<int>(ids.size()), 0);
+        int i = 0;
+        for (const uint32_t id : ids)
+        {
+            lua_pushnumber(L, id);
+            lua_rawseti(L, -2, ++i);
+        }
+        return 1;
+    }
+
     // native.buff_clear(): every Gear buff ends (a savegame was loaded)
     int nativeBuffClear(lua_State*)
     {
@@ -841,6 +862,8 @@ namespace LuaNative
             {"buff_remove", nativeBuffRemove},
             {"buff_list", nativeBuffList},
             {"buff_ended", nativeBuffEnded},
+            {"recalc_active", nativeRecalcActive},
+            {"take_recalc", nativeTakeRecalc},
             {"buff_clear", nativeBuffClear},
             {"buff_fields", nativeBuffFields},
             {"buff_speeds", nativeBuffSpeeds},

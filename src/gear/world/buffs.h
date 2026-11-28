@@ -70,6 +70,10 @@ namespace Buffs
     // The spell overlay slot: what shows and for how many seconds more.
     bool overlay(uint32_t id, int& which, float& seconds);
     bool setOverlay(uint32_t id, int which, float seconds);
+    // The creatures whose values the engine worked out anew (cStats::recalc: items, level, a loaded savegame, buffs) since the last call,
+    // each once; recorded only while setRecalcActive(true) (some mod handles `creature.stats`).
+    void setRecalcActive(bool on);
+    std::vector<uint32_t> takeRecalced();
     // Works the creature's values out anew (cStats::recalc).
     bool recalc(uint32_t id);
 }

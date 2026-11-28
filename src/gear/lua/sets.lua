@@ -1,9 +1,11 @@
 -- gear.sets: item sets with bonuses for two, three, four ... worn pieces, like the game's own set items. Shipped inside Sacred Gear
 -- and run once per mod, in the mod's own environment (so `gear` below is the mod's). It only uses the public API (gear.buffs,
--- gear.party, gear.ui, gear.every, gear.on).
+-- gear.party, gear.ui, gear.on).
 --
--- The game's own set bonuses are code (a switch over its set ids), so a new set is made here: a poll reads what each of the player's
--- heroes wears, counts the pieces of every set and keeps one Gear buff per reached tier. A tier is cumulative: with 3 pieces worn the
+-- The game's own set bonuses are code (a switch over its set ids), so a new set is made here: when a creature puts an item on or takes
+-- one off or a savegame restores it (all of them end in the engine working the creature's values out anew: the event `creature.stats`),
+-- and when a set is defined, the pieces of every set the creature wears are counted and one Gear buff per reached tier is kept.
+-- Nothing polls. A tier is cumulative: with 3 pieces worn the
 -- bonuses of 2 and 3 pieces both apply. A panel beside the game's item tooltip lists the set's pieces (worn ones green) and bonuses.
 
 local S = {}
@@ -11,7 +13,6 @@ local S = {}
 local ui, buffs = gear.ui, gear.buffs
 local sets, order = {}, {}        -- id -> definition, in definition order
 local by_type = {}                -- item type -> set definition
-local worn = {}                   -- creature id -> {[set id] = {types worn, n}}
 local started = false
 local enabled_panel = true
 
@@ -114,10 +115,9 @@ end
 -- The sets the creature wears at least one piece of: {set = definition, count = n, pieces = {types}}.
 function S.active(creature)
     local out = {}
-    local w = worn[creature.id]
     for _, id in ipairs(order) do
-        local e = w and w[id]
-        if e and e.n > 0 then out[#out + 1] = {set = sets[id], count = e.n, pieces = e.types} end
+        local n, list = S.count(creature, id)
+        if n > 0 then out[#out + 1] = {set = sets[id], count = n, pieces = list} end
     end
     return out
 end
@@ -127,24 +127,30 @@ local function key_of(set, tier) return 'sets:' .. set.id .. ':' .. tier.count e
 -- Brings the buffs of one creature in line with what it wears now. Stateless on purpose: it compares the tier buffs the creature has
 -- with the ones it should have, so a savegame load (which ends every buff), a creature that was replaced, an unequip or a change of
 -- the definitions can neither leave a bonus behind nor stack one (a buff has one key per tier, applying it again replaces it).
-local function update(c)
+local tracked = {}                -- creature id -> true: it had a tier buff of ours (so it is looked at even when it wears no piece now)
+
+local function update(c, force)
     local eq = c:equipment() or c:carried()
     if not eq then return false end
-    local have = {}
-    for _, e in ipairs(eq) do have[e.item.type] = true end
+    local have, any = {}, false
+    for _, e in ipairs(eq) do
+        have[e.item.type] = true
+        if by_type[e.item.type] then any = true end
+    end
+    if not any and not tracked[c.id] and not force then return true end   -- nothing of a set worn, nothing of ours to take off: no more calls
     local present = {}
     for _, b in ipairs(buffs.list(c)) do
         if type(b.key) == 'string' and b.key:find('^sets:') then present[b.key] = true end
     end
-    local w = {}
+    local desired = false
     for _, id in ipairs(order) do
         local set = sets[id]
         local types = {}
         for _, t in ipairs(set.pieces) do if have[t] then types[#types + 1] = t end end
-        w[id] = {n = #types, types = types}
         for _, tier in ipairs(set.tiers) do
             local key = key_of(set, tier)
             if tier.count <= #types then
+                desired = true
                 if not present[key] then buffs.apply(c, 'set_' .. id .. '_' .. tier.count, {key = key}) end
             elseif present[key] then
                 buffs.remove(c, key)
@@ -157,7 +163,7 @@ local function update(c)
         local id = key:match('^sets:(.+):%d+$')
         if id and sets[id] then buffs.remove(c, key) end
     end
-    worn[c.id] = w
+    tracked[c.id] = desired or nil
     return true
 end
 
@@ -166,21 +172,20 @@ local function heroes()
     return ok and list or {}
 end
 
-local extra = {}                  -- creatures a mod asked to watch (creature id -> creature)
-
-local function poll()
-    for _, h in ipairs(heroes()) do pcall(update, h) end
+-- Every creature that matters at a game start: the player's heroes and the mercenaries.
+local function update_all()
+    for _, h in ipairs(heroes()) do pcall(update, h, true) end
     local ok, mercs = pcall(gear.party.mercenaries)
-    for _, m in ipairs(ok and mercs or {}) do pcall(update, m) end
-    for id, c in pairs(extra) do
-        local ok, alive = pcall(update, c)
-        if not ok or not alive then extra[id] = nil end
-    end
+    for _, m in ipairs(ok and mercs or {}) do pcall(update, m, true) end
 end
 
--- Keeps the bonuses of any creature (a monster, an NPC that carries gear) in line with what it carries, until the game ends.
--- The player's heroes and mercenaries are always watched.
-function S.watch(creature) extra[creature.id] = creature end
+-- Puts the bonuses of one creature (a monster that was given gear with `creature:carry`, which raises no event) or, without an argument,
+-- of the player's heroes and mercenaries in line with what they wear now. Everything else happens by itself, on events.
+function S.refresh(creature)
+    if creature then return pcall(update, creature, true) end
+    update_all()
+end
+S.watch = S.refresh
 
 -- Draws the panel of the hovered item's set beside the game's tooltip.
 local LINE, PAD = 15, 10
@@ -190,10 +195,10 @@ local function draw()
     local set = item and by_type[item.type]
     if not set or not tx then return end
     local leader = heroes()[1]
-    local w = leader and worn[leader.id] and worn[leader.id][set.id]
+    local n, worn_types = 0, {}
+    if leader then n, worn_types = S.count(leader, set) end
     local have = {}
-    for _, t in ipairs(w and w.types or {}) do have[t] = true end
-    local n = w and w.n or 0
+    for _, t in ipairs(worn_types) do have[t] = true end
     local gold, green, grey = ui.rgba(240, 200, 110, 255), ui.rgba(120, 220, 120, 255), ui.rgba(140, 140, 140, 255)
     local rows = {{('%s (%d/%d)'):format(set.name, n, #set.pieces), set.color or gold, true}}
     for _, t in ipairs(set.pieces) do
@@ -225,28 +230,26 @@ local function draw()
     end
 end
 
--- Applies what is worn right away (the poll does it every half second anyway).
-function S.refresh() poll() end
-
 -- Switches the tooltip panel on or off (default on).
 function S.panel(on) enabled_panel = on and true or false end
 
 local function start()
     if started then return end
     started = true
-    gear.every(0.5, poll)
     gear.on('draw', draw)
-    -- What a creature puts on or takes off updates it at once (the poll stays as the safety net).
-    local function changed(e) if e.creature then pcall(update, e.creature) end end
-    gear.on('item.equip', changed)
-    gear.on('item.unequip', changed)
-    -- A savegame load or a new game ends every buff: the next poll finds the tiers missing and applies them again.
+    -- The engine worked a creature's values out anew: what it wears changed (items on or off, a loaded savegame, a level).
+    gear.on('creature.stats', function(e) pcall(update, e.creature) end)
+    -- A buff of ours ended (a load, or something removed it): look again at its creature.
+    gear.on('buff.ended', function(creature, key)
+        if type(key) == 'string' and key:find('^sets:') and creature then pcall(update, creature) end
+    end)
 end
 
 local define = S.define
 function S.define(def)
     local d = define(def)
     start()
+    update_all()
     return d
 end
 

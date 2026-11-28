@@ -54,6 +54,7 @@
 ---| 'item.use' # A potion is drunk: `(e)`, see `GearItemUse`; return `'consume'` (no effect, the potion is used up as ever), `'keep'` (no effect, the potion stays; the drinking sound plays) or nil (the engine's effect). Not asked while Lua code itself runs, so a drink a mod starts (`creature:drink_potion`) has the engine's effect.
 ---| 'item.equip' # A creature put an item on (any hero, mercenary or monster: the equipment window, a double click, the weapon keys, the engine giving a creature its gear): `(e)`, see `GearEquipChange`. Delivered on the next tick, in the order it happened; equipping over a worn item raises `item.unequip` for the old one first.
 ---| 'item.unequip' # A creature took an item off (it goes to the backpack, the cursor or the ground, or is replaced): `(e)`, see `GearEquipChange`.
+---| 'creature.stats' # The engine worked out a creature's combat values anew (a change of items, a level, a buff, a loaded savegame that restored its equipment): `(e)`, see `GearCreatureStats`. Delivered on the next tick, once per creature however often it happened.
 ---| 'creature.created' # The engine's own code created a creature (a sector filled with its spawn table, a script, a respawn): `(e)`, see `GearCreatureCreated`. Delivered on the next tick, so the creature is complete. Not for creatures `gear.world.spawn` makes, nor for those a savegame loads.
 ---| 'creature.ability' # The creature AI picks the ability (skill or spell id) a creature uses; a handler may return another id.
 ---| 'level.factor' # The engine asks for the integer factor of a level (a hook inside its own code; the first handler that returns a number answers).
@@ -83,6 +84,11 @@
 ---@field item GearItem? The item as it is now (nil when it is already gone).
 ---@field item_id integer The item's object id.
 ---@field type integer The item's object type id (also when the item is gone).
+
+--- What the `creature.stats` event gets.
+---@class GearCreatureStats
+---@field creature Creature
+---@field id integer Its object id.
 
 --- What the `creature.created` event gets.
 ---@class GearCreatureCreated
@@ -253,6 +259,7 @@ gear = {}
 ---@overload fun(event: 'item.use', fn: fun(e: GearItemUse): ('consume'|'keep')?): GearHandler
 ---@overload fun(event: 'item.equip', fn: fun(e: GearEquipChange)): GearHandler
 ---@overload fun(event: 'item.unequip', fn: fun(e: GearEquipChange)): GearHandler
+---@overload fun(event: 'creature.stats', fn: fun(e: GearCreatureStats)): GearHandler
 ---@overload fun(event: 'creature.created', fn: fun(e: GearCreatureCreated)): GearHandler
 ---@overload fun(event: 'creature.ability', fn: fun(type: integer, vanilla: integer, index: integer, address: integer): integer?): GearHandler
 ---@overload fun(event: 'level.factor', fn: fun(level: number, site: integer): number?): GearHandler

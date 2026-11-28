@@ -3,9 +3,9 @@
 
 -- ## Item sets (gear.sets)
 --: A set is a list of item types (the game's own, or your own made with `gear.inv.define_type`) with bonuses for two, three, four
---: ... worn pieces, like the game's own set items. The game's bonuses are code that no mod can extend, so Gear does it: every half
---: second it counts the pieces of each set that each of the player's heroes wears and keeps one Gear buff (`gear.buffs`) for each
---: tier reached; the bonuses of the lower tiers stay while a higher one is reached. Bonuses are what a buff can do: resistances,
+--: ... worn pieces, like the game's own set items. The game's bonuses are code that no mod can extend, so Gear does it: when the engine works a creature's
+--: values out anew (`creature.stats`: items put on or taken off, a savegame that restores a hero's equipment, a level) and when a set is
+--: defined, it counts the pieces of each set the creature wears and keeps one Gear buff (`gear.buffs`) for each tier reached (nothing polls); the bonuses of the lower tiers stay while a higher one is reached. Bonuses are what a buff can do: resistances,
 --: damage, factors, speeds, an overlay. A panel beside the game's item tooltip names the set and lists its pieces (the worn ones
 --: green) and its bonuses (the reached ones green); `gear.sets.panel(false)` turns it off. Only different piece types count: two worn
 --: rings of one type are one piece. The library is shipped in the DLL (`src/gear/lua/sets.lua`) and runs once per mod, the first
@@ -77,14 +77,14 @@ function GearSets.count(creature, set) end
 ---@return GearSetWorn[]
 function GearSets.active(creature) end
 
---- Counts what the heroes wear and applies the bonuses now (it happens every half second anyway).
-function GearSets.refresh() end
+--- Puts the bonuses of `creature` (or, without one, of the player's heroes and mercenaries) in line with what it wears now. Everything
+--- that changes worn items through the engine does this by itself; call it for a creature given gear with `creature:carry`, which
+--- raises no event.
+---@param creature? Creature
+function GearSets.refresh(creature) end
 
 --- Turns the panel beside the item tooltip on or off (default on).
 ---@param on boolean
 function GearSets.panel(on) end
 
---- Keeps the bonuses of any creature (a monster, an NPC that carries gear in its equipment slots) in line with what it carries. The
---- player's heroes and mercenaries are always watched.
----@param creature Creature
-function GearSets.watch(creature) end
+

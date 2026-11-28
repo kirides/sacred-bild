@@ -165,6 +165,7 @@ of `gear.config` (declare your own with `---@type {my_setting: number}` on a loc
 | `'item.use'` | A potion is drunk: `(e)`, see `GearItemUse`; return `'consume'` (no effect, the potion is used up as ever), `'keep'` (no effect, the potion stays; the drinking sound plays) or nil (the engine's effect). Not asked while Lua code itself runs, so a drink a mod starts (`creature:drink_potion`) has the engine's effect. |
 | `'item.equip'` | A creature put an item on (any hero, mercenary or monster: the equipment window, a double click, the weapon keys, the engine giving a creature its gear): `(e)`, see `GearEquipChange`. Delivered on the next tick, in the order it happened; equipping over a worn item raises `item.unequip` for the old one first. |
 | `'item.unequip'` | A creature took an item off (it goes to the backpack, the cursor or the ground, or is replaced): `(e)`, see `GearEquipChange`. |
+| `'creature.stats'` | The engine worked out a creature's combat values anew (a change of items, a level, a buff, a loaded savegame that restored its equipment): `(e)`, see `GearCreatureStats`. Delivered on the next tick, once per creature however often it happened. |
 | `'creature.created'` | The engine's own code created a creature (a sector filled with its spawn table, a script, a respawn): `(e)`, see `GearCreatureCreated`. Delivered on the next tick, so the creature is complete. Not for creatures `gear.world.spawn` makes, nor for those a savegame loads. |
 | `'creature.ability'` | The creature AI picks the ability (skill or spell id) a creature uses; a handler may return another id. |
 | `'level.factor'` | The engine asks for the integer factor of a level (a hook inside its own code; the first handler that returns a number answers). |
@@ -211,6 +212,15 @@ What the `item.equip` and `item.unequip` events get.
 | `item` | `GearItem` | The item as it is now (nil when it is already gone). (optional) |
 | `item_id` | `integer` | The item's object id. |
 | `type` | `integer` | The item's object type id (also when the item is gone). |
+
+### GearCreatureStats
+
+What the `creature.stats` event gets.
+
+| Field | Type | |
+|---|---|---|
+| `creature` | `Creature` |  |
+| `id` | `integer` | Its object id. |
 
 ### GearCreatureCreated
 
@@ -416,6 +426,7 @@ Forms:
 - `fun(event: 'item.use', fn: fun(e: GearItemUse): ('consume'|'keep')?): GearHandler`
 - `fun(event: 'item.equip', fn: fun(e: GearEquipChange)): GearHandler`
 - `fun(event: 'item.unequip', fn: fun(e: GearEquipChange)): GearHandler`
+- `fun(event: 'creature.stats', fn: fun(e: GearCreatureStats)): GearHandler`
 - `fun(event: 'creature.created', fn: fun(e: GearCreatureCreated)): GearHandler`
 - `fun(event: 'creature.ability', fn: fun(type: integer, vanilla: integer, index: integer, address: integer): integer?): GearHandler`
 - `fun(event: 'level.factor', fn: fun(level: number, site: integer): number?): GearHandler`
@@ -2492,7 +2503,7 @@ Ends one of its Gear buffs (`gear.buffs.remove`).
 
 ## Item sets (gear.sets)
 
-A set is a list of item types (the game's own, or your own made with `gear.inv.define_type`) with bonuses for two, three, four ... worn pieces, like the game's own set items. The game's bonuses are code that no mod can extend, so Gear does it: every half second it counts the pieces of each set that each of the player's heroes wears and keeps one Gear buff (`gear.buffs`) for each tier reached; the bonuses of the lower tiers stay while a higher one is reached. Bonuses are what a buff can do: resistances, damage, factors, speeds, an overlay. A panel beside the game's item tooltip names the set and lists its pieces (the worn ones green) and its bonuses (the reached ones green); `gear.sets.panel(false)` turns it off. Only different piece types count: two worn rings of one type are one piece. The library is shipped in the DLL (`src/gear/lua/sets.lua`) and runs once per mod, the first time the mod uses `gear.sets`. Test: `src/gear/examples/settest`.
+A set is a list of item types (the game's own, or your own made with `gear.inv.define_type`) with bonuses for two, three, four ... worn pieces, like the game's own set items. The game's bonuses are code that no mod can extend, so Gear does it: when the engine works a creature's values out anew (`creature.stats`: items put on or taken off, a savegame that restores a hero's equipment, a level) and when a set is defined, it counts the pieces of each set the creature wears and keeps one Gear buff (`gear.buffs`) for each tier reached (nothing polls); the bonuses of the lower tiers stay while a higher one is reached. Bonuses are what a buff can do: resistances, damage, factors, speeds, an overlay. A panel beside the game's item tooltip names the set and lists its pieces (the worn ones green) and its bonuses (the reached ones green); `gear.sets.panel(false)` turns it off. Only different piece types count: two worn rings of one type are one piece. The library is shipped in the DLL (`src/gear/lua/sets.lua`) and runs once per mod, the first time the mod uses `gear.sets`. Test: `src/gear/examples/settest`.
 
 ### GearSetPiece
 
@@ -2589,21 +2600,17 @@ The sets a hero wears at least one piece of, as of the last poll.
 - `creature`: `Creature`
 - returns `GearSetWorn[]`
 
-#### `gear.sets.refresh()`
+#### `gear.sets.refresh(creature)`
 
-Counts what the heroes wear and applies the bonuses now (it happens every half second anyway).
+Puts the bonuses of `creature` (or, without one, of the player's heroes and mercenaries) in line with what it wears now. Everything that changes worn items through the engine does this by itself; call it for a creature given gear with `creature:carry`, which raises no event.
+
+- `creature`: `Creature` (optional)
 
 #### `gear.sets.panel(on)`
 
 Turns the panel beside the item tooltip on or off (default on).
 
 - `on`: `boolean`
-
-#### `gear.sets.watch(creature)`
-
-Keeps the bonuses of any creature (a monster, an NPC that carries gear in its equipment slots) in line with what it carries. The player's heroes and mercenaries are always watched.
-
-- `creature`: `Creature`
 
 ## Skill effects (gear.pfx)
 
