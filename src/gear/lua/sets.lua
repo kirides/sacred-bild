@@ -11,7 +11,6 @@ local S = {}
 local ui, buffs = gear.ui, gear.buffs
 local sets, order = {}, {}        -- id -> definition, in definition order
 local by_type = {}                -- item type -> set definition
-local state = {}                  -- creature id -> {[set id] = count whose tiers are applied}
 local worn = {}                   -- creature id -> {[set id] = {types worn, n}}
 local started = false
 local enabled_panel = true
@@ -125,34 +124,41 @@ end
 
 local function key_of(set, tier) return 'sets:' .. set.id .. ':' .. tier.count end
 
--- Brings the buffs of one creature in line with what it wears now.
+-- Brings the buffs of one creature in line with what it wears now. Stateless on purpose: it compares the tier buffs the creature has
+-- with the ones it should have, so a savegame load (which ends every buff), a creature that was replaced, an unequip or a change of
+-- the definitions can neither leave a bonus behind nor stack one (a buff has one key per tier, applying it again replaces it).
 local function update(c)
     local eq = c:equipment() or c:carried()
-    if not eq then return end
+    if not eq then return false end
     local have = {}
     for _, e in ipairs(eq) do have[e.item.type] = true end
-    local st = state[c.id]
-    if not st then st = {}; state[c.id] = st end
+    local present = {}
+    for _, b in ipairs(buffs.list(c)) do
+        if type(b.key) == 'string' and b.key:find('^sets:') then present[b.key] = true end
+    end
     local w = {}
     for _, id in ipairs(order) do
         local set = sets[id]
         local types = {}
         for _, t in ipairs(set.pieces) do if have[t] then types[#types + 1] = t end end
         w[id] = {n = #types, types = types}
-        local was = st[id] or 0
-        if #types ~= was then
-            for _, tier in ipairs(set.tiers) do
-                local key = key_of(set, tier)
-                if tier.count <= #types then
-                    if was < tier.count or was == 0 then buffs.apply(c, 'set_' .. id .. '_' .. tier.count, {key = key}) end
-                elseif was >= tier.count then
-                    buffs.remove(c, key)
-                end
+        for _, tier in ipairs(set.tiers) do
+            local key = key_of(set, tier)
+            if tier.count <= #types then
+                if not present[key] then buffs.apply(c, 'set_' .. id .. '_' .. tier.count, {key = key}) end
+            elseif present[key] then
+                buffs.remove(c, key)
             end
-            st[id] = #types
+            present[key] = nil
         end
     end
+    -- tiers of a set this mod no longer defines (or of a tier that was dropped)
+    for key in pairs(present) do
+        local id = key:match('^sets:(.+):%d+$')
+        if id and sets[id] then buffs.remove(c, key) end
+    end
     worn[c.id] = w
+    return true
 end
 
 local function heroes()
@@ -167,7 +173,8 @@ local function poll()
     local ok, mercs = pcall(gear.party.mercenaries)
     for _, m in ipairs(ok and mercs or {}) do pcall(update, m) end
     for id, c in pairs(extra) do
-        if not pcall(update, c) then extra[id] = nil end
+        local ok, alive = pcall(update, c)
+        if not ok or not alive then extra[id] = nil end
     end
 end
 
@@ -233,10 +240,7 @@ local function start()
     local function changed(e) if e.creature then pcall(update, e.creature) end end
     gear.on('item.equip', changed)
     gear.on('item.unequip', changed)
-    -- A savegame load or a new game ends every buff: forget what was applied so the next poll sets it again.
-    gear.on('buff.ended', function(_, key)
-        if type(key) == 'string' and key:find('^sets:') then state = {} end
-    end)
+    -- A savegame load or a new game ends every buff: the next poll finds the tiers missing and applies them again.
 end
 
 local define = S.define
