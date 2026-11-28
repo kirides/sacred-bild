@@ -186,6 +186,7 @@ function GearVfs.list(prefix) end
 ---@field party GearParty Companion heroes in single player: recruit, switch control, orders.
 ---@field buffs GearBuffs Buffs, debuffs and auras on any creature: combat values for a while, with the game's spell overlays.
 ---@field pfx GearPfx Skill particle effects: variants of the engine's effects (textures, colours, speed) and rules that pick one when an art or spell makes its effect.
+---@field zones GearZones Ground zones (a circle on the ground that hurts the creatures in it) and sentries (a post that shoots the enemies in range), run from the game's own creature updates, without timers.
 ---@field classes GearClasses Custom hero classes: the tier of each art for each body, ability copies, hero skills.
 ---@field models GearModels The models' motion slots (which clips a body has, giving it another's).
 ---@field lookup GearLookup Finding things of the game (items, creatures, abilities, a mod's own kinds) by a few letters, with a picker window.
