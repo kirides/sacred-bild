@@ -78,6 +78,7 @@ of `gear.config` (declare your own with `---@type {my_setting: number}` on a loc
 - [World (gear.world)](#world-gearworld)
 - [Party (gear.party)](#party-gearparty)
 - [Buffs (gear.buffs)](#buffs-gearbuffs)
+- [Item sets (gear.sets)](#item-sets-gearsets)
 - [Skill effects (gear.pfx)](#skill-effects-gearpfx)
 - [Classes (gear.classes)](#classes-gearclasses)
 - [Models (gear.models)](#models-gearmodels)
@@ -329,6 +330,7 @@ The files below a folder that the layers provide (not the loose files on disk), 
 | `lookup` | `GearLookup` | Finding things of the game (items, creatures, abilities, a mod's own kinds) by a few letters, with a picker window. |
 | `fmt` | `GearFmt` | Numbers, times and texts made ready to show (thousands, clocks, cut to a length, markup removed). |
 | `kit` | `GearKit` | The core widgets of RmlUi screens as markup (window, tabs, buttons, check boxes, sliders, rows, bars, lists, a confirm dialog); the same classes work in Gear's plain look and in the theme mods. |
+| `sets` | `GearSets` | Item sets: bonuses for two, three, four ... worn pieces of a set of items, with the set's pieces and bonuses listed beside the item tooltip. |
 | `npc` | `GearNpc` | Custom NPCs made of the game's own models: a name, dialog pages whose buttons mods react to, a daily routine. |
 | `toast` | `GearToast` | Short messages that stack up on the screen and fade; the layout editor moves them. |
 | `events` | `GearEvents` | Hooks between mods: declare the custom events the mod emits, list what is declared. |
@@ -2470,6 +2472,121 @@ Ends one of its Gear buffs (`gear.buffs.remove`).
 
 - `key`: `string`
 - returns `found` `boolean`
+
+## Item sets (gear.sets)
+
+A set is a list of item types (the game's own, or your own made with `gear.inv.define_type`) with bonuses for two, three, four ... worn pieces, like the game's own set items. The game's bonuses are code that no mod can extend, so Gear does it: every half second it counts the pieces of each set that each of the player's heroes wears and keeps one Gear buff (`gear.buffs`) for each tier reached; the bonuses of the lower tiers stay while a higher one is reached. Bonuses are what a buff can do: resistances, damage, factors, speeds, an overlay. A panel beside the game's item tooltip names the set and lists its pieces (the worn ones green) and its bonuses (the reached ones green); `gear.sets.panel(false)` turns it off. Only different piece types count: two worn rings of one type are one piece. The library is shipped in the DLL (`src/gear/lua/sets.lua`) and runs once per mod, the first time the mod uses `gear.sets`. Test: `src/gear/examples/settest`.
+
+### GearSetPiece
+
+A piece of a set: an item type, or a table that also gives the name the panel shows for it.
+
+`integer|{type: integer, name: string?}`
+
+### GearSetBonus
+
+What a set bonus does: a buff body (see `gear.buffs.define`) and an optional text for the panel.
+
+| Field | Type | |
+|---|---|---|
+| `stats` | `table<string\|integer, number>` |  (optional) |
+| `factors` | `table<string\|integer, number>` |  (optional) |
+| `speeds` | `table<string\|integer, number>` |  (optional) |
+| `speed_factors` | `table<string\|integer, number>` |  (optional) |
+| `overlay` | `string\|integer` |  (optional) |
+| `text` | `string\|string[]` | The panel's words for it (default: one generated line per value, "+40 fire resistance"). (optional) |
+
+### GearSetDef
+
+The definition `define` takes.
+
+| Field | Type | |
+|---|---|---|
+| `id` | `string` | Yours alone, kept stable. |
+| `name` | `string` | The set's name in the panel. (optional) |
+| `pieces` | `GearSetPiece[]` |  |
+| `bonuses` | `table<integer, GearSetBonus>` | By the number of worn pieces (1 to the number of pieces). |
+| `color` | `integer` | The name's colour in the panel (0xAARRGGBB). (optional) |
+
+### GearSet
+
+A set as defined.
+
+| Field | Type | |
+|---|---|---|
+| `id` | `string` |  |
+| `name` | `string` |  |
+| `pieces` | `integer[]` | The item types. |
+| `names` | `table<integer, string?>` | The panel's names of the pieces. |
+| `tiers` | `{count: integer, lines: string[], buff: string}[]` | In ascending order of `count`. |
+
+### GearSetWorn
+
+A set a hero wears pieces of.
+
+| Field | Type | |
+|---|---|---|
+| `set` | `GearSet` |  |
+| `count` | `integer` |  |
+| `pieces` | `integer[]` | The item types worn. |
+
+### GearSets
+
+Reached as `gear.sets`.
+
+Item sets.
+
+#### `gear.sets.define(def) -> GearSet`
+
+Defines (or redefines) a set. A piece belongs to one set: a later set that lists it takes it over. Also defines the Gear buffs of the tiers (`set_<id>_<count>`). Define sets every time the mod starts.
+
+- `def`: `GearSetDef`
+- returns `GearSet`
+
+#### `gear.sets.of(type) -> GearSet?`
+
+The set an item type belongs to, or nil.
+
+- `type`: `integer`
+- returns `GearSet?`
+
+#### `gear.sets.definitions() -> GearSet[]`
+
+The sets that are defined (by every mod), in the order they were defined.
+
+- returns `GearSet[]`
+
+#### `gear.sets.count(creature, set) -> integer, integer[]`
+
+How many pieces of a set a creature wears (as of now), and which (item types).
+
+- `creature`: `Creature`
+- `set`: `string|GearSet`
+- returns `count` `integer`
+- returns `pieces` `integer[]`
+
+#### `gear.sets.active(creature) -> GearSetWorn[]`
+
+The sets a hero wears at least one piece of, as of the last poll.
+
+- `creature`: `Creature`
+- returns `GearSetWorn[]`
+
+#### `gear.sets.refresh()`
+
+Counts what the heroes wear and applies the bonuses now (it happens every half second anyway).
+
+#### `gear.sets.panel(on)`
+
+Turns the panel beside the item tooltip on or off (default on).
+
+- `on`: `boolean`
+
+#### `gear.sets.watch(creature)`
+
+Keeps the bonuses of any creature (a monster, an NPC that carries gear in its equipment slots) in line with what it carries. The player's heroes and mercenaries are always watched.
+
+- `creature`: `Creature`
 
 ## Skill effects (gear.pfx)
 
