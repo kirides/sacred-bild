@@ -127,6 +127,36 @@ local function key_of(set, tier) return 'sets:' .. set.id .. ':' .. tier.count e
 -- Brings the buffs of one creature in line with what it wears now. Stateless on purpose: it compares the tier buffs the creature has
 -- with the ones it should have, so a savegame load (which ends every buff), a creature that was replaced, an unequip or a change of
 -- the definitions can neither leave a bonus behind nor stack one (a buff has one key per tier, applying it again replaces it).
+-- Feedback guard. A tier buff changes the creature's values, which the engine works out anew (`creature.stats`), which looks at the
+-- creature again. That settles after one more look because the look only changes anything when the worn pieces changed, which
+-- values cannot do by themselves; should a set and some other mod's rule still flip a creature back and forth, the creature is left
+-- alone for a few seconds after too many changes in one second (logged once).
+local churn = {}                  -- creature id -> {since = os.clock() of the window's start, n = changes in it, mute = os.clock() until which it is left alone}
+local CHURN_MAX, CHURN_WINDOW, CHURN_MUTE = 24, 1.0, 5.0
+local warned = false
+
+local function churn_allowed(id)
+    local now = os.clock()
+    local c = churn[id]
+    if not c then c = {since = now, n = 0, mute = 0}; churn[id] = c end
+    if now < c.mute then return false end
+    if now - c.since > CHURN_WINDOW then c.since, c.n = now, 0 end
+    return true
+end
+
+local function churn_note(id)
+    local c = churn[id]
+    c.n = c.n + 1
+    if c.n > CHURN_MAX then
+        c.mute = os.clock() + CHURN_MUTE
+        c.since, c.n = c.mute, 0
+        if not warned then
+            warned = true
+            gear.log('gear.sets: creature ' .. id .. ' changed its set bonuses more than ' .. CHURN_MAX .. ' times in a second; left alone for ' .. CHURN_MUTE .. ' s')
+        end
+    end
+end
+
 local tracked = {}                -- creature id -> true: it had a tier buff of ours (so it is looked at even when it wears no piece now)
 
 local function update(c, force)
@@ -138,6 +168,7 @@ local function update(c, force)
         if by_type[e.item.type] then any = true end
     end
     if not any and not tracked[c.id] and not force then return true end   -- nothing of a set worn, nothing of ours to take off: no more calls
+    if not churn_allowed(c.id) then return true end
     local present = {}
     for _, b in ipairs(buffs.list(c)) do
         if type(b.key) == 'string' and b.key:find('^sets:') then present[b.key] = true end
@@ -151,9 +182,10 @@ local function update(c, force)
             local key = key_of(set, tier)
             if tier.count <= #types then
                 desired = true
-                if not present[key] then buffs.apply(c, 'set_' .. id .. '_' .. tier.count, {key = key}) end
+                if not present[key] then buffs.apply(c, 'set_' .. id .. '_' .. tier.count, {key = key}); churn_note(c.id) end
             elseif present[key] then
                 buffs.remove(c, key)
+                churn_note(c.id)
             end
             present[key] = nil
         end
@@ -161,7 +193,7 @@ local function update(c, force)
     -- tiers of a set this mod no longer defines (or of a tier that was dropped)
     for key in pairs(present) do
         local id = key:match('^sets:(.+):%d+$')
-        if id and sets[id] then buffs.remove(c, key) end
+        if id and sets[id] then buffs.remove(c, key); churn_note(c.id) end
     end
     tracked[c.id] = desired or nil
     return true
