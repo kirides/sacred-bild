@@ -41,6 +41,8 @@ namespace
     };
 
     std::vector<Zone> g_zones;
+    std::vector<Zones::HitIntent> g_hitIntents;
+    std::vector<Zones::FxIntent> g_fxIntents;
     std::vector<Sentry> g_sentries;
     std::atomic<bool> g_any{false};
     uint32_t g_nextId = 1;
@@ -112,7 +114,7 @@ namespace
         }
         World::Hurt hurt;
         const char* error = "";
-        if (!World::hurt(victim, amount, hurt, error))
+        if (!World::hurt(victim, amount, hurt, error, true))
         {
             return out;
         }
@@ -155,19 +157,13 @@ namespace
         z.next[id] = now + std::max(z.def.interval, 0.05);
         const int amount = z.def.damageMin >= z.def.damageMax ? z.def.damageMin
                                                               : z.def.damageMin + std::rand() % (z.def.damageMax - z.def.damageMin + 1);
-        const Strike r = strike(owner, id, amount, z.def.experience, 1);
-        if (!r.hit)
+        if (g_hitIntents.size() < 512)
         {
-            return;
+            g_hitIntents.push_back({owner, id, amount, z.def.experience, 1});
         }
         ++z.ticks;
         ++g_ticksTotal;
-        z.damage += r.dealt;
-        if (r.killed)
-        {
-            ++z.kills;
-            ++g_killsTotal;
-        }
+        z.damage += amount;
     }
 
     // Whether creature `victim` (an object address) is one the owner's zone or sentry may hit.
@@ -223,33 +219,26 @@ namespace
         s.nextShot = now + std::max(s.def.interval, 0.05);
         ++s.volleys;
         ++g_volleysTotal;
-        const char* error = "";
-        if (s.def.emitterMuzzle)
+        if (s.def.emitterMuzzle && g_fxIntents.size() < 512)
         {
-            PfxEmit::emit(s.def.emitterMuzzle, post, s.def.muzzleHeight, s.def.emitterScale, 0, error);
+            g_fxIntents.push_back({s.def.emitterMuzzle, post, s.def.muzzleHeight, s.def.emitterScale, 0});
         }
         const size_t n = std::min<size_t>(found.size(), static_cast<size_t>(std::max(s.def.targets, 1)));
         for (size_t k = 0; k < n; ++k)
         {
             const int amount = s.def.damageMin >= s.def.damageMax ? s.def.damageMin
                                                                   : s.def.damageMin + std::rand() % (s.def.damageMax - s.def.damageMin + 1);
-            const Strike r = strike(owner, found[k].id, amount, s.def.experience, 2);
-            if (s.def.emitterShot)
+            if (g_hitIntents.size() < 512)
             {
-                World::Position none;
-                PfxEmit::emit(s.def.emitterShot, none, s.def.shotHeight, s.def.emitterScale, found[k].id, error);
+                g_hitIntents.push_back({owner, found[k].id, amount, s.def.experience, 2});
             }
-            if (r.hit)
+            if (s.def.emitterShot && g_fxIntents.size() < 512)
             {
-                ++s.hits;
-                ++g_hitsTotal;
-                s.damage += r.dealt;
-                if (r.killed)
-                {
-                    ++s.kills;
-                    ++g_killsTotal;
-                }
+                g_fxIntents.push_back({s.def.emitterShot, World::Position{}, s.def.shotHeight, s.def.emitterScale, found[k].id});
             }
+            ++s.hits;
+            ++g_hitsTotal;
+            s.damage += amount;
         }
     }
 
@@ -273,7 +262,7 @@ namespace
             }
             ++i;
             const uint32_t owner = s.def.owner ? s.def.owner : World::hero();
-            if (now < s.nextShot || at.layer != post.layer || id == owner || id == s.def.body)
+            if (!s.def.detect || now < s.nextShot || at.layer != post.layer || id == owner || id == s.def.body)
             {
                 continue;
             }
@@ -323,7 +312,10 @@ namespace
                 z.next.erase(id);   // it left: coming back ticks at once
                 continue;
             }
-            tick(z, self, id, now);
+            if (z.def.detect)
+            {
+                tick(z, self, id, now);
+            }
         }
         if (!g_sentries.empty())
         {
@@ -369,11 +361,6 @@ uint32_t Zones::create(const Def& def, const char*& error)
         error = "ground zones are not available (the addresses were not found)";
         return 0;
     }
-    if (!World::changesAllowed())
-    {
-        error = "ground zones need a single player game";
-        return 0;
-    }
     if (!(def.radius > 0) || def.radius > 5000 || def.duration < 0 || def.damageMax < def.damageMin || def.damageMin < 0)
     {
         error = "a zone needs a radius above 0 (at most 5000), a duration of 0 or more and 0 <= min <= max damage";
@@ -385,7 +372,7 @@ uint32_t Zones::create(const Def& def, const char*& error)
         return 0;
     }
     Zone z;
-    z.id = g_nextId++;
+    z.id = def.id ? def.id : g_nextId++;
     z.def = def;
     const double now = nowSeconds();
     z.until = def.duration > 0 ? now + def.duration : 0;
@@ -450,11 +437,6 @@ uint32_t Zones::createSentry(const SentryDef& def, const char*& error)
         error = "sentries are not available (the addresses were not found)";
         return 0;
     }
-    if (!World::changesAllowed())
-    {
-        error = "sentries need a single player game";
-        return 0;
-    }
     if (!(def.range > 0) || def.range > 5000 || def.duration < 0 || def.damageMax < def.damageMin || def.damageMin < 0 || def.targets < 1 ||
         def.targets > 8 || !(def.interval > 0))
     {
@@ -467,7 +449,7 @@ uint32_t Zones::createSentry(const SentryDef& def, const char*& error)
         return 0;
     }
     Sentry s;
-    s.id = g_nextId++;
+    s.id = def.id ? def.id : g_nextId++;
     s.def = def;
     s.until = def.duration > 0 ? nowSeconds() + def.duration : 0;
     g_sentries.push_back(std::move(s));
@@ -514,3 +496,30 @@ uint64_t Zones::hitsTotal() { return g_hitsTotal; }
 uint64_t Zones::updatesSeen() { return g_calls * 1000000 + g_updates; }
 uint64_t Zones::ticksTotal() { return g_ticksTotal; }
 uint64_t Zones::killsTotal() { return g_killsTotal; }
+
+bool Zones::pending()
+{
+    return !g_hitIntents.empty() || !g_fxIntents.empty();
+}
+
+void Zones::takeIntents(std::vector<HitIntent>& hits, std::vector<FxIntent>& fx)
+{
+    hits.swap(g_hitIntents);
+    fx.swap(g_fxIntents);
+    g_hitIntents.clear();
+    g_fxIntents.clear();
+}
+
+Zones::Applied Zones::applyHit(uint32_t owner, uint32_t victim, int amount, bool experience, int site)
+{
+    Applied out;
+    const Strike r = strike(owner, victim, amount, experience, site);
+    out.hit = r.hit;
+    out.killed = r.killed;
+    out.dealt = r.dealt;
+    if (r.killed)
+    {
+        ++g_killsTotal;
+    }
+    return out;
+}

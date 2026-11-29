@@ -2608,8 +2608,87 @@ kernel.init_pfx()
 -- Ground zones (gear.zones, src/gear/world/zones.cpp): a circle on the ground that lasts a while and hurts the creatures standing in it through the
 -- engine's own creature update (no timer, no loop: see docs/GearZones.md).
 kernel.zones = (function()
+    -- Every change is a packet (docs/GearZones.md): the calls below build one and `submit` it. On this computer the packet handler applies it
+    -- at once (single player: the local handler is the host); in a network game the packet also goes to the host, which applies it too and relays
+    -- it to everyone but the sender. The native side only reads (finding creatures in a zone or targets for a sentry makes intents); the handlers
+    -- are the only code that creates a zone, takes health or starts an emitter.
     local Z = {}
+    local CHAN = 'gear.zones'
     local AFFECTS = {enemies = 0, allies = 1, all = 2}
+    local PICKS = {nearest = 0, weakest = 1, strongest = 2}
+    local counter = 0
+    local function me() return mp.local_slot() or 1 end
+    local function networked() return mp.mode() ~= 'single' end
+
+    local handlers = {}
+    -- zone create: the computer of the sender (src) finds the creatures in it; the others keep it for its pictures
+    function handlers.zc(p)
+        return native.zone_create{id = p.id, detect = p.src == me() and 1 or 0, owner = p.o, x = p.x, y = p.y, layer = p.l, radius = p.r,
+            duration = p.d, interval = p.i, min = p.n, max = p.m, affects = p.a, experience = p.xp, emitter = p.e, emitter_scale = p.es,
+            emitter_height = p.eh}
+    end
+    function handlers.zx(p) return native.zone_cancel(p.id) end
+    function handlers.sc(p)
+        return native.sentry_create{id = p.id, detect = p.src == me() and 1 or 0, owner = p.o, body = p.b, x = p.x, y = p.y, layer = p.l,
+            range = p.r, duration = p.d, interval = p.i, min = p.n, max = p.m, targets = p.tg, pick = p.k, affects = p.a, experience = p.xp,
+            emitter_shot = p.es, emitter_muzzle = p.em, emitter_scale = p.sc, muzzle_height = p.mh, shot_height = p.sh}
+    end
+    function handlers.sx(p) return native.sentry_cancel(p.id) end
+    -- a hit: every computer takes the health of its copy of the creature; the experience goes to the owner's hero on the owner's computer
+    function handlers.h(p)
+        return native.zone_apply_hit(p.o, p.v, p.a, p.x and p.o == me(), p.s)
+    end
+    function handlers.fx(p)
+        return native.pfx_emit(p.e, p.x, p.y, p.l, p.h, p.s, p.c)
+    end
+
+    local function apply(p)
+        local h = handlers[p.t]
+        if not h then return nil, 'unknown packet' end
+        return h(p)
+    end
+
+    local function send_to_others(p, except)
+        for _, pl in ipairs(mp.players()) do
+            if not pl.is_local and pl.slot ~= except then mp.send(CHAN, p, pl.slot) end
+        end
+    end
+
+    -- Applies a packet here and passes it on: a client sends it to the host, the host to everyone else.
+    local function submit(p)
+        p.src = me()
+        local r, err = apply(p)
+        if r == nil and err then return nil, err end
+        if networked() then
+            if mp.is_host() then send_to_others(p, nil) else mp.send(CHAN, p, 'host') end
+        end
+        return r
+    end
+
+    -- A packet that came over the network (kernel_net.lua hands it here): apply it; the host relays it to everyone but the sender and itself.
+    function Z.receive(from, p)
+        if type(p) ~= 'table' or type(p.t) ~= 'string' or not from then return end
+        p.src = from.slot
+        apply(p)
+        if mp.is_host() then send_to_others(p, from.slot) end
+    end
+
+    -- Intents the creature updates queued (a creature in a zone, a target in range of a sentry): each becomes a packet. Called every frame; the native
+    -- side answers false in one call while nothing is queued.
+    function Z.pump()
+        if not native.zone_pending() then return end
+        local t = native.zone_take_intents()
+        for _, h in ipairs(t.hits) do submit{t = 'h', o = h[1], v = h[2], a = h[3], x = h[4], s = h[5]} end
+        for _, f in ipairs(t.fx) do submit{t = 'fx', e = f[1], x = f[2], y = f[3], l = f[4], h = f[5], s = f[6], c = f[7]} end
+    end
+
+    local function new_id() counter = counter + 1; return me() * 100000 + counter end
+    local function range_of(damage, lo, hi)
+        if type(damage) == 'number' then return damage, damage end
+        if type(damage) == 'table' then return damage[1], damage[2] or damage[1] end
+        return lo, hi
+    end
+
     -- create{x, y, layer} or {at = creature}; owner = creature (default: the local hero); radius, duration (seconds, 0: until cancelled),
     -- interval (seconds between two ticks on one creature), damage (a number or {min, max}), affects = 'enemies' | 'allies' | 'all',
     -- experience (the owner gets the experience of what it kills, default true), emitter (a gear.pfx emitter id), emitter_scale, emitter_height.
@@ -2618,26 +2697,27 @@ kernel.zones = (function()
         local x, y, layer = opts.x, opts.y, opts.layer or 0
         if opts.at then x, y, layer = opts.at:position() end
         assert(type(x) == 'number' and type(y) == 'number', 'a zone needs x and y (or at = creature)')
-        local lo, hi = 10, 10
-        if type(opts.damage) == 'number' then lo, hi = opts.damage, opts.damage
-        elseif type(opts.damage) == 'table' then lo, hi = opts.damage[1], opts.damage[2] or opts.damage[1] end
+        local lo, hi = range_of(opts.damage, 10, 10)
         local affects = AFFECTS[opts.affects or 'enemies']
         assert(affects, "affects is 'enemies', 'allies' or 'all'")
         local owner = opts.owner
-        local id, err = native.zone_create{owner = owner and owner.id or 0, x = x, y = y, layer = layer, radius = opts.radius or 100,
-            duration = opts.duration or 5, interval = opts.interval or 1, min = lo, max = hi, affects = affects,
-            experience = opts.experience == false and 0 or 1, emitter = opts.emitter or 0, emitter_scale = opts.emitter_scale or 1,
-            emitter_height = opts.emitter_height or 0}
-        if not id then return nil, err end
+        local id = new_id()
+        local ok, err = submit{t = 'zc', id = id, o = owner and owner.id or 0, x = x, y = y, l = layer, r = opts.radius or 100,
+            d = opts.duration or 5, i = opts.interval or 1, n = lo, m = hi, a = affects, xp = opts.experience == false and 0 or 1,
+            e = opts.emitter or 0, es = opts.emitter_scale or 1, eh = opts.emitter_height or 0}
+        if not ok then return nil, err end
         return id
     end
-    function Z.cancel(id) return native.zone_cancel(id) end
+    function Z.cancel(id)
+        local found = native.zone_cancel(id)
+        if networked() then submit{t = 'zx', id = id} end    -- the handler cancels again here: harmless
+        return found
+    end
     -- Sentries: sentry{x, y, layer} or {at = creature} or {body = creature} (the post is where the body stands, the sentry ends when it dies) or
-    -- {type = creature type} (a body of that type is made at x, y with the owner's allegiance, standing); owner, range, duration (0: until
-    -- cancelled), interval (a volley every so many seconds), damage (a number or {min, max}), targets (creatures hit by one volley, 1..8),
-    -- pick = 'nearest' | 'weakest' | 'strongest', affects, experience, shot_emitter (a gear.pfx emitter started on each target), muzzle_emitter
-    -- (at the post), emitter_scale, muzzle_height, shot_height.
-    local PICKS = {nearest = 0, weakest = 1, strongest = 2}
+    -- {type = creature type} (a body of that type is made at x, y with the owner's allegiance, standing; single player only); owner, range,
+    -- duration (0: until cancelled), interval (a volley every so many seconds), damage (a number or {min, max}), targets (creatures hit by one
+    -- volley, 1..8), pick = 'nearest' | 'weakest' | 'strongest', affects, experience, shot_emitter (a gear.pfx emitter started on each target),
+    -- muzzle_emitter (at the post), emitter_scale, muzzle_height, shot_height.
     function Z.sentry(opts, spawn)
         assert(type(opts) == 'table', 'sentry takes a table')
         local x, y, layer = opts.x, opts.y, opts.layer or 0
@@ -2650,27 +2730,30 @@ kernel.zones = (function()
         assert(pick, "pick is 'nearest', 'weakest' or 'strongest'")
         local affects = AFFECTS[opts.affects or 'enemies']
         assert(affects, "affects is 'enemies', 'allies' or 'all'")
-        local lo, hi = 20, 30
-        if type(opts.damage) == 'number' then lo, hi = opts.damage, opts.damage
-        elseif type(opts.damage) == 'table' then lo, hi = opts.damage[1], opts.damage[2] or opts.damage[1] end
+        local lo, hi = range_of(opts.damage, 20, 30)
         if opts.type then
+            if networked() then return nil, 'a sentry with a body of its own needs a single player game' end
             local made, err = spawn(opts.type, x, y, {layer = layer, like = owner})
             if not made then return nil, err end
             made:set_flags('behavior', 0x800, 0)    -- STANDS
             body = made
         end
-        local id, err = native.sentry_create{owner = owner and owner.id or 0, body = body and body.id or 0, x = x, y = y, layer = layer,
-            range = opts.range or 400, duration = opts.duration or 0, interval = opts.interval or 1.5, min = lo, max = hi,
-            targets = opts.targets or 1, pick = pick, affects = affects, experience = opts.experience == false and 0 or 1,
-            emitter_shot = opts.shot_emitter or 0, emitter_muzzle = opts.muzzle_emitter or 0, emitter_scale = opts.emitter_scale or 1,
-            muzzle_height = opts.muzzle_height or 40, shot_height = opts.shot_height or 30}
-        if not id then
+        local id = new_id()
+        local ok, err = submit{t = 'sc', id = id, o = owner and owner.id or 0, b = body and body.id or 0, x = x, y = y, l = layer,
+            r = opts.range or 400, d = opts.duration or 0, i = opts.interval or 1.5, n = lo, m = hi, tg = opts.targets or 1, k = pick, a = affects,
+            xp = opts.experience == false and 0 or 1, es = opts.shot_emitter or 0, em = opts.muzzle_emitter or 0, sc = opts.emitter_scale or 1,
+            mh = opts.muzzle_height or 40, sh = opts.shot_height or 30}
+        if not ok then
             if opts.type and body then body:remove() end
             return nil, err
         end
         return id, body
     end
-    function Z.cancel_sentry(id) return native.sentry_cancel(id) end
+    function Z.cancel_sentry(id)
+        local found = native.sentry_cancel(id)
+        if networked() then submit{t = 'sx', id = id} end
+        return found
+    end
     function Z.sentries() return native.sentry_list() end
     function Z.list() return native.zone_list() end
     function Z.stats() return native.zone_stats() end
@@ -3099,6 +3182,7 @@ end
 -- published at the end.
 function kernel.tick(dt)
     local pr = kernel.prof
+    kernel.zones.pump()
     if pr then pr.begin() end
     if apply_pending then apply(false) end
     if pr then pr.mark('apply') end

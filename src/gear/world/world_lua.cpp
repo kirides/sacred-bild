@@ -648,6 +648,8 @@ namespace LuaNative
     {
         luaL_checktype(L, 1, LUA_TTABLE);
         Zones::Def d;
+        d.id = static_cast<uint32_t>(numField(L, 1, "id", 0));
+        d.detect = numField(L, 1, "detect", 1) != 0;
         d.owner = static_cast<uint32_t>(numField(L, 1, "owner", 0));
         d.at.x = static_cast<int32_t>(numField(L, 1, "x", 0));
         d.at.y = static_cast<int32_t>(numField(L, 1, "y", 0));
@@ -714,6 +716,8 @@ namespace LuaNative
     {
         luaL_checktype(L, 1, LUA_TTABLE);
         Zones::SentryDef d;
+        d.id = static_cast<uint32_t>(numField(L, 1, "id", 0));
+        d.detect = numField(L, 1, "detect", 1) != 0;
         d.owner = static_cast<uint32_t>(numField(L, 1, "owner", 0));
         d.body = static_cast<uint32_t>(numField(L, 1, "body", 0));
         d.at.x = static_cast<int32_t>(numField(L, 1, "x", 0));
@@ -772,6 +776,74 @@ namespace LuaNative
             num("damage", static_cast<double>(z.damage));
             lua_rawseti(L, -2, ++n);
         }
+        return 1;
+    }
+    // native.zone_pending() -> bool; native.zone_take_intents() -> {hits = {{owner, victim, amount, experience, site}, ...}, fx = {{emitter, x, y, layer, height, scale, creature}, ...}};
+    // native.zone_apply_hit(owner, victim, amount, experience, site) -> {hit, dealt, killed}: the packet handlers' side of a zone or sentry hit
+    int nativeZonePending(lua_State* L)
+    {
+        lua_pushboolean(L, Zones::pending());
+        return 1;
+    }
+    int nativeZoneTakeIntents(lua_State* L)
+    {
+        std::vector<Zones::HitIntent> hits;
+        std::vector<Zones::FxIntent> fx;
+        Zones::takeIntents(hits, fx);
+        lua_createtable(L, 0, 2);
+        lua_createtable(L, static_cast<int>(hits.size()), 0);
+        int n = 0;
+        for (const Zones::HitIntent& h : hits)
+        {
+            lua_createtable(L, 5, 0);
+            lua_pushnumber(L, h.owner);
+            lua_rawseti(L, -2, 1);
+            lua_pushnumber(L, h.victim);
+            lua_rawseti(L, -2, 2);
+            lua_pushnumber(L, h.amount);
+            lua_rawseti(L, -2, 3);
+            lua_pushboolean(L, h.experience);
+            lua_rawseti(L, -2, 4);
+            lua_pushnumber(L, h.site);
+            lua_rawseti(L, -2, 5);
+            lua_rawseti(L, -2, ++n);
+        }
+        lua_setfield(L, -2, "hits");
+        lua_createtable(L, static_cast<int>(fx.size()), 0);
+        n = 0;
+        for (const Zones::FxIntent& f : fx)
+        {
+            lua_createtable(L, 7, 0);
+            lua_pushnumber(L, f.emitter);
+            lua_rawseti(L, -2, 1);
+            lua_pushnumber(L, f.at.x);
+            lua_rawseti(L, -2, 2);
+            lua_pushnumber(L, f.at.y);
+            lua_rawseti(L, -2, 3);
+            lua_pushnumber(L, f.at.layer);
+            lua_rawseti(L, -2, 4);
+            lua_pushnumber(L, f.height);
+            lua_rawseti(L, -2, 5);
+            lua_pushnumber(L, f.scale);
+            lua_rawseti(L, -2, 6);
+            lua_pushnumber(L, f.creature);
+            lua_rawseti(L, -2, 7);
+            lua_rawseti(L, -2, ++n);
+        }
+        lua_setfield(L, -2, "fx");
+        return 1;
+    }
+    int nativeZoneApplyHit(lua_State* L)
+    {
+        const Zones::Applied r = Zones::applyHit(static_cast<uint32_t>(luaL_checknumber(L, 1)), static_cast<uint32_t>(luaL_checknumber(L, 2)),
+                                                 static_cast<int>(luaL_checknumber(L, 3)), lua_toboolean(L, 4) != 0, static_cast<int>(luaL_optnumber(L, 5, 1)));
+        lua_createtable(L, 0, 3);
+        lua_pushboolean(L, r.hit);
+        lua_setfield(L, -2, "hit");
+        lua_pushnumber(L, r.dealt);
+        lua_setfield(L, -2, "dealt");
+        lua_pushboolean(L, r.killed);
+        lua_setfield(L, -2, "killed");
         return 1;
     }
     int nativeZoneStats(lua_State* L)
@@ -1646,6 +1718,9 @@ namespace LuaNative
             {"zone_clear", nativeZoneClear},
             {"zone_list", nativeZoneList},
             {"zone_stats", nativeZoneStats},
+            {"zone_pending", nativeZonePending},
+            {"zone_take_intents", nativeZoneTakeIntents},
+            {"zone_apply_hit", nativeZoneApplyHit},
             {"sentry_create", nativeSentryCreate},
             {"sentry_cancel", nativeSentryCancel},
             {"sentry_list", nativeSentryList},

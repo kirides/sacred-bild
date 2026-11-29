@@ -21,6 +21,8 @@ namespace Zones
 
     struct Def
     {
+        uint32_t id = 0;                // given by the packet that made it (0: the next free number)
+        bool detect = true;             // this computer finds the creatures in it (the owner's); the others keep the zone for its pictures
         uint32_t owner = 0;             // the creature that made it (its enemies are the zone's enemies, its experience the reward); 0: the local hero
         World::Position at;             // the centre (world units, the layer)
         float radius = 100;             // world units
@@ -53,6 +55,8 @@ namespace Zones
 
     struct SentryDef
     {
+        uint32_t id = 0;
+        bool detect = true;
         uint32_t owner = 0;             // as for zones
         uint32_t body = 0;              // a creature that stands for the sentry (its death ends the sentry); 0: none, the post is only a point
         World::Position at;             // the post (when `body` is set the sentry follows its position: it is read at every shot)
@@ -90,6 +94,41 @@ namespace Zones
     // Queues the detour of the creature update (inside Patch::begin / commit like the other hooks); false when the address is missing.
     bool install();
     bool available();
+
+    // Nothing here changes a creature or starts a picture by itself: finding a creature in a zone (or a target for a sentry) only queues an
+    // intent; Lua turns the intents into packets (gear.zones sends them to the host, the host relays them) and every computer's packet handler
+    // calls applyHit / the emitter start. takeIntents drains the queue; pending() is the cheap test.
+    struct HitIntent
+    {
+        uint32_t owner = 0;
+        uint32_t victim = 0;
+        int amount = 0;
+        bool experience = true;
+        int site = 1;                   // 1 zone, 2 sentry (the `site` of the `damage` event)
+    };
+
+    struct FxIntent
+    {
+        uint32_t emitter = 0;
+        World::Position at;
+        float height = 0;
+        float scale = 1;
+        uint32_t creature = 0;          // start on this creature instead of at `at`
+    };
+
+    bool pending();
+    void takeIntents(std::vector<HitIntent>& hits, std::vector<FxIntent>& fx);
+
+    struct Applied
+    {
+        bool hit = false;
+        bool killed = false;
+        int dealt = 0;
+    };
+
+    // The packet handler's hit: the `damage` handlers of the mods, then the engine's health and death (World::hurt, also in a network game), then the
+    // owner's experience for a kill when `experience` (the handler passes it only on the owner's computer).
+    Applied applyHit(uint32_t owner, uint32_t victim, int amount, bool experience, int site);
 
     uint32_t create(const Def& def, const char*& error);
     bool cancel(uint32_t id);
