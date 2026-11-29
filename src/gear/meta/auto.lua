@@ -204,6 +204,20 @@ function GearAuto.site_hook_selftest_result() end
 ---@return string? error
 function GearAuto.object_bytes(id, offset, size) end
 
+--- Net experiments: queues a message of the engine's own type (1 to 0x3FF) with a raw payload given as hex. False without a network game.
+---@param msg_type integer
+---@param hex string
+---@return boolean? ok
+---@return string? error
+function GearAuto.net_send(msg_type, hex) end
+
+--- Net experiments: `World::hurt` (health taken, the engine's own death at 0) also in a network game. `{dealt, health, killed}`.
+---@param id integer
+---@param amount integer
+---@return {dealt: integer, health: integer, killed: boolean}? result
+---@return string? error
+function GearAuto.hurt(id, amount) end
+
 --- Writes a file into `GearAutomation\<instance>`.
 ---@param name string
 ---@param text string

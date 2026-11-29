@@ -322,6 +322,9 @@ local function make_auto()
         assert(type(name) == 'string' and type(text) == 'string', 'name and text must be strings')
         return native.auto_write(name, text)
     end
+    -- net experiments: a message of the engine's own type with a raw payload (hex), and World::hurt in a network game
+    function auto.net_send(msg_type, hex) return native.auto_net_send(msg_type, hex) end
+    function auto.hurt(id, amount) return native.auto_hurt(id, amount) end
     function auto.object_bytes(id, offset, size)
         assert(type(id) == 'number' and type(offset) == 'number' and type(size) == 'number', 'id, offset and size must be numbers')
         return native.auto_object_bytes(id, offset, size)

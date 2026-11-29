@@ -2776,7 +2776,7 @@ A **zone** is a circle on the ground that lasts a while and hurts the creatures 
 
 **The damage** is taken through the game's own health and death: the creature's health goes down and, at 0, the creature goes into the game's own dying state (animation, blood, corpse), and the `damage` handlers of all mods see every hit first (`site` 1 for a zone, 2 for a sentry: boss modifiers apply, `taken`, `deflect`, `reflect`). The creature the zone or sentry kills gives its experience to the owner (the creature that made it, default the local hero) unless `experience = false`. There is no kill recorded (`kill` events) and no hit reaction.
 
-Limits: single player only (`gear.world.can_change()`); heroes and companions are not hurt (their update is another function; a zone never kills a hero); the pictures are local; at most 64 zones and 32 sentries at once; a zone and a sentry end with a savegame load. Test: `src/gear/examples/zonetest`.
+**Multiplayer:** every change is a packet (`zc`, `sc`, `zx`, `sx`, `h`, `fx` on the channel `gear.zones`): the local handler applies it, a client sends it to the host, the host applies it and relays it to everyone but the sender; handlers are the only code that makes a zone, takes health or starts an emitter (`docs/GearZones.md`). Limits: heroes and companions are not found by a zone (their update is another function; a sentry or a hit packet does hit them, and a zone never kills a hero); a sentry ends on the computer that found for it when its body dies, and by a packet on the others; at most 64 zones and 32 sentries at once; a zone and a sentry end with a savegame load. Test: `src/gear/examples/zonetest`.
 
 ### GearZones
 
@@ -2818,7 +2818,7 @@ A sentry.
 | `layer` | `integer` |  (optional) |
 | `at` | `Creature` | The post is where this creature stands now. (optional) |
 | `body` | `Creature` | A creature that stands for the sentry: the post follows it and the sentry ends when it dies. (optional) |
-| `type` | `integer\|string` | Make a body of this object type at the post: it takes the owner's allegiance (`like`) and stands (`FLAGS.behavior.STANDS_800`). The body is returned as the second value. (optional) |
+| `type` | `integer\|string` | Make a body of this object type at the post (the engine's own create, announced to the other players, then a packet that gives every computer's copy the owner's allegiance and level and the standing behavior `FLAGS.behavior.STANDS_800`). The body is returned as the second value. (optional) |
 | `owner` | `Creature` | Default the local hero. (optional) |
 | `range` | `number` | World units around the post in which it picks targets. Default 400. (optional) |
 | `duration` | `number` | Seconds; 0: until `cancel_sentry`, a savegame load, or its body dies. Default 0. (optional) |
@@ -2836,7 +2836,7 @@ A sentry.
 
 #### `gear.zones.create(opts) -> integer?, string?`
 
-Makes a zone. Returns its id, or nil and a message (no single player game, a bad number, too many zones).
+Makes a zone. Returns its id, or nil and a message (a bad number, too many zones).
 
 - `opts`: `GearZoneOpts`
 - returns `id` `integer?`
@@ -2860,6 +2860,17 @@ The zones now: `{id, owner, x, y, layer, radius, remaining, ticks, kills, damage
 For tests: `{updates, ticks, kills, volleys, hits}`: creature updates seen (`updates` is calls * 1000000 + updates that reached a creature), and what all zones and sentries did.
 
 - returns `{updates: number, ticks: integer, kills: integer, volleys: integer, hits: integer}`
+
+#### `gear.zones.emit(id, a, b, c) -> integer?, string?`
+
+Starts a `gear.pfx` emitter on every computer of the game (a packet, like all changes here): at a map position (`x`, `y`, `opts.layer`) or on a creature, as `gear.pfx.emit`. `opts`: `layer`, `height`, `scale`. In single player it is `gear.pfx.emit`.
+
+- `id`: `integer`
+- `a`: `number|Creature`
+- `b`: `number|{layer: integer?, height: number?, scale: number?}` (optional)
+- `c`: `{layer: integer?, height: number?, scale: number?}` (optional)
+- returns `object` `integer?`
+- returns `error` `string?`
 
 #### `gear.zones.sentry(opts) -> integer?, Creature|string?`
 
@@ -7632,6 +7643,24 @@ The raw bytes of an object as lower-case hex (for self tests and reverse enginee
 - `offset`: `integer`
 - `size`: `integer`
 - returns `hex` `string?`
+- returns `error` `string?`
+
+#### `gear.auto.net_send(msg_type, hex) -> boolean?, string?`
+
+Net experiments: queues a message of the engine's own type (1 to 0x3FF) with a raw payload given as hex. False without a network game.
+
+- `msg_type`: `integer`
+- `hex`: `string`
+- returns `ok` `boolean?`
+- returns `error` `string?`
+
+#### `gear.auto.hurt(id, amount) -> {dealt: integer, health: integer, killed: boolean}?, string?`
+
+Net experiments: `World::hurt` (health taken, the engine's own death at 0) also in a network game. `{dealt, health, killed}`.
+
+- `id`: `integer`
+- `amount`: `integer`
+- returns `result` `{dealt: integer, health: integer, killed: boolean}?`
 - returns `error` `string?`
 
 #### `gear.auto.write(name, text) -> boolean?`

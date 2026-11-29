@@ -37,9 +37,38 @@ falls and bleeds like a creature killed by an arrow. Before the health is taken,
 (`taken`, `deflect`, `reflect`) apply. A killed creature's experience (its `+0x3B4` word, what a monster gives) goes to the owner through the engine's own experience gain (so the party sharing
 of `gear.party` applies).
 
+## Multiplayer: every change is a packet
+
+In a network game (LAN, open net) a change is never made by the call that asks for it. `gear.zones.create`, `sentry`, `cancel`, a zone's tick on a creature, a sentry's volley and the
+emitters they start each build a small **packet** on the channel `gear.zones` (the mod channel of `gear.mp`, kernel `kernel_net.lua` hands them to the zones layer):
+
+| packet | meaning |
+|---|---|
+| `zc` / `sc` | a zone / a sentry is made (id `slot * 100000 + n`, every number of its definition) |
+| `zx` / `sx` | it is cancelled |
+| `h` | a hit: owner, victim, amount, whether the owner gets the experience, site (1 zone, 2 sentry) |
+| `bd` | set up a sentry body: owner's allegiance and level, standing behavior |
+| `fx` | start a `gear.pfx` emitter (at a position or on a creature) |
+
+The **local handler** applies a packet on the computer that made it (in single player that is all: the local handler is the host). In a network game the packet is also sent to the host;
+the host applies it and relays it to every player except the sender. A handler is the only code that creates a zone, takes health (`World::hurt`, with the engine's own death) or starts an
+emitter, and it does so only because a packet arrived. Which computer finds the creatures: the one that made the zone or sentry (its `src`); the others keep the zone for its emitters and its
+list but find nothing, so there is one detector, no double damage, and a zone does not depend on who owns a creature. Its hits go out as `h` packets, so every computer takes the same health
+from its copy of the creature (the engine does not sync a health value that was written directly: the experiment in `src/gear/examples/mpzexp` showed that), including the other players'
+heroes, which are hit by the packet like any creature (a hero never goes below 1 health). Experience goes to the owner's hero on the owner's computer only.
+
+Needs the mods on every computer (the packets are `gear.mp` frames, which the original game server relays as private chat). A sentry's body (`type`) is made with the engine's own create (announced to the other players: message 0x16F), then a `bd` packet gives every computer's copy the owner's allegiance, level
+and the standing behavior; only the computer that found for the sentry follows its body, and when the sentry is over (time up, body dead) it sends `sx` so the others drop it too.
+`gear.zones.emit(id, ...)` starts an emitter on every computer (a `fx` packet; `gear.pfx.emit` stays local). The custom-classes mod uses both, and only the computer of the caster's own hero
+starts anything for a cast. Limits in a network game: a zone is found by the creature updates of the computer that made it, so creatures far from that player move on the host
+or another client only as far as the engine mirrors them; heroes are still never *found* by a zone (they are hit when a sentry picks them, or by a `h` packet).
+
+**Test:** `src/gear/examples/mpzones` (start the joiner first, then the host, each in its own copy of the game folder: a second game opening the LAN screen kills a running
+`GameServer.exe`): the host's zone and the joiner's sentry change the health of the town's creatures and of the host's hero identically on both computers.
+
 ## Limits
 
-* Single player (`gear.world.can_change()`): the health is changed locally.
+* In single player the local handler applies everything; in a network game see above (LAN and open net; Closed Net runs without Gear).
 * Heroes and companions are not hurt: their update is another function than the creature class's, and a zone or sentry never kills a hero anyway (a hero keeps 1 health).
 * No `kill` events, no hit reaction (no flinch), no loot beyond what the engine's death handler rolls itself. The damage is not a hit of the engine: abilities that react to hits (thorns, `ability.hit`) do not fire.
 * The pictures are local (emitters); at most 64 zones and 32 sentries; they end with a savegame load. A zone ends with the first creature update after its time, so a zone in an empty world lingers until something updates.

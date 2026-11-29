@@ -580,6 +580,16 @@ uint16_t NetMsg::dataOpcode()
     return g_opData;
 }
 
+bool NetMsg::sendRawForTest(uint16_t type, const void* data, size_t size)
+{
+    if (!channelReady() || !data || size == 0 || size > 4096)
+    {
+        return false;
+    }
+    Gear::Addr::cNet_sendMessage(*Gear::Addr::g_pNet.get(), data, static_cast<uint32_t>(size), type, 0);
+    return true;
+}
+
 bool NetMsg::sendOp(uint16_t type, const void* data, size_t size)
 {
     if ((type != g_opControl && type != g_opData) || size == 0 || size > kMaxOpPayload || !opsReady())

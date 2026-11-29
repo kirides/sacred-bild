@@ -62,6 +62,22 @@ namespace World
     // the engine would announce the changes to peers that do not know the objects) and the local hero is the only one.
     bool changesAllowed();
 
+    // A packet handler (src/gear/world/zones.cpp, the gear.zones layer) acts on a packet it received: inside this scope changesAllowed() is true
+    // in a network game too, so the same world calls serve the single player call and the handler. Nothing else may open one.
+    class ForceChanges
+    {
+    public:
+        ForceChanges();
+        ~ForceChanges();
+        ForceChanges(const ForceChanges&) = delete;
+        ForceChanges& operator=(const ForceChanges&) = delete;
+    };
+
+    // A body for a sentry: a creature of `type` made with the engine's own create (announced to the other players in a network game: message 0x16F).
+    uint32_t createBody(uint32_t type, const Position& at, bool broadcast, const char*& error);
+    // What a received packet does to its copy of a body: the owner's allegiance and level, and the standing behavior.
+    bool setupBody(uint32_t id, uint32_t owner, const char*& error);
+
     // Whether the local hero's inventory may be changed through the engine's own item calls: single player as
     // changesAllowed(), and in a network game too (LAN, open net) because Gear's inventory code then takes the engine's
     // networked variants, which tell the peers (src/gear/items/inventory.cpp). False without a hero.
@@ -128,7 +144,7 @@ namespace World
         bool killed = false;        // this call made it die
         uint32_t experience = 0;    // the creature's experience word (+0x3B4: what a monster gives when it dies)
     };
-    bool hurt(uint32_t id, int32_t amount, Hurt& out, const char*& error);
+    bool hurt(uint32_t id, int32_t amount, Hurt& out, const char*& error, bool force = false);   // force: also in a network game (self tests)
     // For code that runs inside the engine's own creature update: the object at `object` as an id, position and health; false if it is no
     // live object of this world (no creature check: the caller got the pointer as the `this` of a creature function).
     bool creatureState(uintptr_t object, uint32_t& id, Position& at, int32_t& health);

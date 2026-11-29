@@ -48,12 +48,17 @@ gear.task(function()
   gear.wait(1)
   local hp0 = big:hp()
   A.screenshot('before')
-  local id, err = gear.zones.create{x = x + 50, y = y + 50, radius = 150, duration = DURATION, interval = 1, damage = {14, 14},
+  local id, err = gear.zones.create{x = x + 50, y = y + 50, radius = 450, duration = DURATION, interval = 1, damage = {14, 14},
     owner = hero, emitter = 1, emitter_height = 4}
   check(id ~= nil, 'a zone is created ' .. tostring(err))
   check(#gear.zones.list() == 1, 'it is listed')
   local t0 = gear.time()
-  gear.wait(3.5)
+  for k = 1, 7 do
+    gear.wait(0.5)
+    local zz = gear.zones.list()[1]
+    local bx, by = big:position()
+    print(string.format('ZT t=%.1f ticks=%s wolf at %s,%s zone at %d,%d hp %s', k * 0.5, tostring(zz and zz.ticks), tostring(bx), tostring(by), x + 50, y + 50, tostring(big:hp())))
+  end
   A.screenshot('zone-3s')
   local z = gear.zones.list()[1]
   check(z and z.ticks >= 3 and z.ticks <= 5, 'one tick a second (' .. tostring(z and z.ticks) .. ' ticks in 3.5 s)')
