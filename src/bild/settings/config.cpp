@@ -275,6 +275,7 @@ void ConfigFile::load(const std::wstring& gameDir)
     Config::render.pipelineCache = readInt(ini, L"Render", L"PipelineCache", Config::render.pipelineCache) != 0;
     Config::render.placedResources = readInt(ini, L"Render", L"PlacedResources", Config::render.placedResources) != 0;
     Config::render.directUpload = std::clamp(readInt(ini, L"Render", L"DirectUpload", Config::render.directUpload), 0, 2);
+    Config::render.directPresent = readInt(ini, L"Render", L"DirectPresent", Config::render.directPresent) != 0;
     Config::render.asyncRecording = readInt(ini, L"Render", L"AsyncRecording", Config::render.asyncRecording) != 0;
     Config::render.spriteFilter = readInt(ini, L"Render", L"SpriteFilter", Config::render.spriteFilter) != 0;
     {

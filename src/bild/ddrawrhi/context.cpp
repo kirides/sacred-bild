@@ -292,6 +292,7 @@ namespace DDrawRhi
                 std::unique_ptr<Stream> stream;
                 uint64_t serial = 0;
                 nvrhi::TextureHandle present;   // shown after the list (a present)
+                RECT rect = {};                 // the part of it shown (empty: all)
                 bool idle = false;              // wait until the GPU is idle afterwards
             };
             std::mutex g_jobMutex;
@@ -667,7 +668,7 @@ namespace DDrawRhi
 
             void runPendingFwd();
             // Hands what is recorded to the render thread; returns the job's serial. Context lock held.
-            uint64_t submit(nvrhi::ITexture* present, bool idle)
+            uint64_t submit(nvrhi::ITexture* present, bool idle, const RECT* rect = nullptr)
             {
                 runPendingFwd();
                 Job job;
@@ -689,6 +690,10 @@ namespace DDrawRhi
                 }
                 job.serial = g_nextSerial++;
                 job.present = present;
+                if (rect)
+                {
+                    job.rect = *rect;
+                }
                 job.idle = idle;
                 {
                     std::scoped_lock lock(g_jobMutex);
@@ -719,7 +724,7 @@ namespace DDrawRhi
                 std::vector<std::pair<nvrhi::ITexture*, nvrhi::FramebufferHandle>> framebuffers;
             };
 
-            void show(Presenter& p, nvrhi::ITexture* source)
+            void show(Presenter& p, nvrhi::ITexture* source, const RECT& rect)
             {
                 nvrhi::IDevice* dev = Rhi::device();
                 HWND window = g_window;
@@ -781,7 +786,11 @@ namespace DDrawRhi
                     pipeline = p.pipelines.back().second;
                 }
                 const nvrhi::TextureDesc& sd = source->getDesc();
-                const bool scaled = sd.width != w || sd.height != h;
+                // All of the source, or the part of it a direct present names.
+                const bool part = rect.right > rect.left && rect.bottom > rect.top;
+                const uint32_t sw = part ? static_cast<uint32_t>(rect.right - rect.left) : sd.width;
+                const uint32_t sh = part ? static_cast<uint32_t>(rect.bottom - rect.top) : sd.height;
+                const bool scaled = sw != w || sh != h;
                 nvrhi::IBindingSet* set = nullptr;
                 for (auto& [k, bs] : p.sets)
                 {
@@ -812,6 +821,13 @@ namespace DDrawRhi
                 c.dst[3] = -1.0f;
                 c.src[2] = 1.0f;
                 c.src[3] = 1.0f;
+                if (part)
+                {
+                    c.src[0] = static_cast<float>(rect.left) / static_cast<float>(sd.width);
+                    c.src[1] = static_cast<float>(rect.top) / static_cast<float>(sd.height);
+                    c.src[2] = static_cast<float>(sw) / static_cast<float>(sd.width);
+                    c.src[3] = static_cast<float>(sh) / static_cast<float>(sd.height);
+                }
                 p.commands->open();
                 p.commands->writeBuffer(p.constants, &c, sizeof(c));
                 nvrhi::GraphicsState state;
@@ -897,7 +913,7 @@ namespace DDrawRhi
                     }
                     if (job.present)
                     {
-                        show(p, job.present);
+                        show(p, job.present, job.rect);
                     }
                     if (job.idle)
                     {
@@ -1546,6 +1562,19 @@ namespace DDrawRhi
             if (!w || !h)
             {
                 flush(false);
+                return DD_OK;
+            }
+            // [Render] DirectPresent: the render thread shows the game's frame as it is, without the copy below. The GPU runs
+            // the lists in order, so the game's next frame (drawn into the same target) comes after it. The overlay is drawn
+            // over a copy, so a frame with the overlay on keeps the copy.
+            if (Config::render.directPresent && !(g_overlayActive && g_overlayDraw && g_overlayActive()))
+            {
+                const uint64_t serial = submit(frame, false, &src);
+                ringFrameEnded(serial);
+                gpuTimerFrame();
+                const int limit = std::clamp(Config::display.maxFrameLatency, 1, 3) + 1;
+                std::unique_lock jobs(g_jobMutex);
+                g_doneCv.wait(jobs, [&] { return g_pendingPresents <= limit - 1; });
                 return DD_OK;
             }
             // The frame so far, copied into the next present texture (the game draws its next frame into the same target

@@ -60,6 +60,10 @@ namespace Config
         // [DDraw] Backend=nvrhi: the game's threads only record their draws, copies and clears (arguments and data copied);
         // the render thread makes the NVRHI calls from them (state tracking, descriptors, the driver) and presents.
         bool asyncRecording = true;
+        // [DDraw] Backend=nvrhi: the render thread shows the game's frame straight from its render target, without
+        // copying it into a texture of its own first (a full-screen pass less per frame). With the overlay on (controller
+        // prompts, the ImGui overlay) the copy stays.
+        bool directPresent = true;
         // [DDraw] Backend=nvrhi: the world's point-sampled 2D art (ground tiles, sprites) magnified with an edge-directed
         // filter in the manner of xBR (smooth diagonals instead of stair steps when zoomed in). Off: point sampling.
         bool spriteFilter = false;
