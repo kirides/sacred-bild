@@ -28,7 +28,7 @@ namespace DDrawRhi::Skin
         constexpr uint32_t kArenaIndices = 1u << 20;    // 2 MB of indices per arena, as the Direct3D 9 backend's
 
         // The arena new pieces go into (Context lock held): appended to with copies, never over what draws use.
-        nvrhi::BufferHandle g_arena;
+        Context::FilledBuffer g_arena;
         uint32_t g_arenaUsed = 0;
         uint32_t g_arenaCapacity = 0;
     }
@@ -46,16 +46,16 @@ namespace DDrawRhi::Skin
         }
         std::scoped_lock lock(Context::lock());
         const uint64_t bytes = uint64_t(count) * sizeof(DDraw9::Skin::Vertex);
-        nvrhi::BufferHandle buffer = Context::device()->createBuffer(nvrhi::BufferDesc().setByteSize(bytes).setIsVertexBuffer(true)
-            .setDebugName("skinned mesh").setInitialState(nvrhi::ResourceStates::VertexBuffer).setKeepInitialState(true)
-            .setSharesMemory(true));    // written whole below
-        if (!buffer)
+        // Written whole here, before any draw uses it: on unified memory straight into the buffer.
+        Context::FilledBuffer buffer = Context::createFilledBuffer(nvrhi::BufferDesc().setByteSize(bytes).setIsVertexBuffer(true)
+            .setDebugName("skinned mesh").setInitialState(nvrhi::ResourceStates::VertexBuffer).setKeepInitialState(true));
+        if (!buffer.buffer)
         {
             LOG("NVRHI backend: skinning: a buffer for {} vertices could not be created", count);
             return nullptr;
         }
-        Context::commands()->writeBuffer(buffer, vertices, static_cast<size_t>(bytes));
-        return new Mesh{buffer, count};
+        Context::fill(buffer, vertices, static_cast<size_t>(bytes), 0);
+        return new Mesh{buffer.buffer, count};
     }
 
     void releaseMesh(Mesh* mesh)
@@ -74,13 +74,13 @@ namespace DDrawRhi::Skin
             return nullptr;
         }
         std::scoped_lock lock(Context::lock());
-        if (!g_arena || g_arenaUsed + count > g_arenaCapacity)
+        if (!g_arena.buffer || g_arenaUsed + count > g_arenaCapacity)
         {
             const uint32_t capacity = std::max(kArenaIndices, count);
-            g_arena = Context::device()->createBuffer(nvrhi::BufferDesc().setByteSize(uint64_t(capacity) * sizeof(WORD))
+            g_arena = Context::createFilledBuffer(nvrhi::BufferDesc().setByteSize(uint64_t(capacity) * sizeof(WORD))
                 .setIsIndexBuffer(true).setDebugName("skinned pieces").setInitialState(nvrhi::ResourceStates::IndexBuffer)
-                .setKeepInitialState(true).setSharesMemory(true));     // only written pieces are drawn
-            if (!g_arena)
+                .setKeepInitialState(true));     // only written pieces are drawn
+            if (!g_arena.buffer)
             {
                 LOG("NVRHI backend: skinning: an index arena could not be created");
                 return nullptr;
@@ -88,8 +88,8 @@ namespace DDrawRhi::Skin
             g_arenaUsed = 0;
             g_arenaCapacity = capacity;
         }
-        Context::commands()->writeBuffer(g_arena, indices, size_t(count) * sizeof(WORD), uint64_t(g_arenaUsed) * sizeof(WORD));
-        auto* piece = new Indices{g_arena, g_arenaUsed, count};
+        Context::fill(g_arena, indices, size_t(count) * sizeof(WORD), uint64_t(g_arenaUsed) * sizeof(WORD));
+        auto* piece = new Indices{g_arena.buffer, g_arenaUsed, count};
         g_arenaUsed += count;
         return piece;
     }

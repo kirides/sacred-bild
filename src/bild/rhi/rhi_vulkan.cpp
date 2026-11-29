@@ -104,6 +104,7 @@ namespace Rhi::Detail
 
             nvrhi::IDevice* device() override { return m_nvrhi; }
             const std::string& adapterName() const override { return m_adapterName; }
+            bool unifiedMemory() const override { return m_unified; }
             uint32_t imageCount() const override { return static_cast<uint32_t>(m_images.size()); }
             nvrhi::ITexture* image(uint32_t index) override { return index < m_images.size() ? m_images[index].Get() : nullptr; }
             nvrhi::Format format() const override { return nvrhi::Format::BGRA8_UNORM; }
@@ -233,6 +234,29 @@ namespace Rhi::Detail
                 return true;
             }
 
+            // Unified: an integrated GPU, or one whose device-local memory is all host-visible. A discrete GPU always has
+            // device-local memory the CPU cannot map, even with resizable BAR (that adds host-visible types beside it).
+            static bool detectUnified(const vk::PhysicalDevice& gpu, const vk::PhysicalDeviceProperties& props)
+            {
+                const vk::PhysicalDeviceMemoryProperties memory = gpu.getMemoryProperties();
+                bool deviceLocalOnly = false;
+                bool deviceLocalVisible = false;
+                for (uint32_t i = 0; i < memory.memoryTypeCount; ++i)
+                {
+                    const vk::MemoryPropertyFlags flags = memory.memoryTypes[i].propertyFlags;
+                    if (flags & vk::MemoryPropertyFlagBits::eDeviceLocal)
+                    {
+                        const bool visible = (flags & vk::MemoryPropertyFlagBits::eHostVisible) && (flags & vk::MemoryPropertyFlagBits::eHostCoherent);
+                        (visible ? deviceLocalVisible : deviceLocalOnly) = true;
+                    }
+                }
+                if (!deviceLocalVisible)
+                {
+                    return false;
+                }
+                return props.deviceType == vk::PhysicalDeviceType::eIntegratedGpu || !deviceLocalOnly;
+            }
+
             bool pickDevice()
             {
                 int best = -1;
@@ -283,6 +307,7 @@ namespace Rhi::Detail
                     return false;
                 }
                 const vk::PhysicalDeviceProperties props = m_gpu.getProperties();
+                m_unified = detectUnified(m_gpu, props);
                 LOG("RHI: Vulkan: adapter {} (Vulkan {}.{}.{}, driver {:08x})", m_adapterName, VK_API_VERSION_MAJOR(props.apiVersion),
                     VK_API_VERSION_MINOR(props.apiVersion), VK_API_VERSION_PATCH(props.apiVersion), props.driverVersion);
                 return true;
@@ -474,6 +499,7 @@ namespace Rhi::Detail
             nvrhi::DeviceHandle m_nvrhi;
             nvrhi::CommandListHandle m_flush;
             std::string m_adapterName;
+            bool m_unified = false;
             bool m_vsync = true;
             bool m_failed = false;
         };

@@ -109,6 +109,7 @@ namespace Rhi
         }
         LOG("RHI: {} on {}, vsync {}, frame latency {}{}", apiName(settings.api), g_backend->adapterName(),
             settings.vsync ? "on" : "off", settings.maxFrameLatency, settings.validation ? ", validation" : "");
+        LOG("RHI: unified memory {}, direct uploads {}", g_backend->unifiedMemory() ? "yes" : "no", directUpload() ? "on" : "off");
         return true;
     }
 
@@ -183,6 +184,16 @@ namespace Rhi
     nvrhi::IDevice* device()
     {
         return g_device;
+    }
+
+    bool unifiedMemory()
+    {
+        return g_backend && g_backend->unifiedMemory();
+    }
+
+    bool directUpload()
+    {
+        return g_backend && (g_settings.directUpload >= 2 || (g_settings.directUpload == 1 && g_backend->unifiedMemory()));
     }
 
     const std::string& adapterName()

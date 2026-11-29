@@ -412,6 +412,7 @@ namespace DDrawRhi
                 s.maxFrameLatency = Config::display.maxFrameLatency;
                 s.pipelineCache = Config::render.pipelineCache;
                 s.placedResources = Config::render.placedResources;
+                s.directUpload = Config::render.directUpload;
                 return s;
             }
 
@@ -1022,6 +1023,43 @@ namespace DDrawRhi
             // Everything recorded so far is done: the ring is free.
             g_ringFrames.clear();
             g_frameStart = g_head;
+        }
+
+        FilledBuffer createFilledBuffer(nvrhi::BufferDesc desc)
+        {
+            FilledBuffer out;
+            if (Rhi::directUpload())
+            {
+                desc.cpuAccess = nvrhi::CpuAccessMode::Write;
+                desc.sharesMemory = false;
+                out.buffer = Rhi::device()->createBuffer(desc);
+                out.mapped = out.buffer ? static_cast<uint8_t*>(Rhi::device()->mapBuffer(out.buffer, nvrhi::CpuAccessMode::Write)) : nullptr;
+                if (out.buffer && !out.mapped)
+                {
+                    LOG("NVRHI backend: {} could not be mapped, copying instead", desc.debugName);
+                    out.buffer = nullptr;
+                }
+                else
+                {
+                    return out;
+                }
+            }
+            desc.cpuAccess = nvrhi::CpuAccessMode::None;
+            desc.sharesMemory = true;
+            out.buffer = Rhi::device()->createBuffer(desc);
+            return out;
+        }
+
+        void fill(const FilledBuffer& target, const void* data, size_t bytes, uint64_t offset)
+        {
+            if (target.mapped)
+            {
+                std::memcpy(target.mapped + offset, data, bytes);
+            }
+            else
+            {
+                commands()->writeBuffer(target.buffer, data, bytes, offset);
+            }
         }
 
         bool upload(uint32_t bytes, Upload& out)
