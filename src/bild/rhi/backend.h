@@ -19,6 +19,8 @@ namespace Rhi::Detail
         virtual bool attachWindow(HWND window, uint32_t width, uint32_t height) = 0;
         virtual nvrhi::IDevice* device() = 0;
         virtual const std::string& adapterName() const = 0;
+        // Whether the adapter has unified memory (see Rhi::unifiedMemory); known once the device exists.
+        virtual bool unifiedMemory() const { return false; }
 
         // The swap chain's images, wrapped for NVRHI; recreated by resize.
         virtual uint32_t imageCount() const = 0;

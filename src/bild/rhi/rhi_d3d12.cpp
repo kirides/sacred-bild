@@ -112,6 +112,14 @@ namespace Rhi::Detail
                     return false;
                 }
 
+                D3D12_FEATURE_DATA_ARCHITECTURE architecture = {};
+                if (SUCCEEDED(m_d3d->CheckFeatureSupport(D3D12_FEATURE_ARCHITECTURE, &architecture, sizeof(architecture))))
+                {
+                    m_unified = architecture.UMA != FALSE;
+                    LOG("RHI: Direct3D 12: memory is {}", architecture.UMA ? (architecture.CacheCoherentUMA ? "unified, cache coherent" : "unified")
+                        : "split between the CPU and the GPU");
+                }
+
                 m_latency = static_cast<UINT>(settings.maxFrameLatency < 1 ? 1 : settings.maxFrameLatency);
                 if (settings.pipelineCache)
                 {
@@ -175,6 +183,7 @@ namespace Rhi::Detail
 
             nvrhi::IDevice* device() override { return m_device; }
             const std::string& adapterName() const override { return m_adapterName; }
+            bool unifiedMemory() const override { return m_unified; }
             uint32_t imageCount() const override { return kImages; }
             nvrhi::ITexture* image(uint32_t index) override { return index < kImages ? m_images[index].Get() : nullptr; }
             nvrhi::Format format() const override { return nvrhi::Format::RGBA8_UNORM; }
@@ -399,6 +408,7 @@ namespace Rhi::Detail
             Com<IDXGIAdapter> m_adapter;        // the device's: D3D12 Memory Allocator asks it for the memory budget
             Com<ID3D12Device> m_d3d;
             // Before m_device: NVRHI's device uses the library until it is gone.
+            bool m_unified = false;
             PipelineCache::Identity m_identity;
             std::vector<uint8_t> m_libraryData;     // the library reads it for as long as it lives
             Com<ID3D12PipelineLibrary> m_library;

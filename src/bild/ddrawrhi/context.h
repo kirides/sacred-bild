@@ -68,6 +68,20 @@ namespace DDrawRhi
         };
         bool upload(uint32_t bytes, Upload& out);
 
+        // A vertex or index buffer the CPU fills once or appends to and the GPU then only reads (ground quads, skinned
+        // meshes). With Rhi::directUpload() (unified memory) it lives in CPU-visible memory the GPU reads, mapped for good,
+        // and fill() is a memcpy: no staging copy, no copy command. Otherwise it is device-local and fill() records a
+        // copy into the frame. Either way a range is written once, before any draw that uses it is recorded, and never
+        // again while the GPU may still read it (a direct write is not ordered with the GPU's frames in flight).
+        struct FilledBuffer
+        {
+            nvrhi::BufferHandle buffer;
+            uint8_t* mapped = nullptr;      // null: copy through the command list
+        };
+        // `desc`: size, usage (isVertexBuffer / isIndexBuffer), name and initial state as for the device-local buffer. Lock held.
+        FilledBuffer createFilledBuffer(nvrhi::BufferDesc desc);
+        void fill(const FilledBuffer& target, const void* data, size_t bytes, uint64_t offset);
+
         // Values for vertex elements a format lacks, read with a stride of 0 (DDrawRhi::Device's input layouts):
         // normal (0,0,0) at 0, diffuse 0xFFFFFFFF at 12, specular 0 at 16, texture coordinates (0,0,0,0) at 20, bone
         // indices 0 at 36, weights (0,0,0,0) at 40.

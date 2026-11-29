@@ -448,3 +448,13 @@ best effort; a take-over pass whose addresses are not found in ReBorn turns itse
   for a font page (pages stay out of the atlas). The texture coordinates are relative, so the text lands where the game
   puts it; a change of scale draws the page's glyphs again. 2560x1440 at UI scale 0 (x1.875): the text is drawn at its
   real size instead of stretched; 1600x900 (x1.25) a little sharper. D3D12 and Vulkan alike.
+- 2026-11-29: unified-memory uploads. `Rhi::unifiedMemory()` (Direct3D 12: `D3D12_FEATURE_ARCHITECTURE` UMA, cache coherence only logged;
+  Vulkan: an integrated GPU, or device-local memory that is all host-visible: a discrete GPU always keeps a device-local-only type,
+  also with resizable BAR) and `[Render] DirectUpload` (0 off, 1 unified memory only, default; 2 always, for testing).
+  When on, ground quads and skinned meshes/index pieces (`Context::createFilledBuffer`/`fill`) are CPU-visible buffers mapped
+  for good and filled with a memcpy, with no staging chunk and no copy command; they are only ever appended to or written whole
+  before their first draw, so the GPU never reads a range being written. Discrete GPUs keep the device-local buffers and copies.
+  Not changed: textures (sampled textures need the GPU's tiled layout, NVRHI has no direct write) and the upload ring (already
+  CPU-visible). Tested on an RX 7900 XTX, which is not unified, with `DirectUpload=2` forced on both APIs (D3D12 debug layer clean,
+  save 1 screenshots differ from `DirectUpload=0` no more than two identical runs differ) and the default (off here). Not tested on
+  real unified-memory hardware (no integrated GPU on this PC): the detection and the default-on path there are unverified.

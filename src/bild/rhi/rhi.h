@@ -31,6 +31,11 @@ namespace Rhi
         // Textures that allow it (nvrhi::TextureDesc::sharesMemory) placed in shared memory blocks (D3D12 Memory
         // Allocator, Vulkan Memory Allocator) instead of each getting memory of its own.
         bool placedResources = true;
+        // Buffers the CPU fills and the GPU only reads (ground quads, skinned meshes) are written straight into
+        // CPU-visible memory the GPU reads, without a staging copy: 0 never, 1 only on unified memory (integrated
+        // GPUs: Direct3D 12 UMA, Vulkan without device-local-only memory), 2 always (for testing; a discrete GPU then
+        // reads them over PCIe).
+        int directUpload = 1;
     };
 
     // Creates the device; false (and the reason in the log) if the API or a suitable GPU is not there. Nothing is left
@@ -49,6 +54,11 @@ namespace Rhi
     nvrhi::IDevice* device();
     // The adapter's name as the driver reports it.
     const std::string& adapterName();
+    // Whether the adapter's memory is unified (one pool for the CPU and the GPU: Direct3D 12's UMA architecture, Vulkan
+    // memory types that are device-local and host-visible with no device-local-only type beside them).
+    bool unifiedMemory();
+    // Whether buffers the CPU fills once should be written directly (Settings::directUpload against unifiedMemory()).
+    bool directUpload();
 
     // Waits until the CPU may start the next frame (frame latency, the GPU's frames in flight) and acquires the back
     // buffer; false if there is nothing to draw into (minimized window, lost device).

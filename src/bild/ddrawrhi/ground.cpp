@@ -10,7 +10,7 @@ namespace DDrawRhi::Ground
 {
     struct Mesh
     {
-        nvrhi::BufferHandle buffer;
+        Context::FilledBuffer buffer;
         uint32_t capacity;      // quads
     };
 
@@ -32,10 +32,12 @@ namespace DDrawRhi::Ground
             return nullptr;
         }
         std::scoped_lock lock(Context::lock());
-        nvrhi::BufferHandle buffer = Context::device()->createBuffer(nvrhi::BufferDesc().setByteSize(uint64_t(capacity) * kQuadBytes)
+        // Appended to, never over quads a draw in flight reads (GroundMesh makes a new mesh when it outgrows one), so
+        // on unified memory the quads are written straight into the buffer.
+        Context::FilledBuffer buffer = Context::createFilledBuffer(nvrhi::BufferDesc().setByteSize(uint64_t(capacity) * kQuadBytes)
             .setIsVertexBuffer(true).setDebugName("ground quads").setInitialState(nvrhi::ResourceStates::VertexBuffer)
-            .setKeepInitialState(true).setSharesMemory(true));     // only written ranges are drawn
-        if (!buffer)
+            .setKeepInitialState(true));     // only written ranges are drawn
+        if (!buffer.buffer)
         {
             LOG("NVRHI backend: ground: a buffer for {} quads could not be created", capacity);
             return nullptr;
@@ -63,13 +65,13 @@ namespace DDrawRhi::Ground
             return true;
         }
         std::scoped_lock lock(Context::lock());
-        Context::commands()->writeBuffer(mesh->buffer, vertices, size_t(count) * kQuadBytes, uint64_t(first) * kQuadBytes);
+        Context::fill(mesh->buffer, vertices, size_t(count) * kQuadBytes, uint64_t(first) * kQuadBytes);
         return true;
     }
 
     bool draw(IDirect3DDevice7* device, Mesh* mesh, const DDraw9::Ground::Draw& d)
     {
         Device* dev = Device::from(device);
-        return dev && mesh && dev->drawGround(mesh->buffer, d.firstQuad, d.quads, d.scale, d.offsetX, d.offsetY, d.z);
+        return dev && mesh && dev->drawGround(mesh->buffer.buffer, d.firstQuad, d.quads, d.scale, d.offsetX, d.offsetY, d.z);
     }
 }
