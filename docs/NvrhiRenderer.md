@@ -79,7 +79,7 @@ native paths in the take-over stages.
 
 Each stage ends with a local commit (via `tools/agent-git.ps1`, no version bumps), a clean build, and, where the game is
 involved, a run in a test copy of the game (not the play folder) at 1600x900 with scale-to-fit, compared with `Backend=d3d9`
-by screenshots and frame times. Visual stages are not merged until John says "merge" in the project thread. SacredReborn.exe:
+by screenshots and frame times. Visual stages are not merged until the maintainer says "merge" in the project thread. SacredReborn.exe:
 best effort; a take-over pass whose addresses are not found in ReBorn turns itself off there and leaves that pass to the floor.
 
 1. **Vendor and build.** NVRHI, DirectX-Headers (`v1.717.0-preview`) and Vulkan-Headers (`v1.4.352`), the tags NVRHI's CMake
@@ -130,7 +130,7 @@ best effort; a take-over pass whose addresses are not found in ReBorn turns itse
 ## Log
 
 - 2026-11-27: NVRHI pinned commit checked on x86 (table above). Plan written.
-- 2026-11-27: John: Vulkan works in 32-bit (DXVK), get it going now. Vulkan backend fixed for x86; both APIs from stage 2 on.
+- 2026-11-27: maintainer: Vulkan works in 32-bit (DXVK), get it going now. Vulkan backend fixed for x86; both APIs from stage 2 on.
 - 2026-11-27: stage 1 done (vendored, linked, delay-loaded). Stage 2 core done: `src/bild/rhi/` (device, swap chain, frame
   pacing by event queries, resize) for both APIs, `tools/re/gen_rhi_shaders.py` (DXIL signed by the Windows SDK's dxc,
   SPIR-V by the Vulkan SDK's), `tools/test/rhitest` (window, clears, a textured triangle through a constant buffer, texture
@@ -173,10 +173,10 @@ best effort; a take-over pass whose addresses are not found in ReBorn turns itse
   stage 7, the draw lists: the walk of 0x62FF60 per entry kind (sprites, miniatures, models, effects; ~1,400 lines of
   decompiled code with object virtual calls) replaced by instanced sprites from the lists. That is RE-heavy and changes
   what the world looks like if anything is off, so it waits for a go.
-- 2026-11-27: John on memory: in his experience D3D12 uses less (process) memory than D3D9, since fewer buffers are kept
+- 2026-11-27: maintainer on memory: in their experience D3D12 uses less (process) memory than D3D9, since fewer buffers are kept
   on the CPU side and more stays on the GPU. So the 2 GB address space above is a thing to watch, not a blocker; the
   backend's own CPU copies (texture copies for Lock, the 32 MB upload ring) are the parts to keep small.
-- 2026-11-27: one render thread (John: the game's two presenting threads did more harm than good). The game's threads
+- 2026-11-27: one render thread (maintainer: the game's two presenting threads did more harm than good). The game's threads
   (UI thread 0x757060, engine render thread 0x60E350, the main thread's odd device call) only record, under the Context
   lock, into pooled command lists; a Bild-owned thread ("SacredBild render") is the only one that executes them, swaps
   and presents. Flip copies the frame into one of five present textures (the overlay draws there), hands it over with a
@@ -191,9 +191,9 @@ best effort; a take-over pass whose addresses are not found in ReBorn turns itse
   0x4057D0 waiting for the animation worker (the log's animWait, 0.44 ms a frame). The sprite paths of objects2 (the
   static-object branch, the game's sprite batcher 0x628F90 / 0x628D50 / 0x629050, which already batches quads per
   texture into one DrawIndexedPrimitive) are about 2-3 %. So taking over the draw lists buys ownership, not frame time;
-  the time left in the world is the animation wait and the game's own walk. Asked John whether to go on with the
+  the time left in the world is the animation wait and the game's own walk. Asked the maintainer whether to go on with the
   take-over stages now or to have the branch tried first.
-- 2026-11-27: stage 7, first kind: static objects (kind 1 of the draw lists; buildings, trees, props). John: go on with
+- 2026-11-27: stage 7, first kind: static objects (kind 1 of the draw lists; buildings, trees, props). maintainer: go on with
   the take-over and check the pictures without waiting for him. `render/world_statics.cpp` jumps over objects2's code
   for such an entry (ENG 0x630217 .. 0x630A2A, every call and operand it uses checked byte by byte and taken from that
   code, so Resolution's patched screen size and center are the ones read) and does it itself: animation frame from the
@@ -246,8 +246,8 @@ best effort; a take-over pass whose addresses are not found in ReBorn turns itse
   through bild_gear.h) or Gear's variants lose their colors. Interface: Gear's RmlUi renders through Gear's own command
   layer (Ui::Command meshes and pictures, gear/ui/rml.cpp + ui.cpp) replayed as Direct3D 7 calls; a native path means a
   Bild export Gear's renderer calls on NVRHI, and the retained-mode RmlUi branch (claude/rml-retained) changes that
-  same layer. Asked John which to take first.
-- 2026-11-27: John: instead of Gear's UI going through several layers (RmlUi -> Gear's commands -> Direct3D 7 calls ->
+  same layer. Asked the maintainer which to take first.
+- 2026-11-27: maintainer: instead of Gear's UI going through several layers (RmlUi -> Gear's commands -> Direct3D 7 calls ->
   the device proxy -> the Direct3D 7 emulation), export a simple RHI device context for Gear to draw on directly.
   `src/core/bild_gfx.h`: one versioned C function table from ddraw.dll (`SacredBild_GfxGet`, exports.def; null on the
   Direct3D 9 backend, with `[Render] GearGfx=0`, or an older ddraw.dll, and Gear draws as before). Textures (ARGB8,
@@ -262,7 +262,7 @@ best effort; a take-over pass whose addresses are not found in ReBorn turns itse
   flush first; no device state is touched. Checked: the mod manager self test (45 checks, sacred-theme) passes both
   ways on D3D12 and Vulkan (validation clean) with the windows pixel-identical to the Direct3D 7 path; the minimap,
   the transform test and the image contact sheets match too.
-- 2026-11-27: John: drop Gear's per-frame vertex work for RmlUi too. bild_gfx's meshes now stay with SacredBild and are
+- 2026-11-27: maintainer: drop Gear's per-frame vertex work for RmlUi too. bild_gfx's meshes now stay with SacredBild and are
   drawn by reference: `drawMeshEx(mesh, {x, y, scale, texture, image rectangle, flags})` with the current transform,
   scissor, blending and filtering. shaders/gfx.hlsl places them on the GPU (one 4x4 matrix to the target's pixels: the
   translation, RmlUi's transform, the dp scale and the canvas mapping folded together) and does per draw what Gear's
@@ -291,7 +291,7 @@ best effort; a take-over pass whose addresses are not found in ReBorn turns itse
   `SACREDBILD_FORCE_WEATHER=flags,drops` (flags hex: 1 rain, 2 fog, 0x10 sparks) forces weather on. Rain looks the same
   (its drops are random each frame). Day and night light is not a pass of its own: it is the per-corner light the
   take-over code already gets from the game (0x41B510).
-- 2026-11-27: animation (John: get rid of the animation wait). The game waited for GrannyAdvanceTime on the worker at
+- 2026-11-27: animation (maintainer: get rid of the animation wait). The game waited for GrannyAdvanceTime on the worker at
   its first model of every frame (0x4057F8; 0.15-0.45 ms). `[Render] AnimationAhead` (on): the advance the game asks
   for at the start of a frame is started after the frame's interface instead (the interface draws models too: the
   hero's portrait, 0x6E3D10 -> 0x40E9C0), with the same seconds, so it runs while the frame waits for its cap and is
@@ -310,7 +310,7 @@ best effort; a take-over pass whose addresses are not found in ReBorn turns itse
   with the mod manager open; frame 1.75 -> 1.65 ms uncapped; pictures as before (the escape menu and every mod manager
   screen identical), Vulkan validation clean. The glyph pages of the game's fonts stay GDI surfaces drawn into and
   uploaded as the game makes them; with the draws merged there was little left to win there.
-- 2026-11-27: parallel posing (John asked whether Granny's bone math could be redone without its globals). Not needed:
+- 2026-11-27: parallel posing (the maintainer asked whether Granny's bone math could be redone without its globals). Not needed:
   the pose's call tree (0x10008460 -> 0x10021690 -> 0x10021250, 0x10020990 -> 0x10043570) writes no global at all;
   the writes to 0x1006CA64.. seen before are static initializers that sit after 0x10020990 in the DLL. A skeleton's
   pose writes its own bones and stamp (and its parents', posed first). GrannyParallel now hooks the posing walk
@@ -320,7 +320,7 @@ best effort; a take-over pass whose addresses are not found in ReBorn turns itse
   `[Render] ParallelPosing` (on; with AnimationThreads > 1). Uncapped: advance 0.66 -> 0.48 ms, animation wait
   0.47 -> 0.29 ms, frame 1.76 -> 1.50 ms in the field save; wait 0.26 -> 0.12 ms in the park. Characters pose as
   before. [Debug] AnimationCheck compares the control walk only, not the posing.
-- 2026-11-27: persistent pipeline cache (John: without stale pipelines causing trouble). `rhi/pipeline_cache.*`:
+- 2026-11-27: persistent pipeline cache (maintainer: without stale pipelines causing trouble). `rhi/pipeline_cache.*`:
   SacredBild-pipelines-d3d12.bin / -vulkan.bin next to the game, a 64-byte header (magic, version, this ddraw.dll's link
   time stamp and image size, API, vendor, device, driver version, Vulkan's pipelineCacheUUID hashed, data size, FNV-1a
   of the data) before the driver's data; any mismatch deletes the file and logs why. Written on a background thread to
@@ -340,7 +340,7 @@ best effort; a take-over pass whose addresses are not found in ReBorn turns itse
   loader lock), and the export made the NVRHI device there. It no longer makes the device (Context::ready() instead of
   available()). The measurements logged above from the bild_gfx entry on were taken on Vulkan where they say D3D12
   (each comparison ran both sides on the same API, so the differences hold).
-- 2026-11-27: `[Render] SpriteFilter` (off by default; John asked for an optional xBRZ-like 2x filter for ground tiles
+- 2026-11-27: `[Render] SpriteFilter` (off by default; the maintainer asked for an optional xBRZ-like 2x filter for ground tiles
   and flat objects). A shader filter rather than upscaled textures: sprites and ground textures live in atlas pages
   (an upscaled copy would not survive the atlas copy), and a filter at sampling time works at every zoom with no
   memory. ff.hlsl `filter2D`: for each screen pixel the texel it falls in and a 5x5 neighbourhood (Load, clamped),
@@ -351,7 +351,7 @@ best effort; a take-over pass whose addresses are not found in ReBorn turns itse
   constants carry FLAG_FILTER2D, so the state of the draw before decides nothing). At 1:1 it changes little; zoomed in
   (`-gear-zoom=0.5`) statues, plants and edges lose their stair steps. No measurable frame time (2.15-2.34 ms against
   2.40-2.50 uncapped, zoomed in), Vulkan validation clean.
-- 2026-11-27: performance pass (John: profile GPU and CPU now that the renderer draws everything). `[Debug] D3DStats`
+- 2026-11-27: performance pass (maintainer: profile GPU and CPU now that the renderer draws everything). `[Debug] D3DStats`
   on NVRHI also logs the GPU time (a timer query per command list) and per-frame counts of temporary and new textures,
   read-backs and waits for the GPU: the GPU takes 0.25-0.35 ms of a 1.6-1.9 ms frame, so the frame is CPU-bound. The
   profiler can drop what it sampled before the world was drawn (`[Debug] ProfilerWorldOnly`, two seconds after the
@@ -373,7 +373,7 @@ best effort; a take-over pass whose addresses are not found in ReBorn turns itse
   of 0.34 ms per real texture made while playing (streamed sectors): placed resources in larger heaps would take that
   away. The 200-250 ms hitch seen once per Vulkan run is pipeline compilation after a rebuilt ddraw.dll (its pipeline
   cache is discarded), not new.
-- 2026-11-27: placed resources (John: why not D3D12 Memory Allocator?). Vendored D3D12MA 3.3.0 (third_party, static,
+- 2026-11-27: placed resources (maintainer: why not D3D12 Memory Allocator?). Vendored D3D12MA 3.3.0 (third_party, static,
   linked into NVRHI's D3D12 backend). Textures that are written whole before they are read opt in
   (`nvrhi::TextureDesc::sharesMemory`: the surfaces with a system memory copy, the scratch textures, bild_gfx's
   textures) and are placed in D3D12MA's heaps (default pools not zeroed); render targets, depth buffers and GPU-only
@@ -387,7 +387,7 @@ best effort; a take-over pass whose addresses are not found in ReBorn turns itse
   blocks (`MemoryResource::placed`), freed with the texture; the allocator lives with the device. Save 2: 0.41-0.43 ms
   a texture with memory of its own, 0.048 ms placed (185-190 ms a run against 21 ms). Validation clean, pictures as
   before.
-- 2026-11-27: streaming hitches (John: make texture streaming / buffer creation non-blocking). A test mod moving the
+- 2026-11-27: streaming hitches (maintainer: make texture streaming / buffer creation non-blocking). A test mod moving the
   hero across ten sectors (test copy, mods/streamwalk) gives a 70-80 ms hitch per move. Making textures is no
   longer part of it (0.05 ms each; sector art goes into atlas pages). The engine thread's time in those hitches: the
   game's file reads (CRT reads and seeks of the map records, ~2000 per move: NtReadFile / NtSetInformationFile /
@@ -412,7 +412,7 @@ best effort; a take-over pass whose addresses are not found in ReBorn turns itse
   went from 70-80 ms to ~35 ms, and loading save 2 to the world from 7.3 to 4.7 s; steady frames unchanged. Left in a
   move: libdeflate itself (~20 %), the conversion and upload of the new textures, a CRT lock the game's loader waits on,
   and driver calls.
-- 2026-11-27: toBgra8 also with AVX2 (John asked for AVX/AVX2/AVX-512 by what the CPU has): sixteen pixels at a time
+- 2026-11-27: toBgra8 also with AVX2 (the maintainer asked for AVX/AVX2/AVX-512 by what the CPU has): sixteen pixels at a time
   where IsProcessorFeaturePresent reports AVX2, SSE2 elsewhere; the same values as the SSE2 path on all 65 536 inputs
   per format, 1.6-2.3x faster (0.008-0.012 ms against 0.014-0.021 ms for 256x256). A sector change converts ~3 million
   pixels, now ~0.5 ms, so there is little left to win; no AVX-512 path (this test machine has none, so it could not be
@@ -425,7 +425,7 @@ best effort; a take-over pass whose addresses are not found in ReBorn turns itse
   D3D12MA allocates from two pools of fixed-size heaps that stay (textures: 64 MB, four kept; buffers: 16 MB, one
   kept). 63 heap creations during the walk -> 3; sector-change hitches over 15 ms: D3D9 27.5-27.8 ms, D3D12
   27.3-27.6 ms. Vulkan (VMA) was already at the same level. Validation clean on both APIs.
-- 2026-11-27: the overview map (Tab) on NVRHI (John: artifacts and flickering pixels). Two causes, found with a test
+- 2026-11-27: the overview map (Tab) on NVRHI (maintainer: artifacts and flickering pixels). Two causes, found with a test
   mod that holds Tab and the UI trace: (1) the map draws its 256x256 tiles past its window and relies on the viewport
   (Direct3D 7 and 9 clip pretransformed draws to it); our pipelines left NVRHI's `scissorEnable` off, so NVRHI used the
   NVRHI viewport (the whole target for pretransformed vertices) as the scissor and the tiles covered the screen. Now
@@ -436,7 +436,7 @@ best effort; a take-over pass whose addresses are not found in ReBorn turns itse
   "Incompatible texture barrier layout"); random fog and blocks. Vendored NVRHI (`sacred-bild: binding states`,
   d3d12-graphics.cpp): with `m_BindingStatesDirty` every binding set is updated, as the Vulkan backend does. GPU-based
   validation clean; the map matches D3D9 on D3D12 and Vulkan.
-- 2026-11-27: `[UI] NativeFonts` (on; NVRHI): the game's text at the UI's scale (John: the font rendered bigger at
+- 2026-11-27: `[UI] NativeFonts` (on; NVRHI): the game's text at the UI's scale (maintainer: the font rendered bigger at
   native resolution instead of stretched from 1024x768; the 1024x768 layout itself stays: every window, hit box and
   text rectangle is hard-coded in it). The game draws each character with GDI into a system memory surface and copies
   it into a cell of a 256x256 font page (16-bit, white, alpha from the gray level): cFontTTF draws its 256 ANSI
