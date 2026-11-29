@@ -227,6 +227,9 @@ namespace DDrawRhi
         Pending m_pending;
         // drawMerged's state, made again for every draw: kept, as making one clears about a kilobyte.
         nvrhi::GraphicsState m_mergeState;
+        // The other draws' state (freshDrawState), kept for the same reason.
+        nvrhi::GraphicsState m_drawState;
+        nvrhi::GraphicsState& freshDrawState();
         std::vector<std::unique_ptr<StateBlock>> m_stateBlocks;
         std::unique_ptr<StateBlock> m_recording;
     };

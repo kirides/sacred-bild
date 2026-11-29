@@ -345,6 +345,8 @@ namespace DDrawRhi
                 }
             };
             std::unordered_map<FramebufferKey, nvrhi::FramebufferHandle, FramebufferKeyHash> g_framebuffers;
+            FramebufferKey g_lastFramebufferKey = {};
+            nvrhi::IFramebuffer* g_lastFramebuffer = nullptr;       // the entry of g_framebuffers asked for last
             std::vector<ForgetFn> g_forgetFns;
 
             // scratchTexture: by width << 40 | height << 16 | format. Context lock.
@@ -1128,10 +1130,19 @@ namespace DDrawRhi
         {
             const uint32_t key = (addressU & 7) | (addressV & 7) << 3 | (magLinear ? 1u : 0u) << 6 | (minLinear ? 1u : 0u) << 7 |
                 (mipFilter & 3) << 8 | (border ? 1u : 0u) << 10;
+            // The same state draw after draw: one entry in front of the map.
+            static uint32_t lastKey = ~0u;
+            static nvrhi::ISampler* last = nullptr;
+            if (key == lastKey && last)
+            {
+                return last;
+            }
             auto it = g_samplers.find(key);
             if (it != g_samplers.end())
             {
-                return it->second;
+                lastKey = key;
+                last = it->second;
+                return last;
             }
             auto mode = [](DWORD a) {
                 switch (a)
@@ -1156,16 +1167,25 @@ namespace DDrawRhi
             }
             nvrhi::SamplerHandle sampler = Rhi::device()->createSampler(desc);
             g_samplers.emplace(key, sampler);
+            lastKey = key;
+            last = sampler;
             return sampler;
         }
 
         nvrhi::IFramebuffer* framebuffer(nvrhi::ITexture* color, nvrhi::ITexture* depth)
         {
             const FramebufferKey key = {color, depth};
+            // The same target draw after draw: one entry in front of the map (cleared by forget).
+            if (g_lastFramebuffer && g_lastFramebufferKey == key)
+            {
+                return g_lastFramebuffer;
+            }
             auto it = g_framebuffers.find(key);
             if (it != g_framebuffers.end())
             {
-                return it->second;
+                g_lastFramebufferKey = key;
+                g_lastFramebuffer = it->second;
+                return g_lastFramebuffer;
             }
             nvrhi::FramebufferDesc desc;
             if (color)
@@ -1178,6 +1198,8 @@ namespace DDrawRhi
             }
             nvrhi::FramebufferHandle fb = Rhi::device()->createFramebuffer(desc);
             g_framebuffers.emplace(key, fb);
+            g_lastFramebufferKey = key;
+            g_lastFramebuffer = fb;
             return fb;
         }
 
@@ -1192,6 +1214,7 @@ namespace DDrawRhi
             // below destroy for this texture: draw them first, or the flush reads freed sets (a crash when the game
             // releases its textures while leaving a game, "Beenden").
             runPending();
+            g_lastFramebuffer = nullptr;
             for (auto it = g_framebuffers.begin(); it != g_framebuffers.end();)
             {
                 it = it->first.color == texture || it->first.depth == texture ? g_framebuffers.erase(it) : std::next(it);
