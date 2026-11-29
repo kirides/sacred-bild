@@ -168,6 +168,13 @@ namespace DDrawRhi
                 }
             };
             std::unordered_map<BindingKey, nvrhi::BindingSetHandle, BindingKeyHash> bindingSets;
+            uint32_t bindingGeneration = 0;     // counts the removals from bindingSets: a Device's last set may be gone
+            // The sets and pipelines asked for last (draw after draw mostly the same): compared before the maps are asked.
+            BindingKey lastBindingsKey = {};
+            nvrhi::IBindingSet* lastBindings = nullptr;
+            uint32_t lastBindingsGeneration = 0;
+            PipelineKey lastPipelineKey = {};
+            nvrhi::IGraphicsPipeline* lastPipeline = nullptr;
         };
 
         Shared* g_shared = nullptr;
@@ -180,6 +187,7 @@ namespace DDrawRhi
                 return;
             }
             auto& sets = g_shared->bindingSets;
+            ++g_shared->bindingGeneration;
             for (auto it = sets.begin(); it != sets.end();)
             {
                 it = it->first.textures[0] == texture || it->first.textures[1] == texture ? sets.erase(it) : std::next(it);
@@ -584,6 +592,7 @@ namespace DDrawRhi
             if (g_shared)
             {
                 auto& sets = g_shared->bindingSets;
+                ++g_shared->bindingGeneration;
                 for (auto it = sets.begin(); it != sets.end();)
                 {
                     it = it->first.device == this ? sets.erase(it) : std::next(it);
@@ -819,7 +828,7 @@ namespace DDrawRhi
         m_worldView = on;
     }
 
-    void Device::updateConstants(nvrhi::ICommandList* cmd, DWORD fvf)
+    void Device::updateConstants(Context::Cmd* cmd, DWORD fvf)
     {
         if (m_paletteEpoch != m_epoch)
         {
@@ -1002,10 +1011,18 @@ namespace DDrawRhi
         }
         key.color = info.colorFormats.empty() ? nvrhi::Format::UNKNOWN : info.colorFormats[0];
         key.depthFormat = info.depthFormat;
+        // Draw after draw mostly the same pipeline: compared with the last one before the map is asked (entries of the
+        // map are never removed, so the pointer stays good).
+        if (g_shared->lastPipeline && g_shared->lastPipelineKey == key)
+        {
+            return g_shared->lastPipeline;
+        }
         auto it = g_shared->pipelines.find(key);
         if (it != g_shared->pipelines.end())
         {
-            return it->second;
+            g_shared->lastPipelineKey = key;
+            g_shared->lastPipeline = it->second;
+            return g_shared->lastPipeline;
         }
 
         nvrhi::GraphicsPipelineDesc desc;
@@ -1065,6 +1082,8 @@ namespace DDrawRhi
             LOG("NVRHI backend: pipeline for FVF {:x}, blend {:x}, depth {:x} could not be created", fvf, key.blend, key.depth);
         }
         g_shared->pipelines.emplace(key, pipeline);
+        g_shared->lastPipelineKey = key;
+        g_shared->lastPipeline = pipeline;
         static size_t logged = 0;
         if (g_shared->pipelines.size() >= logged + 64)
         {
@@ -1087,10 +1106,17 @@ namespace DDrawRhi
                 t[D3DTSS_MINFILTER] != D3DTFN_POINT, t[D3DTSS_MIPFILTER],
                 t[D3DTSS_ADDRESSU] == D3DTADDRESS_BORDER || t[D3DTSS_ADDRESSV] == D3DTADDRESS_BORDER ? t[D3DTSS_BORDERCOLOR] : 0);
         }
+        if (g_shared->lastBindings && g_shared->lastBindingsGeneration == g_shared->bindingGeneration && g_shared->lastBindingsKey == key)
+        {
+            return g_shared->lastBindings;
+        }
         auto it = g_shared->bindingSets.find(key);
         if (it != g_shared->bindingSets.end())
         {
-            return it->second;
+            g_shared->lastBindingsKey = key;
+            g_shared->lastBindingsGeneration = g_shared->bindingGeneration;
+            g_shared->lastBindings = it->second;
+            return g_shared->lastBindings;
         }
         nvrhi::BindingSetDesc desc;
         desc.bindings = {
@@ -1104,6 +1130,9 @@ namespace DDrawRhi
         };
         nvrhi::BindingSetHandle set = Context::device()->createBindingSet(desc, g_shared->layout);
         g_shared->bindingSets.emplace(key, set);
+        g_shared->lastBindingsKey = key;
+        g_shared->lastBindingsGeneration = g_shared->bindingGeneration;
+        g_shared->lastBindings = set;
         return set;
     }
 
@@ -1162,7 +1191,7 @@ namespace DDrawRhi
         {
             g_pendingDevice = nullptr;
         }
-        nvrhi::ICommandList* cmd = Context::commandsKeepPending();
+        Context::Cmd* cmd = Context::commandsKeepPending();
         Context::Upload vertices{}, idx{};
         const uint32_t vertexBytes = static_cast<uint32_t>(m_pending.vertices.size());
         const uint32_t indexBytes = static_cast<uint32_t>((m_pending.indices.size() * sizeof(WORD) + 3) & ~size_t(3));
@@ -1182,6 +1211,17 @@ namespace DDrawRhi
         }
         m_pending.vertices.clear();
         m_pending.indices.clear();
+    }
+
+    nvrhi::GraphicsState& Device::freshDrawState()
+    {
+        // Kept between draws (making one clears about a kilobyte); what draws leave in it is taken out again.
+        nvrhi::GraphicsState& state = m_drawState;
+        state.viewport.viewports.resize(0);
+        state.viewport.scissorRects.resize(0);
+        state.vertexBuffers.resize(0);
+        state.indexBuffer = nvrhi::IndexBufferBinding();
+        return state;
     }
 
     bool Device::drawMerged(D3DPRIMITIVETYPE type, const VertexSource& source, const WORD* indices, DWORD indexCount)
@@ -1279,7 +1319,7 @@ namespace DDrawRhi
         {
             unsupported("vertex blending weights in the vertex format (ignored)");
         }
-        nvrhi::ICommandList* cmd = Context::commands();
+        Context::Cmd* cmd = Context::commands();
         if (Context::epoch() != m_epoch)
         {
             m_epoch = Context::epoch();
@@ -1327,7 +1367,7 @@ namespace DDrawRhi
             std::memcpy(idx.data, indices, indexCount * sizeof(WORD));
         }
 
-        nvrhi::GraphicsState state;
+        nvrhi::GraphicsState& state = freshDrawState();
         if (!setup(cmd, source.fvf, prim, state))
         {
             return D3D_OK;
@@ -1352,7 +1392,7 @@ namespace DDrawRhi
         return D3D_OK;
     }
 
-    bool Device::setup(nvrhi::ICommandList* cmd, DWORD fvf, nvrhi::PrimitiveType prim, nvrhi::GraphicsState& state)
+    bool Device::setup(Context::Cmd* cmd, DWORD fvf, nvrhi::PrimitiveType prim, nvrhi::GraphicsState& state)
     {
         nvrhi::IBindingSet* set = bindings();      // uploads the textures' CPU changes first
         updateConstants(cmd, fvf);
@@ -1423,7 +1463,7 @@ namespace DDrawRhi
                 return false;
             }
         }
-        nvrhi::ICommandList* cmd = Context::commands();
+        Context::Cmd* cmd = Context::commands();
         if (Context::epoch() != m_epoch)
         {
             m_epoch = Context::epoch();
@@ -1458,7 +1498,7 @@ namespace DDrawRhi
             std::memcpy(m_ground, ground, sizeof(ground));
             m_vsDirty = true;
         }
-        nvrhi::GraphicsState state;
+        nvrhi::GraphicsState& state = freshDrawState();
         if (!setup(cmd, kGroundFvf, nvrhi::PrimitiveType::TriangleList, state))
         {
             return true;
@@ -1524,7 +1564,7 @@ namespace DDrawRhi
             }
         }
 
-        nvrhi::ICommandList* cmd = Context::commands();
+        Context::Cmd* cmd = Context::commands();
         if (Context::epoch() != m_epoch)
         {
             m_epoch = Context::epoch();
@@ -1576,7 +1616,7 @@ namespace DDrawRhi
         const DWORD key = stream ? kSkinDiffuseFvf : kSkinFvf;
         m_skin = &draw;
         m_vsDirty = true;       // the draw's own flags and color
-        nvrhi::GraphicsState state;
+        nvrhi::GraphicsState& state = freshDrawState();
         const bool ready = setup(cmd, key, nvrhi::PrimitiveType::TriangleList, state);
         m_skin = nullptr;
         m_constantsFvf = ~0u;   // the next draw writes its own
@@ -1633,7 +1673,7 @@ namespace DDrawRhi
         m_worldScale = scale;
         m_inWorld = true;
         // What the frame had before the world (the game cleared it) and an empty depth: the world starts from there.
-        nvrhi::ICommandList* cmd = Context::commands();
+        Context::Cmd* cmd = Context::commands();
         Context::copy(m_target->gpu(), {0, 0, static_cast<LONG>(m_target->width()), static_cast<LONG>(m_target->height())},
             m_worldColor, {0, 0, static_cast<LONG>(w), static_cast<LONG>(h)}, false);
         cmd->clearDepthStencilTexture(m_worldDepth, nvrhi::AllSubresources, true, 1.0f, true, 0);
@@ -1859,7 +1899,7 @@ namespace DDrawRhi
         const RECT viewport = {std::clamp<LONG>(m_viewport.dwX, 0, tw), std::clamp<LONG>(m_viewport.dwY, 0, th),
             std::clamp<LONG>(m_viewport.dwX + m_viewport.dwWidth, 0, tw), std::clamp<LONG>(m_viewport.dwY + m_viewport.dwHeight, 0, th)};
         const bool whole = viewport.left == 0 && viewport.top == 0 && viewport.right == tw && viewport.bottom == th;
-        nvrhi::ICommandList* cmd = Context::commands();
+        Context::Cmd* cmd = Context::commands();
         float rgba[4];
         colorDword(color, rgba);
         if (flags & D3DCLEAR_STENCIL)

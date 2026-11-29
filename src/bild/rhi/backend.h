@@ -34,6 +34,13 @@ namespace Rhi::Detail
         // Resizes the swap chain; the caller made sure the GPU is idle and released its framebuffers.
         virtual bool resize(uint32_t width, uint32_t height) = 0;
 
+        // [Debug] D3DStats: API-specific counters (Vulkan: render passes begun, barrier batches, image barriers); false: none.
+        virtual bool stats(uint64_t& a, uint64_t& b, uint64_t& c)
+        {
+            (void)a; (void)b; (void)c;
+            return false;
+        }
+
         // The pipeline cache (pipeline_cache.h): who it is for, and its contents now (size only with `out` null).
         // False: the backend keeps none.
         virtual bool pipelineCache(PipelineCache::Identity& id, std::vector<uint8_t>* out, size_t& size)

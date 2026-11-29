@@ -132,7 +132,7 @@ namespace
         {
             return 0;
         }
-        nvrhi::ICommandList* cmd = DDrawRhi::Context::commands();
+        DDrawRhi::Context::Cmd* cmd = DDrawRhi::Context::commands();
         cmd->writeTexture(part, 0, 0, pixels, static_cast<size_t>(pitch));
         nvrhi::TextureSlice to;
         to.x = static_cast<uint32_t>(x);
@@ -444,7 +444,7 @@ namespace
                 state.viewport.addViewport(nvrhi::Viewport(t.targetW, t.targetH));
                 const RECT& s = t.batchScissor;
                 state.viewport.addScissorRect(nvrhi::Rect(s.left, s.right, s.top, s.bottom));
-                nvrhi::ICommandList* cmd = DDrawRhi::Context::commands();
+                DDrawRhi::Context::Cmd* cmd = DDrawRhi::Context::commands();
                 cmd->setGraphicsState(state);
                 for (const Draw& d : t.draws)
                 {

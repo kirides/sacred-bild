@@ -518,6 +518,7 @@ namespace nvrhi::vulkan
         if (framebuffer->shadingRateAttachment.imageView)
             renderingInfo.setPNext(&framebuffer->shadingRateAttachment);
         
+        g_statRenderPasses.fetch_add(1, std::memory_order_relaxed);   // sacred-bild
         m_CurrentCmdBuf->cmdBuf.beginRendering(renderingInfo);
         m_CurrentCmdBuf->referencedResources.push_back(framebuffer);
     }

@@ -33,6 +33,16 @@ VULKAN_HPP_DEFAULT_DISPATCH_LOADER_DYNAMIC_STORAGE
 
 namespace nvrhi::vulkan
 {
+    // sacred-bild: counters
+    std::atomic<uint64_t> g_statRenderPasses{0}, g_statBarrierBatches{0}, g_statImageBarriers{0};
+
+    void getStats(uint64_t& renderPasses, uint64_t& barrierBatches, uint64_t& imageBarriers)
+    {
+        renderPasses = g_statRenderPasses.load(std::memory_order_relaxed);
+        barrierBatches = g_statBarrierBatches.load(std::memory_order_relaxed);
+        imageBarriers = g_statImageBarriers.load(std::memory_order_relaxed);
+    }
+
     // sacred-bild: pipeline cache
     bool getPipelineCacheData(nvrhi::IDevice* device, std::vector<uint8_t>& out)
     {
@@ -100,6 +110,7 @@ namespace nvrhi::vulkan
                 CommandQueue::Copy, desc.transferQueue, desc.transferQueueIndex);
         }
 
+        m_Context.uploadInDeviceLocal = desc.uploadInDeviceLocal;     // sacred-bild
         if (desc.placedResources)     // sacred-bild: placed resources
             createPlacedAllocator(m_Context);
 

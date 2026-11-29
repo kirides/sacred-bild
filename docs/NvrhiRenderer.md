@@ -458,3 +458,10 @@ best effort; a take-over pass whose addresses are not found in ReBorn turns itse
   CPU-visible). Tested on an RX 7900 XTX, which is not unified, with `DirectUpload=2` forced on both APIs (D3D12 debug layer clean,
   save 1 screenshots differ from `DirectUpload=0` no more than two identical runs differ) and the default (off here). Not tested on
   real unified-memory hardware (no integrated GPU on this PC): the detection and the default-on path there are unverified.
+- 2026-11-29: an AMD 680M iGPU: D3D12 206 fps against D3D9's 282. Profiles of both: D3D9 idles about 0.8 ms a frame waiting for the GPU,
+  D3D12 is limited by the game thread (4.85 ms, GPU 3.2 ms). The take-over of statics is neutral on CPU (206.5 fps with and without) and
+  saves 0.8 ms of GPU time. The device layer (NVRHI recording, state tracking, the driver) cost 0.76 ms more than D3D9's. Cut by one-entry
+  caches in front of the pipeline, binding set, framebuffer and sampler maps and a kept draw state (676 -> 706 fps on the RX 7900 XTX), and by
+  `[Render] AsyncRecording` (cmd.cpp, command_stream.h): the game's threads record the few command-list calls DDrawRhi makes into a stream
+  (arguments and data copied, resources held), the render thread replays them into the real list (698 -> 814 fps D3D12, 696 -> 836 Vulkan,
+  D3D12 debug layer clean). The batcher submits from user memory on this backend (its vertex buffer only added a copy). Not measured on the 680M yet.

@@ -84,7 +84,17 @@ namespace nvrhi::vulkan
 
         // allocate memory
         const bool enableMemoryExport = (buffer->desc.sharedResourceFlags & SharedResourceFlags::Shared) != 0;
-        const vk::Result res = allocateMemory(buffer, memRequirements, pickBufferMemoryProperties(buffer->desc), enableDeviceAddress, enableMemoryExport, VK_NULL_HANDLE, buffer->buffer);   // sacred-bild: x86
+        // sacred-bild: CPU-writable buffers in device-local host-visible memory where there is some (integrated GPUs)
+        vk::Result res = vk::Result::eErrorOutOfDeviceMemory;
+        if (m_Context.uploadInDeviceLocal && buffer->desc.cpuAccess == CpuAccessMode::Write)
+        {
+            res = allocateMemory(buffer, memRequirements, vk::MemoryPropertyFlagBits::eDeviceLocal | vk::MemoryPropertyFlagBits::eHostVisible |
+                vk::MemoryPropertyFlagBits::eHostCoherent, enableDeviceAddress, enableMemoryExport, VK_NULL_HANDLE, buffer->buffer);
+        }
+        if (res != vk::Result::eSuccess)
+        {
+            res = allocateMemory(buffer, memRequirements, pickBufferMemoryProperties(buffer->desc), enableDeviceAddress, enableMemoryExport, VK_NULL_HANDLE, buffer->buffer);   // sacred-bild: x86
+        }
         CHECK_VK_RETURN(res)
 
         m_Context.device.bindBufferMemory(buffer->buffer, buffer->memory, 0);
@@ -186,6 +196,12 @@ namespace nvrhi::vulkan
         {
             // xxxnsubtil: this is incorrect; need better error reporting
             return vk::Result::eErrorOutOfDeviceMemory;
+        }
+
+        if ((memPropertyFlags & vk::MemoryPropertyFlagBits::eHostVisible) && memRequirements.size >= (1u << 20))     // sacred-bild: diagnostics
+        {
+            m_Context.info("Vulkan: " + std::to_string(memRequirements.size >> 20) + " MB host-visible allocation in memory type " +
+                std::to_string(memTypeIndex) + " (property flags 0x" + std::to_string(uint32_t(memProperties.memoryTypes[memTypeIndex].propertyFlags)) + ")");
         }
 
         // allocate memory

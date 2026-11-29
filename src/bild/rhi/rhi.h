@@ -36,6 +36,9 @@ namespace Rhi
         // GPUs: Direct3D 12 UMA, Vulkan without device-local-only memory), 2 always (for testing; a discrete GPU then
         // reads them over PCIe).
         int directUpload = 1;
+        // Vulkan: CPU-writable buffers (the upload ring) in device-local, host-visible memory where there is some:
+        // 0 never, 1 on unified memory only, 2 always.
+        int vulkanUploadLocal = 0;
     };
 
     // Creates the device; false (and the reason in the log) if the API or a suitable GPU is not there. Nothing is left
@@ -59,6 +62,8 @@ namespace Rhi
     bool unifiedMemory();
     // Whether buffers the CPU fills once should be written directly (Settings::directUpload against unifiedMemory()).
     bool directUpload();
+    // API-specific counters for [Debug] D3DStats (Vulkan: render passes begun, barrier batches, image barriers).
+    bool backendStats(uint64_t& a, uint64_t& b, uint64_t& c);
 
     // Waits until the CPU may start the next frame (frame latency, the GPU's frames in flight) and acquires the back
     // buffer; false if there is nothing to draw into (minimized window, lost device).

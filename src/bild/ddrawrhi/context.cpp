@@ -1,4 +1,5 @@
 #include "ddrawrhi/context.h"
+#include "ddrawrhi/command_stream.h"
 #include "ddraw9/format.h"
 #include "rhi/rhi.h"
 #include "settings/config/ddraw.h"
@@ -272,9 +273,14 @@ namespace DDrawRhi
             HWND g_window = nullptr;
 
             // The command list being recorded (Context lock held) and the idle ones; recorded lists go to the render thread.
-            nvrhi::CommandListHandle g_commands;
+            nvrhi::CommandListHandle g_commands;        // synchronous recording: the list the game's threads record into
             std::vector<nvrhi::CommandListHandle> g_idleLists;      // guarded by g_jobMutex
             bool g_open = false;
+            // [Render] AsyncRecording: the game's threads record into a stream, the render thread replays it into a list.
+            bool g_async = false;
+            Cmd g_cmd;                                  // what commands() hands out
+            std::unique_ptr<Stream> g_stream;           // being recorded (Context lock)
+            std::vector<std::unique_ptr<Stream>> g_freeStreams;     // g_jobMutex
             uint32_t g_epoch = 0;
 
             // The render thread: the only thread that executes command lists and presents. The game's threads record
@@ -282,9 +288,11 @@ namespace DDrawRhi
             // texture it is presented from.
             struct Job
             {
-                nvrhi::CommandListHandle list;  // null: nothing recorded (a present or a wait only)
+                nvrhi::CommandListHandle list;  // null: nothing recorded (a present or a wait only), or a stream to replay
+                std::unique_ptr<Stream> stream;
                 uint64_t serial = 0;
                 nvrhi::TextureHandle present;   // shown after the list (a present)
+                RECT rect = {};                 // the part of it shown (empty: all)
                 bool idle = false;              // wait until the GPU is idle afterwards
             };
             std::mutex g_jobMutex;
@@ -345,6 +353,8 @@ namespace DDrawRhi
                 }
             };
             std::unordered_map<FramebufferKey, nvrhi::FramebufferHandle, FramebufferKeyHash> g_framebuffers;
+            FramebufferKey g_lastFramebufferKey = {};
+            nvrhi::IFramebuffer* g_lastFramebuffer = nullptr;       // the entry of g_framebuffers asked for last
             std::vector<ForgetFn> g_forgetFns;
 
             // scratchTexture: by width << 40 | height << 16 | format. Context lock.
@@ -413,6 +423,7 @@ namespace DDrawRhi
                 s.pipelineCache = Config::render.pipelineCache;
                 s.placedResources = Config::render.placedResources;
                 s.directUpload = Config::render.directUpload;
+                s.vulkanUploadLocal = Config::render.vulkanUploadLocal;
                 return s;
             }
 
@@ -585,7 +596,7 @@ namespace DDrawRhi
             };
             GpuTimer g_gpuTimer;
 
-            void gpuTimerBegin(nvrhi::ICommandList* cmd)
+            void gpuTimerBegin(Cmd* cmd)
             {
                 if (!Config::debug.d3dStats)
                 {
@@ -607,7 +618,7 @@ namespace DDrawRhi
                 }
             }
 
-            void gpuTimerEnd(nvrhi::ICommandList* cmd, uint64_t serial)
+            void gpuTimerEnd(Cmd* cmd, uint64_t serial)
             {
                 GpuTimer& t = g_gpuTimer;
                 if (t.current)
@@ -650,6 +661,16 @@ namespace DDrawRhi
                         k.textures.exchange(0) / double(t.frames), k.textureMicros.exchange(0) / 1000.0 / t.frames,
                         k.readBacks.exchange(0) / double(t.frames),
                         k.waits.exchange(0) / double(t.frames));
+                    uint64_t passes = 0, batches = 0, images = 0;
+                    if (Rhi::backendStats(passes, batches, images))
+                    {
+                        static uint64_t last[3] = {};
+                        LOG("Vulkan: per frame {:.1f} render passes, {:.1f} barrier batches, {:.1f} image barriers", double(passes - last[0]) / t.frames,
+                            double(batches - last[1]) / t.frames, double(images - last[2]) / t.frames);
+                        last[0] = passes;
+                        last[1] = batches;
+                        last[2] = images;
+                    }
                     t.seconds = 0.0;
                     t.lists = t.frames = 0;
                     t.nextLog = now + 1000;
@@ -658,20 +679,32 @@ namespace DDrawRhi
 
             void runPendingFwd();
             // Hands what is recorded to the render thread; returns the job's serial. Context lock held.
-            uint64_t submit(nvrhi::ITexture* present, bool idle)
+            uint64_t submit(nvrhi::ITexture* present, bool idle, const RECT* rect = nullptr)
             {
                 runPendingFwd();
                 Job job;
                 if (g_open)
                 {
-                    gpuTimerEnd(g_commands, g_nextSerial);     // this job's serial (below)
-                    g_commands->close();
+                    gpuTimerEnd(&g_cmd, g_nextSerial);     // this job's serial (below)
                     g_open = false;
-                    job.list = g_commands;
-                    g_commands = nullptr;
+                    if (g_async)
+                    {
+                        g_cmd.bind(nullptr, nullptr);
+                        job.stream = std::move(g_stream);
+                    }
+                    else
+                    {
+                        g_commands->close();
+                        job.list = g_commands;
+                        g_commands = nullptr;
+                    }
                 }
                 job.serial = g_nextSerial++;
                 job.present = present;
+                if (rect)
+                {
+                    job.rect = *rect;
+                }
                 job.idle = idle;
                 {
                     std::scoped_lock lock(g_jobMutex);
@@ -702,7 +735,7 @@ namespace DDrawRhi
                 std::vector<std::pair<nvrhi::ITexture*, nvrhi::FramebufferHandle>> framebuffers;
             };
 
-            void show(Presenter& p, nvrhi::ITexture* source)
+            void show(Presenter& p, nvrhi::ITexture* source, const RECT& rect)
             {
                 nvrhi::IDevice* dev = Rhi::device();
                 HWND window = g_window;
@@ -764,7 +797,11 @@ namespace DDrawRhi
                     pipeline = p.pipelines.back().second;
                 }
                 const nvrhi::TextureDesc& sd = source->getDesc();
-                const bool scaled = sd.width != w || sd.height != h;
+                // All of the source, or the part of it a direct present names.
+                const bool part = rect.right > rect.left && rect.bottom > rect.top;
+                const uint32_t sw = part ? static_cast<uint32_t>(rect.right - rect.left) : sd.width;
+                const uint32_t sh = part ? static_cast<uint32_t>(rect.bottom - rect.top) : sd.height;
+                const bool scaled = sw != w || sh != h;
                 nvrhi::IBindingSet* set = nullptr;
                 for (auto& [k, bs] : p.sets)
                 {
@@ -795,6 +832,13 @@ namespace DDrawRhi
                 c.dst[3] = -1.0f;
                 c.src[2] = 1.0f;
                 c.src[3] = 1.0f;
+                if (part)
+                {
+                    c.src[0] = static_cast<float>(rect.left) / static_cast<float>(sd.width);
+                    c.src[1] = static_cast<float>(rect.top) / static_cast<float>(sd.height);
+                    c.src[2] = static_cast<float>(sw) / static_cast<float>(sd.width);
+                    c.src[3] = static_cast<float>(sh) / static_cast<float>(sd.height);
+                }
                 p.commands->open();
                 p.commands->writeBuffer(p.constants, &c, sizeof(c));
                 nvrhi::GraphicsState state;
@@ -826,6 +870,28 @@ namespace DDrawRhi
                         job = std::move(g_jobs.front());
                         g_jobs.pop_front();
                     }
+                    if (job.stream)
+                    {
+                        // The calls the game's threads recorded, made here: NVRHI's state tracking, descriptors and the driver.
+                        nvrhi::CommandListHandle list;
+                        {
+                            std::scoped_lock lock(g_jobMutex);
+                            if (!g_idleLists.empty())
+                            {
+                                list = std::move(g_idleLists.back());
+                                g_idleLists.pop_back();
+                            }
+                        }
+                        if (!list)
+                        {
+                            // Uploads (texture writes) come from 8 MB chunks, see commandsKeepPending.
+                            list = dev->createCommandList(nvrhi::CommandListParameters().setUploadChunkSize(8u << 20));
+                        }
+                        list->open();
+                        replay(*job.stream, list);
+                        list->close();
+                        job.list = std::move(list);
+                    }
                     if (job.list)
                     {
                         dev->executeCommandList(job.list);
@@ -850,10 +916,15 @@ namespace DDrawRhi
                         std::scoped_lock lock(g_jobMutex);
                         g_executed.push_back({job.serial, std::move(query)});
                         g_idleLists.push_back(std::move(job.list));
+                        if (job.stream)
+                        {
+                            job.stream->clear();
+                            g_freeStreams.push_back(std::move(job.stream));
+                        }
                     }
                     if (job.present)
                     {
-                        show(p, job.present);
+                        show(p, job.present, job.rect);
                     }
                     if (job.idle)
                     {
@@ -915,10 +986,12 @@ namespace DDrawRhi
             }
             if (g_available)
             {
+                g_async = Config::render.asyncRecording;
                 g_renderThread = std::thread(&renderThread);
                 SetThreadDescription(g_renderThread.native_handle(), L"SacredBild render");
                 g_renderThread.detach();    // lives as long as the process
-                LOG("NVRHI backend: command lists are executed and frames presented by one render thread");
+                LOG("NVRHI backend: command lists are {} and frames presented by one render thread",
+                    g_async ? "recorded by the game's threads, replayed, executed" : "executed");
             }
             return g_available;
         }
@@ -964,15 +1037,41 @@ namespace DDrawRhi
             }
         }
 
-        nvrhi::ICommandList* commands()
+        Cmd* commands()
         {
             runPending();
             return commandsKeepPending();
         }
 
-        nvrhi::ICommandList* commandsKeepPending()
+        Cmd* commandsKeepPending()
         {
-            if (!g_open)
+            if (!g_open && g_async)
+            {
+                {
+                    std::scoped_lock lock(g_jobMutex);
+                    if (!g_freeStreams.empty())
+                    {
+                        g_stream = std::move(g_freeStreams.back());
+                        g_freeStreams.pop_back();
+                    }
+                }
+                if (!g_stream)
+                {
+                    g_stream = std::make_unique<Stream>();
+                    g_stream->bytes.reserve(1u << 20);
+                }
+                g_cmd.bind(nullptr, g_stream.get());
+                g_open = true;
+                ++g_epoch;
+                gpuTimerBegin(&g_cmd);
+                if (!g_whiteUploaded)
+                {
+                    const uint32_t white = 0xFFFFFFFFu;
+                    g_cmd.writeTexture(g_white, 0, 0, &white, 4);
+                    g_whiteUploaded = true;
+                }
+            }
+            else if (!g_open)
             {
                 if (!g_commands)
                 {
@@ -990,9 +1089,10 @@ namespace DDrawRhi
                     g_commands = Rhi::device()->createCommandList(nvrhi::CommandListParameters().setUploadChunkSize(8u << 20));
                 }
                 g_commands->open();
+                g_cmd.bind(g_commands, nullptr);
                 g_open = true;
                 ++g_epoch;
-                gpuTimerBegin(g_commands);
+                gpuTimerBegin(&g_cmd);
                 if (!g_whiteUploaded)
                 {
                     const uint32_t white = 0xFFFFFFFFu;
@@ -1000,7 +1100,7 @@ namespace DDrawRhi
                     g_whiteUploaded = true;
                 }
             }
-            return g_commands;
+            return &g_cmd;
         }
 
         uint32_t epoch()
@@ -1128,10 +1228,19 @@ namespace DDrawRhi
         {
             const uint32_t key = (addressU & 7) | (addressV & 7) << 3 | (magLinear ? 1u : 0u) << 6 | (minLinear ? 1u : 0u) << 7 |
                 (mipFilter & 3) << 8 | (border ? 1u : 0u) << 10;
+            // The same state draw after draw: one entry in front of the map.
+            static uint32_t lastKey = ~0u;
+            static nvrhi::ISampler* last = nullptr;
+            if (key == lastKey && last)
+            {
+                return last;
+            }
             auto it = g_samplers.find(key);
             if (it != g_samplers.end())
             {
-                return it->second;
+                lastKey = key;
+                last = it->second;
+                return last;
             }
             auto mode = [](DWORD a) {
                 switch (a)
@@ -1156,16 +1265,25 @@ namespace DDrawRhi
             }
             nvrhi::SamplerHandle sampler = Rhi::device()->createSampler(desc);
             g_samplers.emplace(key, sampler);
+            lastKey = key;
+            last = sampler;
             return sampler;
         }
 
         nvrhi::IFramebuffer* framebuffer(nvrhi::ITexture* color, nvrhi::ITexture* depth)
         {
             const FramebufferKey key = {color, depth};
+            // The same target draw after draw: one entry in front of the map (cleared by forget).
+            if (g_lastFramebuffer && g_lastFramebufferKey == key)
+            {
+                return g_lastFramebuffer;
+            }
             auto it = g_framebuffers.find(key);
             if (it != g_framebuffers.end())
             {
-                return it->second;
+                g_lastFramebufferKey = key;
+                g_lastFramebuffer = it->second;
+                return g_lastFramebuffer;
             }
             nvrhi::FramebufferDesc desc;
             if (color)
@@ -1178,6 +1296,8 @@ namespace DDrawRhi
             }
             nvrhi::FramebufferHandle fb = Rhi::device()->createFramebuffer(desc);
             g_framebuffers.emplace(key, fb);
+            g_lastFramebufferKey = key;
+            g_lastFramebuffer = fb;
             return fb;
         }
 
@@ -1192,6 +1312,7 @@ namespace DDrawRhi
             // below destroy for this texture: draw them first, or the flush reads freed sets (a crash when the game
             // releases its textures while leaving a game, "Beenden").
             runPending();
+            g_lastFramebuffer = nullptr;
             for (auto it = g_framebuffers.begin(); it != g_framebuffers.end();)
             {
                 it = it->first.color == texture || it->first.depth == texture ? g_framebuffers.erase(it) : std::next(it);
@@ -1278,7 +1399,7 @@ namespace DDrawRhi
                 std::scoped_lock lock(g_lock);
                 g_copySets[setKey] = bindings;
             }
-            nvrhi::ICommandList* cmd = commands();
+            Cmd* cmd = commands();
             cmd->writeBuffer(g_blitConstants, &c, sizeof(c));
             nvrhi::GraphicsState state;
             state.pipeline = pipeline;
@@ -1318,7 +1439,7 @@ namespace DDrawRhi
                 };
                 s_bindings = Rhi::device()->createBindingSet(set, g_blitLayout);
             }
-            nvrhi::ICommandList* cmd = commands();
+            Cmd* cmd = commands();
             cmd->writeBuffer(g_blitConstants, &c, sizeof(c));
             nvrhi::GraphicsState state;
             state.pipeline = pipeline;
@@ -1390,7 +1511,7 @@ namespace DDrawRhi
             c.scale[1] = -2.0f / static_cast<float>(td.height);
             c.pixelOffset[0] = c.pixelOffset[1] = format == UiVertex::ImGui ? 0.0f : 0.5f;
             c.colorOrder = format == UiVertex::ImGui ? 1u : 0u;
-            nvrhi::ICommandList* cmd = commands();
+            Cmd* cmd = commands();
             cmd->writeBuffer(g_uiConstants, &c, sizeof(c));
             nvrhi::GraphicsState state;
             state.pipeline = pipeline;
@@ -1452,6 +1573,19 @@ namespace DDrawRhi
             if (!w || !h)
             {
                 flush(false);
+                return DD_OK;
+            }
+            // [Render] DirectPresent: the render thread shows the game's frame as it is, without the copy below. The GPU runs
+            // the lists in order, so the game's next frame (drawn into the same target) comes after it. The overlay is drawn
+            // over a copy, so a frame with the overlay on keeps the copy.
+            if (Config::render.directPresent && !(g_overlayActive && g_overlayDraw && g_overlayActive()))
+            {
+                const uint64_t serial = submit(frame, false, &src);
+                ringFrameEnded(serial);
+                gpuTimerFrame();
+                const int limit = std::clamp(Config::display.maxFrameLatency, 1, 3) + 1;
+                std::unique_lock jobs(g_jobMutex);
+                g_doneCv.wait(jobs, [&] { return g_pendingPresents <= limit - 1; });
                 return DD_OK;
             }
             // The frame so far, copied into the next present texture (the game draws its next frame into the same target
