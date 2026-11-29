@@ -243,6 +243,8 @@ namespace World
     // The local player's hero id as the players object keeps it (+0x14; 1 in single player unless gear.party switched
     // control), 0 if there is none. Objects tick only on the computer whose id is their owner byte (+0x39).
     uint32_t localId();
+    // The player id of the computer that simulates the object (its owner byte, +0x39); false if there is no such object.
+    bool ownerOf(uint32_t id, uint32_t& owner);
 
     // The text id of a creature's own name (+0x3C; 0: it shows its type's name) and setting it (not for heroes: their name is
     // 0x26FF + id, see Party::setName). The name shown over the creature, in its hover label and the game's lists comes from this

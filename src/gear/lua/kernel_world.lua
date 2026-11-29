@@ -947,6 +947,7 @@ do
         return list
     end
 
+    B.mods_of = mods_of
     function B.apply(m, target, buff, opts)
         opts = opts or {}
         local id = type(target) == 'table' and target.id or target

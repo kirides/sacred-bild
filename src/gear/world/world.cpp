@@ -467,6 +467,18 @@ uint32_t World::localId()
                : 0;
 }
 
+bool World::ownerOf(uint32_t id, uint32_t& owner)
+{
+    const uintptr_t o = live(manager(), id);
+    uint8_t value = 0;
+    if (!o || !readAt(o, 0x39, value))
+    {
+        return false;
+    }
+    owner = value;
+    return true;
+}
+
 bool World::destroyObject(uint32_t id)
 {
     void* m = manager();

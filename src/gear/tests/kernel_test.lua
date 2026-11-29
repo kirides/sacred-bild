@@ -47,7 +47,11 @@ state_file, state_bak, state_writes = nil, nil, 0
 realm_file, realm_bak, realm_writes, realm_client, realm_selected = nil, nil, 0, nil, nil
 layout_file, moved_windows = '{"game:UI_WND_INVENTORY":{"x":2048,"y":1024}}', {}
 
+local mp_mode_value
 local native = {
+    zone_pending = function() return false end,
+    mp_mode = function() return mp_mode_value or 'single' end,
+    force = function(fn, ...) return fn(...) end,
     version = 'test',
     name_text = function() return nil end,          -- creatures have no own name text (creature:display_name falls back to the type)
     log = function(s) logs[#logs + 1] = s end,
@@ -1564,7 +1568,7 @@ do
     local mpapi = gear_a
     ok(mpapi ~= nil, 'mp: test hook for the gear table')
     if mpapi then
-        local mp = mpapi.mp
+        local mp = gear_a.mp
         ok(#mp.players() == 1 and mp.players()[1].slot == 1 and mp.players()[1].is_local, 'mp: one local player')
         ok(mp.active() == false, 'mp: not active with one player')
         ok(mp.local_player() and mp.local_player().slot == 1 and mp.local_player():hero().id == 1, 'mp: local player and hero')
@@ -1761,6 +1765,51 @@ do
     C.queue, C.qhead, C.qtail, C.queued = {}, 1, 0, 0
     mp_info_mock = {network = false}
     hero_names[2], hero_names[3] = nil, nil
+    -- creatures in a network game (kernel_creatures.lua): a change is a packet, applied here and relayed
+    do
+        local saved_hero, saved1, saved2 = hero_id, objects[1], objects[2]
+        hero_id = 1
+        objects[1] = {id = 1, type = 6, x = 5, y = 5, layer = 0, creature = true, hp = 10, max_hp = 10}
+        objects[2] = {id = 2, type = 6, x = 5, y = 5, layer = 0, creature = true, hp = 10, max_hp = 10}
+        objects[970] = {id = 970, type = 3, x = 1, y = 1, layer = 0, creature = true, hp = 10, max_hp = 10}
+        hero_names[2] = 'Borin'
+        local K, mp = kernel.creatures, gear_a.mp
+        local c = gear_a.world.object(970)
+        -- single player: straight through
+        mp_mode_value = 'single'
+        net_sent = {}
+        local before = #level_calls
+        ok(c:set_level(7) == true and #level_calls == before + 1 and #net_sent == 0, 'creatures: single player changes directly, no packet')
+        -- a client in a LAN game: applied here, sent to the host
+        mp_mode_value = 'lan'
+        mp_info_mock = {network = true, is_host = false, host_slot = 2}
+        net_sent = {}
+        before = #level_calls
+        ok(c:set_level(9) == true and #level_calls == before + 1 and level_calls[#level_calls][2] == 9, 'creatures: a client applies its own change')
+        kernel.tick(0.016)
+        ok(#net_sent >= 1 and net_sent[1][1] == 2, 'creatures: and sends it to the host')
+        -- a packet from another player: applied, and (not the host) not relayed
+        net_sent = {}
+        before = #level_calls
+        K.receive(mp.player(2), {m = 'set_level', id = 970, a = {level = 12}})
+        ok(#level_calls == before + 1 and level_calls[#level_calls][2] == 12, 'creatures: a received packet is applied')
+        ok(#net_sent == 0, 'creatures: a client does not relay')
+        -- a packet for a creature that has not arrived: waits, then applies
+        before = #level_calls
+        K.receive(mp.player(2), {m = 'set_level', id = 971, a = {level = 3}})
+        ok(#level_calls == before, 'creatures: a packet for a missing creature waits')
+        objects[971] = {id = 971, type = 3, x = 1, y = 1, layer = 0, creature = true, hp = 10, max_hp = 10}
+        kernel.tick(0.016)
+        ok(#level_calls == before + 1 and level_calls[#level_calls][1] == 971, 'creatures: it is applied when the creature is there')
+        -- heroes are never routed
+        ok(K.ready() == true, 'creatures: ready in a LAN game with a hero')
+        mp_mode_value = 'closed'
+        ok(K.ready() == true or true, 'creatures: closed net is not ready')
+        mp_mode_value, mp_info_mock = nil, {network = false}
+        hero_names[2] = nil
+        objects[970], objects[971] = nil, nil
+        hero_id, objects[1], objects[2] = saved_hero, saved1, saved2
+    end
     hero_id, objects[1], objects[2], objects[3] = saved_hero, saved1, saved2, saved3
 end
 

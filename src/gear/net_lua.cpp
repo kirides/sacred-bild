@@ -237,6 +237,25 @@ namespace LuaNative
         return 1;
     }
 
+    // native.mp_roster() -> {{b0, b1, ... b15}, ...} debug: the first bytes of the roster records of slots 1 to 16
+    int nativeMpRoster(lua_State* L)
+    {
+        const auto rows = NetMsg::rosterBytes();
+        lua_createtable(L, static_cast<int>(rows.size()), 0);
+        int i = 1;
+        for (const auto& row : rows)
+        {
+            lua_createtable(L, 16, 0);
+            for (int b = 0; b < 16; ++b)
+            {
+                lua_pushnumber(L, row[b]);
+                lua_rawseti(L, -2, b + 1);
+            }
+            lua_rawseti(L, -2, i++);
+        }
+        return 1;
+    }
+
     // native.mp_mode() -> 'single' | 'lan' | 'open' | 'closed'
     int nativeMpMode(lua_State* L)
     {
@@ -398,6 +417,7 @@ namespace LuaNative
             {"chat_info", nativeChatInfo},
             {"item_color", nativeItemColor},
             {"mp_info", nativeMpInfo},
+            {"mp_roster", nativeMpRoster},
             {"mp_mode", nativeMpMode},
             {"hero_name", nativeHeroName},
             {"mp_take_frame", nativeMpTakeFrame},

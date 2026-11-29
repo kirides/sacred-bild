@@ -1329,6 +1329,34 @@ namespace LuaNative
         return 1;
     }
 
+    // native.force(fn, ...) -> what fn returns: runs fn with world changes allowed in a network game (World::ForceChanges). Only the creature packet
+    // layer of the kernel (kernel_creatures.lua) calls it, for a packet that arrived (or that this computer made and applies itself).
+    int nativeForce(lua_State* L)
+    {
+        luaL_checktype(L, 1, LUA_TFUNCTION);
+        World::ForceChanges force;
+        const int args = lua_gettop(L) - 1;
+        if (lua_pcall(L, args, LUA_MULTRET, 0) != 0)
+        {
+            return lua_error(L);
+        }
+        return lua_gettop(L);
+    }
+
+    // native.object_owner(id) -> the computer (player id) that simulates the object (+0x39), the local player id | nil
+    int nativeObjectOwner(lua_State* L)
+    {
+        uint32_t owner = 0;
+        if (!World::ownerOf(checkId(L, 1), owner))
+        {
+            lua_pushnil(L);
+            return 1;
+        }
+        lua_pushnumber(L, owner);
+        lua_pushnumber(L, World::localId());
+        return 2;
+    }
+
     // native.world_changes() -> whether world changes are possible (a single player game runs)
     int nativeWorldChanges(lua_State* L)
     {
@@ -1757,6 +1785,8 @@ namespace LuaNative
             {"zone_pending", nativeZonePending},
             {"zone_take_intents", nativeZoneTakeIntents},
             {"zone_apply_hit", nativeZoneApplyHit},
+            {"force", nativeForce},
+            {"object_owner", nativeObjectOwner},
             {"body_create", nativeBodyCreate},
             {"body_setup", nativeBodySetup},
             {"sentry_create", nativeSentryCreate},

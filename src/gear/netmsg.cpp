@@ -751,6 +751,42 @@ namespace
     }
 }
 
+namespace
+{
+    bool copyRoster(const uint8_t* net, uint8_t (*rows)[16])
+    {
+        __try
+        {
+            for (uint32_t s = 1; s <= 16; ++s)
+            {
+                std::memcpy(rows[s - 1], net + kRoster + s * kRecord, 16);
+            }
+        }
+        __except (EXCEPTION_EXECUTE_HANDLER)
+        {
+            return false;
+        }
+        return true;
+    }
+}
+
+std::vector<std::array<uint8_t, 16>> NetMsg::rosterBytes()
+{
+    std::vector<std::array<uint8_t, 16>> out;
+    const uint8_t* net = players();
+    uint8_t rows[16][16] = {};
+    if (net && copyRoster(net, rows))
+    {
+        for (int s = 0; s < 16; ++s)
+        {
+            std::array<uint8_t, 16> a{};
+            std::memcpy(a.data(), rows[s], 16);
+            out.push_back(a);
+        }
+    }
+    return out;
+}
+
 NetMsg::Host NetMsg::host()
 {
     Host h;

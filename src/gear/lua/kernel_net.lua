@@ -165,6 +165,7 @@ function C.deliver(slot, data)
     if kind == 'n' or kind == 'k' then return N.chat_message(slot, channel, payload) end
     if kind == 'q' or kind == 'a' then return N.chat_control(slot, kind, payload) end
     if channel == 'gear.zones' and kernel.zones then return kernel.zones.receive(C.player_of(slot), payload) end
+    if channel == 'gear.world' and kernel.creatures then return kernel.creatures.receive(C.player_of(slot), payload) end
     kernel.dispatch('mp_message', C.player_of(slot), channel, payload)
 end
 

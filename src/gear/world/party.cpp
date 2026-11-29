@@ -1155,12 +1155,28 @@ bool Party::pickup(uint32_t id, uint32_t item, const char*& error)
 bool Party::order(uint32_t id, const Order& o, const char*& error)
 {
     const char* why = nullptr;
+    // A network game has no party, but a creature this computer simulates (a pet made through the packet layer of gear.world) can be told to
+    // walk, stop or attack: the owner's computer drives it and the engine sends the rest.
+    uintptr_t netCreature = 0;
     if (!available(why))
     {
-        error = why;
-        return false;
+        World::Object any;
+        if (World::networkGame() && World::available() && World::hero() && id > kLastHeroId && o.kind != OrderKind::Ability &&
+            engine() && players())
+        {
+            const uintptr_t at = World::objectAddress(id);
+            if (at && World::object(id, any) && any.creature && sameOwnerAsLocal(at))
+            {
+                netCreature = at;
+            }
+        }
+        if (!netCreature)
+        {
+            error = why;
+            return false;
+        }
     }
-    uintptr_t c = memberObject(id);
+    uintptr_t c = netCreature ? netCreature : memberObject(id);
     if (c && !sameOwnerAsLocal(c))
     {
         c = 0;
