@@ -354,6 +354,24 @@ namespace
         ui.check(L"Shared texture memory", {L"Render", L"PlacedResources"}, Config::render.placedResources)
             .tip(L"Place textures and vertex buffers in shared memory blocks (D3D12 / Vulkan Memory Allocator) instead of "
                  L"each getting memory of its own: making one takes ~0.05 ms instead of ~0.4 ms.");
+        ui.check(L"Record GPU calls on a second thread", {L"Render", L"AsyncRecording"}, Config::render.asyncRecording)
+            .tip(L"NVRHI renderer: the game's threads only note down their draws, copies and clears; the render thread makes "
+                 L"the actual GPU calls. Takes the driver's work off the thread that also runs the game: faster, most on "
+                 L"slow CPUs and integrated GPUs. Off = the game's thread makes the calls itself.");
+        ui.check(L"Show the frame without copying it", {L"Render", L"DirectPresent"}, Config::render.directPresent)
+            .tip(L"NVRHI renderer: show the game's frame straight from its render target instead of copying it into a "
+                 L"texture first: one full-screen pass less per frame, most noticeable on integrated GPUs. Frames with the "
+                 L"overlay (controller prompts) still use the copy.");
+        ui.combo(L"Write GPU buffers directly:", {L"Render", L"DirectUpload"}, {0, 1, 2}, Config::render.directUpload,
+              [](int n) { return n == 0 ? std::wstring(L"Never") : n == 1 ? std::wstring(L"Integrated GPUs only") : std::wstring(L"Always"); })
+            .tip(L"NVRHI renderer: the ground and character meshes are written straight into memory the GPU reads, without "
+                 L"a copy through a staging buffer. Integrated GPUs only = where the GPU shares the PC's memory (the "
+                 L"log says whether yours does). Always is for testing: a discrete GPU then reads them over PCIe.");
+        ui.combo(L"Vulkan upload memory:", {L"Render", L"VulkanUploadLocal"}, {0, 1, 2}, Config::render.vulkanUploadLocal,
+              [](int n) { return n == 0 ? std::wstring(L"Driver's choice") : n == 1 ? std::wstring(L"GPU memory on integrated GPUs") : std::wstring(L"GPU memory always"); })
+            .tip(L"Vulkan only: keep the buffer the draws' vertices are written into in the GPU's own memory where it "
+                 L"has some, instead of the first CPU-visible memory the driver offers (system memory). An experiment "
+                 L"for integrated GPUs; on a discrete GPU with resizable BAR the GPU time per frame fell by a fifth.");
 
         ui.page(L"Performance");
         ui.group(L"Rendering");
