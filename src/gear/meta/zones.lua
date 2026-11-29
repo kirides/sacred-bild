@@ -14,7 +14,8 @@
 --: and the `damage` handlers of all mods see every hit first (`site` 1 for a zone, 2 for a sentry: boss modifiers apply, `taken`, `deflect`, `reflect`). The creature the zone or sentry kills
 --: gives its experience to the owner (the creature that made it, default the local hero) unless `experience = false`. There is no kill recorded (`kill` events) and no hit reaction.
 --:
---: Limits: single player only (`gear.world.can_change()`); heroes and companions are not hurt (their update is another function; a zone never kills a hero); the pictures are local;
+--: **Multiplayer:** every change is a packet (`zc`, `sc`, `zx`, `sx`, `h`, `fx` on the channel `gear.zones`): the local handler applies it, a client sends it to the host, the host applies it and relays it to everyone but the sender; handlers are the only code that makes a zone, takes health or starts an emitter (`docs/GearZones.md`).
+--: Limits: heroes and companions are not found by a zone (their update is another function; a sentry or a hit packet does hit them, and a zone never kills a hero); a sentry with a body of its own needs single player;
 --: at most 64 zones and 32 sentries at once; a zone and a sentry end with a savegame load. Test: `src/gear/examples/zonetest`.
 
 -- path gear.zones
@@ -63,7 +64,7 @@ local GearZones = {}
 ---@field muzzle_height? number Default 40.
 ---@field shot_height? number Default 30.
 
---- Makes a zone. Returns its id, or nil and a message (no single player game, a bad number, too many zones).
+--- Makes a zone. Returns its id, or nil and a message (a bad number, too many zones).
 ---@param opts GearZoneOpts
 ---@return integer? id
 ---@return string? error
