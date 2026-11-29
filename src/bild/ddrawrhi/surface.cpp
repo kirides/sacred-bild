@@ -1176,7 +1176,7 @@ namespace DDrawRhi
         {
             return false;
         }
-        nvrhi::ICommandList* cmd = Context::commands();
+        Context::Cmd* cmd = Context::commands();
         cmd->writeTexture(temp, 0, 0, pixels.data(), gw * 4);
         nvrhi::TextureSlice to;
         to.x = static_cast<uint32_t>(x - 1);

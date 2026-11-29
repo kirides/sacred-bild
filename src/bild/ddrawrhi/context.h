@@ -46,10 +46,46 @@ namespace DDrawRhi
 
         RecursiveSpinLock& lock();
         nvrhi::IDevice* device();
-        // The frame's command list, open. Lock held.
-        nvrhi::ICommandList* commands();
+
+        // The calls DDrawRhi makes on a command list. With [Render] AsyncRecording they are recorded (arguments, data and
+        // references copied) and replayed into a real command list by the render thread (command_stream.h); without,
+        // they go straight to the frame's command list as before.
+        struct Stream;
+        class Cmd
+        {
+        public:
+            void writeBuffer(nvrhi::IBuffer* buffer, const void* data, size_t bytes, uint64_t offset = 0);
+            void writeTexture(nvrhi::ITexture* texture, uint32_t arraySlice, uint32_t mipLevel, const void* data, size_t rowPitch);
+            void copyTexture(nvrhi::ITexture* dest, const nvrhi::TextureSlice& destSlice, nvrhi::ITexture* src, const nvrhi::TextureSlice& srcSlice);
+            void copyTexture(nvrhi::IStagingTexture* dest, const nvrhi::TextureSlice& destSlice, nvrhi::ITexture* src, const nvrhi::TextureSlice& srcSlice);
+            void clearTextureFloat(nvrhi::ITexture* texture, nvrhi::TextureSubresourceSet subresources, const nvrhi::Color& color);
+            void clearDepthStencilTexture(nvrhi::ITexture* texture, nvrhi::TextureSubresourceSet subresources, bool clearDepth,
+                float depth, bool clearStencil, uint8_t stencil);
+            void setGraphicsState(const nvrhi::GraphicsState& state);
+            void draw(const nvrhi::DrawArguments& args);
+            void drawIndexed(const nvrhi::DrawArguments& args);
+            void setPushConstants(const void* data, size_t bytes);
+            void beginTimerQuery(nvrhi::ITimerQuery* query);
+            void endTimerQuery(nvrhi::ITimerQuery* query);
+
+            // Context only: where the calls go (a real list, or a stream).
+            void bind(nvrhi::ICommandList* direct, Stream* stream)
+            {
+                m_direct = direct;
+                m_stream = stream;
+            }
+
+        private:
+            void hold(nvrhi::IResource* resource);
+
+            nvrhi::ICommandList* m_direct = nullptr;
+            Stream* m_stream = nullptr;
+        };
+
+        // The frame's commands, open. Lock held.
+        Cmd* commands();
         // The same without drawing what a device holds back first (Device's merged draws: only for that). Lock held.
-        nvrhi::ICommandList* commandsKeepPending();
+        Cmd* commandsKeepPending();
         // Draws what a device holds back (merged pretransformed draws): called before anything else is recorded, the
         // frame is executed or shown. One at a time.
         using PendingFn = void (*)();

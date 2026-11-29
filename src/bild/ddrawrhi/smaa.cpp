@@ -174,7 +174,7 @@ namespace DDrawRhi::Smaa
             return true;
         }
 
-        void pass(nvrhi::ICommandList* cmd, nvrhi::IGraphicsPipeline* pso, nvrhi::IFramebuffer* fb, nvrhi::IBindingSet* set)
+        void pass(Context::Cmd* cmd, nvrhi::IGraphicsPipeline* pso, nvrhi::IFramebuffer* fb, nvrhi::IBindingSet* set)
         {
             nvrhi::GraphicsState state;
             state.pipeline = pso;
@@ -200,7 +200,7 @@ namespace DDrawRhi::Smaa
             return false;
         }
         preset = std::clamp(preset, 0, kPresets - 1);
-        nvrhi::ICommandList* cmd = Context::commands();
+        Context::Cmd* cmd = Context::commands();
         if (!g.lookupsUploaded)
         {
             cmd->writeTexture(g.area, 0, 0, areaTexBytes, AREATEX_PITCH);

@@ -1,6 +1,7 @@
 #pragma once
 #include "ddraw9/d3d9_api.h"
 #include "ddraw9/skin.h"
+#include "ddrawrhi/context.h"
 #include "spin_lock.h"
 
 #include <nvrhi/nvrhi.h>
@@ -164,9 +165,9 @@ namespace DDrawRhi
     private:
         // Everything but the buffers and the draw call: textures (uploaded), constants, pipeline, framebuffer, viewport
         // and scissor. False if there is nothing to draw into or the pipeline failed.
-        bool setup(nvrhi::ICommandList* cmd, DWORD fvf, nvrhi::PrimitiveType prim, nvrhi::GraphicsState& state);
+        bool setup(Context::Cmd* cmd, DWORD fvf, nvrhi::PrimitiveType prim, nvrhi::GraphicsState& state);
         // The vertex and pixel shader constants from the Direct3D 7 state, written when they changed.
-        void updateConstants(nvrhi::ICommandList* cmd, DWORD fvf);
+        void updateConstants(Context::Cmd* cmd, DWORD fvf);
         nvrhi::IGraphicsPipeline* pipeline(DWORD fvf, nvrhi::PrimitiveType type, nvrhi::IFramebuffer* fb);
         nvrhi::IBindingSet* bindings();
         // Interleaves strided vertex data into m_scratch in the layout of `fvf`.

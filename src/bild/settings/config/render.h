@@ -57,6 +57,9 @@ namespace Config
         // CPU-visible memory the GPU reads, without a staging copy: 0 never, 1 on unified memory only (integrated GPUs),
         // 2 always (testing).
         int directUpload = 1;
+        // [DDraw] Backend=nvrhi: the game's threads only record their draws, copies and clears (arguments and data copied);
+        // the render thread makes the NVRHI calls from them (state tracking, descriptors, the driver) and presents.
+        bool asyncRecording = true;
         // [DDraw] Backend=nvrhi: the world's point-sampled 2D art (ground tiles, sprites) magnified with an edge-directed
         // filter in the manner of xBR (smooth diagonals instead of stair steps when zoomed in). Off: point sampling.
         bool spriteFilter = false;

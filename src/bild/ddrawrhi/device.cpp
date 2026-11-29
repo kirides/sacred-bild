@@ -828,7 +828,7 @@ namespace DDrawRhi
         m_worldView = on;
     }
 
-    void Device::updateConstants(nvrhi::ICommandList* cmd, DWORD fvf)
+    void Device::updateConstants(Context::Cmd* cmd, DWORD fvf)
     {
         if (m_paletteEpoch != m_epoch)
         {
@@ -1191,7 +1191,7 @@ namespace DDrawRhi
         {
             g_pendingDevice = nullptr;
         }
-        nvrhi::ICommandList* cmd = Context::commandsKeepPending();
+        Context::Cmd* cmd = Context::commandsKeepPending();
         Context::Upload vertices{}, idx{};
         const uint32_t vertexBytes = static_cast<uint32_t>(m_pending.vertices.size());
         const uint32_t indexBytes = static_cast<uint32_t>((m_pending.indices.size() * sizeof(WORD) + 3) & ~size_t(3));
@@ -1319,7 +1319,7 @@ namespace DDrawRhi
         {
             unsupported("vertex blending weights in the vertex format (ignored)");
         }
-        nvrhi::ICommandList* cmd = Context::commands();
+        Context::Cmd* cmd = Context::commands();
         if (Context::epoch() != m_epoch)
         {
             m_epoch = Context::epoch();
@@ -1392,7 +1392,7 @@ namespace DDrawRhi
         return D3D_OK;
     }
 
-    bool Device::setup(nvrhi::ICommandList* cmd, DWORD fvf, nvrhi::PrimitiveType prim, nvrhi::GraphicsState& state)
+    bool Device::setup(Context::Cmd* cmd, DWORD fvf, nvrhi::PrimitiveType prim, nvrhi::GraphicsState& state)
     {
         nvrhi::IBindingSet* set = bindings();      // uploads the textures' CPU changes first
         updateConstants(cmd, fvf);
@@ -1463,7 +1463,7 @@ namespace DDrawRhi
                 return false;
             }
         }
-        nvrhi::ICommandList* cmd = Context::commands();
+        Context::Cmd* cmd = Context::commands();
         if (Context::epoch() != m_epoch)
         {
             m_epoch = Context::epoch();
@@ -1564,7 +1564,7 @@ namespace DDrawRhi
             }
         }
 
-        nvrhi::ICommandList* cmd = Context::commands();
+        Context::Cmd* cmd = Context::commands();
         if (Context::epoch() != m_epoch)
         {
             m_epoch = Context::epoch();
@@ -1673,7 +1673,7 @@ namespace DDrawRhi
         m_worldScale = scale;
         m_inWorld = true;
         // What the frame had before the world (the game cleared it) and an empty depth: the world starts from there.
-        nvrhi::ICommandList* cmd = Context::commands();
+        Context::Cmd* cmd = Context::commands();
         Context::copy(m_target->gpu(), {0, 0, static_cast<LONG>(m_target->width()), static_cast<LONG>(m_target->height())},
             m_worldColor, {0, 0, static_cast<LONG>(w), static_cast<LONG>(h)}, false);
         cmd->clearDepthStencilTexture(m_worldDepth, nvrhi::AllSubresources, true, 1.0f, true, 0);
@@ -1899,7 +1899,7 @@ namespace DDrawRhi
         const RECT viewport = {std::clamp<LONG>(m_viewport.dwX, 0, tw), std::clamp<LONG>(m_viewport.dwY, 0, th),
             std::clamp<LONG>(m_viewport.dwX + m_viewport.dwWidth, 0, tw), std::clamp<LONG>(m_viewport.dwY + m_viewport.dwHeight, 0, th)};
         const bool whole = viewport.left == 0 && viewport.top == 0 && viewport.right == tw && viewport.bottom == th;
-        nvrhi::ICommandList* cmd = Context::commands();
+        Context::Cmd* cmd = Context::commands();
         float rgba[4];
         colorDword(color, rgba);
         if (flags & D3DCLEAR_STENCIL)
