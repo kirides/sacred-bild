@@ -3,6 +3,7 @@
 #include "ddrawrhi/surface.h"
 #include "engine/sacred_addr.h"
 #include "settings/config/ddraw.h"
+#include "settings/config/debug.h"
 #include "settings/config/ui.h"
 #include "ui/ui_canvas.h"
 #include "log.h"
@@ -12,6 +13,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <atomic>
 #include <mutex>
 #include <unordered_map>
 #include <vector>
@@ -40,6 +42,55 @@ namespace
         nvrhi::TextureHandle texture;
         bool dirty = false;
     };
+
+    // Counters for the log (Debug.D3DStats-style, once a second while anything happened).
+    struct Stats
+    {
+        uint64_t glyphs = 0, renders = 0, uploads = 0, uploadBytes = 0, texCalls = 0, slowCalls = 0;
+        double renderMs = 0, uploadMs = 0, texMs = 0;
+        LARGE_INTEGER last = {};
+    } g_stats;
+    double nowMs()
+    {
+        static LARGE_INTEGER f = [] { LARGE_INTEGER v; QueryPerformanceFrequency(&v); return v; }();
+        LARGE_INTEGER t;
+        QueryPerformanceCounter(&t);
+        return double(t.QuadPart) * 1000.0 / double(f.QuadPart);
+    }
+    void report()
+    {
+        if (!Config::debug.d3dStats)
+        {
+            return;
+        }
+        const double t = nowMs();
+        static double next = 0;
+        if (t < next)
+        {
+            return;
+        }
+        if (next != 0 && (g_stats.glyphs || g_stats.uploads || g_stats.texCalls))
+        {
+            LOG("Native fonts: per second: {} glyph copies, {} drawn ({:.2f} ms), {} page uploads ({} KB, {:.2f} ms), {} texture lookups, {} not from the cache ({:.2f} ms)",
+                g_stats.glyphs, g_stats.renders, g_stats.renderMs, g_stats.uploads, g_stats.uploadBytes / 1024, g_stats.uploadMs,
+                g_stats.texCalls, g_stats.slowCalls, g_stats.texMs);
+        }
+        g_stats = {};
+        next = t + 1000.0;
+    }
+
+    // Bumped (under g_lock) by everything that can change what pageTexture() answers for any page: a glyph added,
+    // a page made again, a page gone. The per-thread cache below is valid for the generation it was filled in.
+    std::atomic<uint32_t> g_generation{1};
+    struct CacheLine
+    {
+        const DDrawRhi::Surface* surface = nullptr;
+        uint32_t generation = 0;
+        float scale = 0.0f;
+        nvrhi::ITexture* texture = nullptr;     // nullptr: the page's own texture
+    };
+    constexpr size_t kCacheLines = 16;
+    thread_local CacheLine t_cache[kCacheLines];
 
     std::mutex g_lock;
     std::unordered_map<DDrawRhi::Surface*, Page> g_pages;
@@ -118,7 +169,15 @@ namespace
     Gdi g_gdi;
 
     // Draws `g` at `page.scale` into the page's pixels. g_lock held.
+    void renderImpl(Page& page, const Glyph& g);
     void render(Page& page, const Glyph& g)
+    {
+        const double t0 = nowMs();
+        renderImpl(page, g);
+        g_stats.renders++;
+        g_stats.renderMs += nowMs() - t0;
+    }
+    void renderImpl(Page& page, const Glyph& g)
     {
         const float s = page.scale;
         LOGFONTW lf = g.font;
@@ -192,14 +251,11 @@ namespace
         page.dirty = true;
     }
 
-    // Surface::texture() for a font page: the sharper copy, uploaded when it changed (Context lock held there).
-    nvrhi::ITexture* pageTexture(DDrawRhi::Surface& surface)
+    // The sharper copy of a page, made and uploaded when it changed. g_lock held.
+    nvrhi::ITexture* pageTextureLocked(DDrawRhi::Surface& surface)
     {
-        if (!Config::ui.nativeFonts)
-        {
-            return nullptr;
-        }
-        std::scoped_lock lock(g_lock);
+        const double t0 = nowMs();
+        struct Done { double t0; ~Done() { g_stats.slowCalls++; g_stats.texMs += nowMs() - t0; report(); } } done{t0};
         const auto it = g_pages.find(&surface);
         if (it == g_pages.end() || it->second.glyphs.empty() || surface.width() != surface.height())
         {
@@ -220,15 +276,47 @@ namespace
         }
         if (page.texture && page.dirty)
         {
+            const double u0 = nowMs();
             DDrawRhi::Context::commands()->writeTexture(page.texture, 0, 0, page.pixels.data(), size_t(page.size) * 4);
+            g_stats.uploads++;
+            g_stats.uploadBytes += size_t(page.size) * page.size * 4;
+            g_stats.uploadMs += nowMs() - u0;
             page.dirty = false;
         }
         return page.texture;
     }
 
+    // Surface::texture() for a font page: the sharper copy, uploaded when it changed (Context lock held there).
+    // Called for every draw that binds a page (over a thousand a frame with text windows open): the common case,
+    // nothing changed since this thread last asked, is answered from a small per-thread cache without a lock.
+    nvrhi::ITexture* pageTexture(DDrawRhi::Surface& surface)
+    {
+        if (!Config::ui.nativeFonts)
+        {
+            return nullptr;
+        }
+        if ((++g_stats.texCalls & 1023) == 0)
+        {
+            report();
+        }
+        const float scale = uiScale();
+        const uint32_t generation = g_generation.load(std::memory_order_acquire);
+        CacheLine& line = t_cache[(reinterpret_cast<uintptr_t>(&surface) >> 4) % kCacheLines];
+        if (line.surface == &surface && line.generation == generation && line.scale == scale)
+        {
+            return line.texture;
+        }
+        std::scoped_lock lock(g_lock);
+        nvrhi::ITexture* result = pageTextureLocked(surface);
+        // Page state is only ever changed with g_lock held, with the generation bumped: this answer is the one for it.
+        line = {&surface, g_generation.load(std::memory_order_relaxed), scale, result};
+        return result;
+    }
+
     void pageGone(DDrawRhi::Surface* surface)
     {
         std::scoped_lock lock(g_lock);
+        g_generation.fetch_add(1, std::memory_order_release);
         g_pages.erase(surface);
     }
 
@@ -304,6 +392,8 @@ namespace
         g.dstX = dstPos[0];
         g.dstY = dstPos[1];
         std::scoped_lock lock(g_lock);
+        g_stats.glyphs++;
+        g_generation.fetch_add(1, std::memory_order_release);
         Page& p = g_pages[page];
         page->setFontPage(true);
         // A cell used again replaces its old glyph.
