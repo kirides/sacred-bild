@@ -43,6 +43,7 @@ namespace
     std::vector<Zone> g_zones;
     std::vector<Zones::HitIntent> g_hitIntents;
     std::vector<Zones::FxIntent> g_fxIntents;
+    std::vector<uint32_t> g_endedSentries;
     std::vector<Sentry> g_sentries;
     std::atomic<bool> g_any{false};
     uint32_t g_nextId = 1;
@@ -249,14 +250,27 @@ namespace
             Sentry& s = g_sentries[i];
             World::Position post = s.def.at;
             bool gone = s.until && now >= s.until;
-            if (!gone && s.def.body)
+            if (!gone && s.def.body && s.def.detect)
             {
+                // only the computer that found for the sentry follows its body (the others get the body a moment after the packet, and the end by a packet)
                 World::Object b;
                 gone = !World::object(s.def.body, b) || b.health <= 0;
                 post = b.position;
             }
+            else if (s.def.body)
+            {
+                World::Object b;
+                if (World::object(s.def.body, b))
+                {
+                    post = b.position;
+                }
+            }
             if (gone)
             {
+                if (s.def.detect && g_endedSentries.size() < 64)
+                {
+                    g_endedSentries.push_back(s.id);
+                }
                 g_sentries.erase(g_sentries.begin() + static_cast<std::ptrdiff_t>(i));
                 continue;
             }
@@ -499,15 +513,17 @@ uint64_t Zones::killsTotal() { return g_killsTotal; }
 
 bool Zones::pending()
 {
-    return !g_hitIntents.empty() || !g_fxIntents.empty();
+    return !g_hitIntents.empty() || !g_fxIntents.empty() || !g_endedSentries.empty();
 }
 
-void Zones::takeIntents(std::vector<HitIntent>& hits, std::vector<FxIntent>& fx)
+void Zones::takeIntents(std::vector<HitIntent>& hits, std::vector<FxIntent>& fx, std::vector<uint32_t>& ended)
 {
     hits.swap(g_hitIntents);
     fx.swap(g_fxIntents);
+    ended.swap(g_endedSentries);
     g_hitIntents.clear();
     g_fxIntents.clear();
+    g_endedSentries.clear();
 }
 
 Zones::Applied Zones::applyHit(uint32_t owner, uint32_t victim, int amount, bool experience, int site)

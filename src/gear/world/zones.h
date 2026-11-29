@@ -117,7 +117,8 @@ namespace Zones
     };
 
     bool pending();
-    void takeIntents(std::vector<HitIntent>& hits, std::vector<FxIntent>& fx);
+    // `ended`: ids of sentries this computer found over (time up, body dead or gone): the packet layer cancels them everywhere.
+    void takeIntents(std::vector<HitIntent>& hits, std::vector<FxIntent>& fx, std::vector<uint32_t>& ended);
 
     struct Applied
     {

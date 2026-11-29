@@ -47,6 +47,7 @@ emitters they start each build a small **packet** on the channel `gear.zones` (t
 | `zc` / `sc` | a zone / a sentry is made (id `slot * 100000 + n`, every number of its definition) |
 | `zx` / `sx` | it is cancelled |
 | `h` | a hit: owner, victim, amount, whether the owner gets the experience, site (1 zone, 2 sentry) |
+| `bd` | set up a sentry body: owner's allegiance and level, standing behavior |
 | `fx` | start a `gear.pfx` emitter (at a position or on a creature) |
 
 The **local handler** applies a packet on the computer that made it (in single player that is all: the local handler is the host). In a network game the packet is also sent to the host;
@@ -56,8 +57,10 @@ list but find nothing, so there is one detector, no double damage, and a zone do
 from its copy of the creature (the engine does not sync a health value that was written directly: the experiment in `src/gear/examples/mpzexp` showed that), including the other players'
 heroes, which are hit by the packet like any creature (a hero never goes below 1 health). Experience goes to the owner's hero on the owner's computer only.
 
-Needs the mods on every computer (the packets are `gear.mp` frames, which the original game server relays as private chat). Limits in a network game: a sentry with a creature body of its own
-(`type`) needs single player (creature creation is not a packet yet); a zone is found by the creature updates of the computer that made it, so creatures far from that player move on the host
+Needs the mods on every computer (the packets are `gear.mp` frames, which the original game server relays as private chat). A sentry's body (`type`) is made with the engine's own create (announced to the other players: message 0x16F), then a `bd` packet gives every computer's copy the owner's allegiance, level
+and the standing behavior; only the computer that found for the sentry follows its body, and when the sentry is over (time up, body dead) it sends `sx` so the others drop it too.
+`gear.zones.emit(id, ...)` starts an emitter on every computer (a `fx` packet; `gear.pfx.emit` stays local). The custom-classes mod uses both, and only the computer of the caster's own hero
+starts anything for a cast. Limits in a network game: a zone is found by the creature updates of the computer that made it, so creatures far from that player move on the host
 or another client only as far as the engine mirrors them; heroes are still never *found* by a zone (they are hit when a sentry picks them, or by a `h` packet).
 
 **Test:** `src/gear/examples/mpzones` (start the joiner first, then the host, each in its own copy of the game folder: a second game opening the LAN screen kills a running

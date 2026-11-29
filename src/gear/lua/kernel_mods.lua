@@ -1424,7 +1424,7 @@ local function make_env(mod)
         remove = kernel.buffs.remove, list = kernel.buffs.list, fields = kernel.buffs.fields, speeds = kernel.buffs.speeds,
         change = kernel.buffs.change, overlay = kernel.buffs.overlay, set_overlay = kernel.buffs.set_overlay}
     gear.zones = {create = kernel.zones.create, cancel = kernel.zones.cancel, list = kernel.zones.list, stats = kernel.zones.stats,
-        sentry = function(opts) return kernel.zones.sentry(opts, gear.world.spawn) end, cancel_sentry = kernel.zones.cancel_sentry, sentries = kernel.zones.sentries}
+        sentry = function(opts) return kernel.zones.sentry(opts, gear.world.spawn) end, emit = kernel.zones.emit, cancel_sentry = kernel.zones.cancel_sentry, sentries = kernel.zones.sentries}
     gear.pfx = {
         define = function(def) return kernel.pfx.define(mod, def) end, undefine = kernel.pfx.undefine,
         definitions = kernel.pfx.definitions, rule = function(r) return kernel.pfx.rule(mod, r) end,
@@ -2628,6 +2628,8 @@ kernel.zones = (function()
             emitter_height = p.eh}
     end
     function handlers.zx(p) return native.zone_cancel(p.id) end
+    -- body setup: the owner's allegiance and level and the standing behavior on this computer's copy of the creature (made by the engine's own create)
+    function handlers.bd(p) return native.body_setup(p.b, p.o) end
     function handlers.sc(p)
         return native.sentry_create{id = p.id, detect = p.src == me() and 1 or 0, owner = p.o, body = p.b, x = p.x, y = p.y, layer = p.l,
             range = p.r, duration = p.d, interval = p.i, min = p.n, max = p.m, targets = p.tg, pick = p.k, affects = p.a, experience = p.xp,
@@ -2680,6 +2682,22 @@ kernel.zones = (function()
         local t = native.zone_take_intents()
         for _, h in ipairs(t.hits) do submit{t = 'h', o = h[1], v = h[2], a = h[3], x = h[4], s = h[5]} end
         for _, f in ipairs(t.fx) do submit{t = 'fx', e = f[1], x = f[2], y = f[3], l = f[4], h = f[5], s = f[6], c = f[7]} end
+        for _, id in ipairs(t.ended) do submit{t = 'sx', id = id} end
+    end
+
+    -- emit(id, x, y, opts) at a map position or emit(id, creature, opts) on a creature, as gear.pfx.emit, but as a packet: every computer starts the emitter
+    function Z.emit(id, a, b, c)
+        local p = {t = 'fx', e = id}
+        if type(a) == 'table' or type(a) == 'userdata' then
+            local o = b or {}
+            p.x, p.y, p.l, p.c = 0, 0, 0, a.id
+            p.h, p.s = o.height or 0, o.scale or 1
+        else
+            local o = c or {}
+            p.x, p.y, p.l, p.c = a, b, o.layer or 0, 0
+            p.h, p.s = o.height or 0, o.scale or 1
+        end
+        return submit(p)
     end
 
     local function new_id() counter = counter + 1; return me() * 100000 + counter end
@@ -2731,12 +2749,17 @@ kernel.zones = (function()
         local affects = AFFECTS[opts.affects or 'enemies']
         assert(affects, "affects is 'enemies', 'allies' or 'all'")
         local lo, hi = range_of(opts.damage, 20, 30)
+        local made_body
         if opts.type then
-            if networked() then return nil, 'a sentry with a body of its own needs a single player game' end
-            local made, err = spawn(opts.type, x, y, {layer = layer, like = owner})
-            if not made then return nil, err end
-            made:set_flags('behavior', 0x800, 0)    -- STANDS
-            body = made
+            -- the engine's own create (announced to the other players), then a packet that sets the copy up everywhere
+            local type_id = type(opts.type) == 'number' and opts.type or gear.data.object_types:find(opts.type)
+            if not type_id then return nil, 'no such creature type' end
+            local bid, berr = native.body_create(type_id, x, y, layer)
+            if not bid then return nil, berr end
+            local okb, errb = submit{t = 'bd', b = bid, o = owner and owner.id or 0}
+            if not okb then native.remove(bid) return nil, errb end
+            made_body = world.object(bid)
+            body = made_body
         end
         local id = new_id()
         local ok, err = submit{t = 'sc', id = id, o = owner and owner.id or 0, b = body and body.id or 0, x = x, y = y, l = layer,
@@ -2744,7 +2767,7 @@ kernel.zones = (function()
             xp = opts.experience == false and 0 or 1, es = opts.shot_emitter or 0, em = opts.muzzle_emitter or 0, sc = opts.emitter_scale or 1,
             mh = opts.muzzle_height or 40, sh = opts.shot_height or 30}
         if not ok then
-            if opts.type and body then body:remove() end
+            if made_body then made_body:remove() end
             return nil, err
         end
         return id, body

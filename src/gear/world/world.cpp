@@ -416,8 +416,27 @@ bool World::setNetworkFlagForTest(bool on)
     return Addr::g_pNetPlayers && safeStore(reinterpret_cast<void*>(Addr::g_pNetPlayers.address + 4), &flag, 1);
 }
 
+namespace
+{
+    int g_forceChanges = 0;
+}
+
+World::ForceChanges::ForceChanges()
+{
+    ++g_forceChanges;
+}
+
+World::ForceChanges::~ForceChanges()
+{
+    --g_forceChanges;
+}
+
 bool World::changesAllowed()
 {
+    if (g_forceChanges > 0)
+    {
+        return available() && hero() != 0;
+    }
     void* m = manager();
     if (!available() || !hero() || networkGame())
     {
@@ -1449,4 +1468,28 @@ bool World::gait(uint32_t id, int32_t& value, bool set)
     }
     void* field = reinterpret_cast<void*>(address + 0x1F8);
     return set ? safeCopy(field, &value, sizeof(value)) : safeCopy(&value, field, sizeof(value));
+}
+
+uint32_t World::createBody(uint32_t type, const Position& at, bool broadcast, const char*& error)
+{
+    ForceChanges force;
+    return createObject(type, at, broadcast, error);
+}
+
+bool World::setupBody(uint32_t id, uint32_t owner, const char*& error)
+{
+    ForceChanges force;
+    if (!copyAllegiance(id, owner, error))
+    {
+        return false;
+    }
+    const char* ignored = "";
+    copyStats(id, owner, ignored);          // the owner's level and health share (not for a hero owner's id <= 16 target: the body is no hero)
+    uint32_t behavior = 0;
+    if (!flagWord(id, 1, behavior))
+    {
+        error = "no such creature";
+        return false;
+    }
+    return setFlagWord(id, 1, behavior | 0x800u, error);     // STANDS
 }

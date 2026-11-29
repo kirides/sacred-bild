@@ -63,11 +63,20 @@ local function hp_of(id)
   return c and c:hp()
 end
 
+gear.pfx.emitter({id = 1, texture = 'PARTICLE_GLOW01.TGA', duration = 1, rate = 20, life = 1, size = {10, 14}, speed = {10, 20}, color_start = 0xFFFFFF})
+
 local handlers = {}
+function handlers.body(m)
+  local hero = gear.world.hero()
+  local wolf = gear.data.object_types:search('wolf', 5)[1].id
+  local id, body = gear.zones.sentry{at = hero, owner = hero, type = wolf, range = 700, duration = 8, interval = 1, damage = 5, affects = 'all'}
+  say('body sentry %s body %s', tostring(id), tostring(body and body.id or body))
+end
 function handlers.report(m)
   local z, s = gear.zones.list(), gear.zones.sentries()
   say('report %s: zones %d sentries %d, stats %s', m.tag, #z, #s, gear.json.encode(gear.zones.stats()))
   say('hps %s: %s', m.tag, all_hp())
+  say('emitters started %s', tostring(gear.pfx.stats().emitters_started))
   for _, e in ipairs(z) do say('  zone %d owner %d at %d,%d ticks %d', e.id, e.owner, e.x, e.y, e.ticks) end
   for _, e in ipairs(s) do say('  sentry %d owner %d volleys %d hits %d', e.id, e.owner, e.volleys, e.hits) end
 end
@@ -140,6 +149,21 @@ gear.task(function()
   cmd{cmd = 'report', tag = 'sentry-5s', id = X}
   gear.wait(5)
   cmd{cmd = 'report', tag = 'end', id = X}
+  gear.wait(3)
+  -- 3: the joiner makes a sentry with a body: the body is announced by the engine, the packets set it up here
+  cmd{cmd = 'body'}
+  gear.wait(4)
+  say('hps body: %s (sentries on the host %d)', all_hp(), #gear.zones.sentries())
+  local e0 = gear.pfx.stats().emitters_started
+  cmd{cmd = 'report', tag = 'before-emit', id = X}
+  gear.wait(1)
+  -- 4: the host starts an emitter by packet: the joiner starts it too
+  say('host emit: %s', gear.json.encode({gear.zones.emit(1, hero, {height = 20})}))
+  gear.wait(1)
+  say('host emitters started +%d', gear.pfx.stats().emitters_started - e0)
+  cmd{cmd = 'report', tag = 'after-emit', id = X}
+  gear.wait(10)
+  cmd{cmd = 'report', tag = 'body-end', id = X}
   gear.wait(3)
   cmd{cmd = 'done'}
   gear.wait(3)

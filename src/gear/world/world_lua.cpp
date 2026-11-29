@@ -789,8 +789,9 @@ namespace LuaNative
     {
         std::vector<Zones::HitIntent> hits;
         std::vector<Zones::FxIntent> fx;
-        Zones::takeIntents(hits, fx);
-        lua_createtable(L, 0, 2);
+        std::vector<uint32_t> ended;
+        Zones::takeIntents(hits, fx, ended);
+        lua_createtable(L, 0, 3);
         lua_createtable(L, static_cast<int>(hits.size()), 0);
         int n = 0;
         for (const Zones::HitIntent& h : hits)
@@ -831,6 +832,41 @@ namespace LuaNative
             lua_rawseti(L, -2, ++n);
         }
         lua_setfield(L, -2, "fx");
+        lua_createtable(L, static_cast<int>(ended.size()), 0);
+        n = 0;
+        for (const uint32_t id : ended)
+        {
+            lua_pushnumber(L, id);
+            lua_rawseti(L, -2, ++n);
+        }
+        lua_setfield(L, -2, "ended");
+        return 1;
+    }
+    // native.body_create(type, x, y, layer) -> object id | nil, message (announced to the other players in a network game);
+    // native.body_setup(id, owner) -> true | nil, message (allegiance, level and standing behavior of the copy of a sentry body)
+    int nativeBodyCreate(lua_State* L)
+    {
+        World::Position at;
+        at.x = static_cast<int32_t>(luaL_checknumber(L, 2));
+        at.y = static_cast<int32_t>(luaL_checknumber(L, 3));
+        at.layer = static_cast<uint8_t>(luaL_optnumber(L, 4, 0));
+        const char* error = nullptr;
+        const uint32_t id = World::createBody(static_cast<uint32_t>(luaL_checknumber(L, 1)), at, World::networkGame(), error);
+        if (!id)
+        {
+            return pushFailure(L, error);
+        }
+        lua_pushnumber(L, id);
+        return 1;
+    }
+    int nativeBodySetup(lua_State* L)
+    {
+        const char* error = nullptr;
+        if (!World::setupBody(static_cast<uint32_t>(luaL_checknumber(L, 1)), static_cast<uint32_t>(luaL_checknumber(L, 2)), error))
+        {
+            return pushFailure(L, error);
+        }
+        lua_pushboolean(L, 1);
         return 1;
     }
     int nativeZoneApplyHit(lua_State* L)
@@ -1721,6 +1757,8 @@ namespace LuaNative
             {"zone_pending", nativeZonePending},
             {"zone_take_intents", nativeZoneTakeIntents},
             {"zone_apply_hit", nativeZoneApplyHit},
+            {"body_create", nativeBodyCreate},
+            {"body_setup", nativeBodySetup},
             {"sentry_create", nativeSentryCreate},
             {"sentry_cancel", nativeSentryCancel},
             {"sentry_list", nativeSentryList},
