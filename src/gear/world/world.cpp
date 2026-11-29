@@ -674,10 +674,10 @@ bool World::setHealth(uint32_t id, int32_t health, const char*& error)
     return true;
 }
 
-bool World::hurt(uint32_t id, int32_t amount, Hurt& out, const char*& error)
+bool World::hurt(uint32_t id, int32_t amount, Hurt& out, const char*& error, bool force)
 {
     void* m = manager();
-    const uintptr_t o = changesAllowed() ? live(m, id) : 0;
+    const uintptr_t o = force || changesAllowed() ? live(m, id) : 0;
     int32_t health = 0;
     uint16_t state = 0;
     if (!o || !callIsCreature(o) || !readAt(o, kHealth, health) || !readAt<uint16_t>(o, 0xFC, state) || amount < 1)

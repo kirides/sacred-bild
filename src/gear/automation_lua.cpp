@@ -17,6 +17,7 @@
 #include "ui/input.h"
 #include "log.h"
 #include "netmsg.h"
+#include "world/world.h"
 #include "items/pickup.h"
 #include "items/potionpick.h"
 #include "items/shop.h"
@@ -289,6 +290,48 @@ namespace LuaNative
         return 1;
     }
 
+    // native.auto_net_send(type, hex) -> true | nil, message: queues a message of the engine's own type with a raw payload (net experiments only)
+    int nativeAutoNetSend(lua_State* L)
+    {
+        const lua_Integer type = luaL_checkinteger(L, 1);
+        size_t n = 0;
+        const char* hex = luaL_checklstring(L, 2, &n);
+        std::vector<uint8_t> bytes;
+        for (size_t i = 0; i + 1 < n; i += 2)
+        {
+            bytes.push_back(static_cast<uint8_t>(std::strtoul(std::string(hex + i, 2).c_str(), nullptr, 16)));
+        }
+        if (type < 1 || type > 0x3FF || bytes.empty() || !NetMsg::sendRawForTest(static_cast<uint16_t>(type), bytes.data(), bytes.size()))
+        {
+            lua_pushnil(L);
+            lua_pushstring(L, "not sent (no network game, or a bad type or payload)");
+            return 2;
+        }
+        lua_pushboolean(L, 1);
+        return 1;
+    }
+
+    // native.auto_hurt(id, amount) -> {dealt, health, killed} | nil, message: World::hurt also in a network game (net experiments only)
+    int nativeAutoHurt(lua_State* L)
+    {
+        World::Hurt hurt;
+        const char* error = "";
+        if (!World::hurt(checkId(L, 1), static_cast<int32_t>(luaL_checkinteger(L, 2)), hurt, error, true))
+        {
+            lua_pushnil(L);
+            lua_pushstring(L, error);
+            return 2;
+        }
+        lua_createtable(L, 0, 3);
+        lua_pushinteger(L, hurt.dealt);
+        lua_setfield(L, -2, "dealt");
+        lua_pushinteger(L, hurt.health);
+        lua_setfield(L, -2, "health");
+        lua_pushboolean(L, hurt.killed);
+        lua_setfield(L, -2, "killed");
+        return 1;
+    }
+
     // native.auto_write(name, text) -> true | nil, message
     int nativeAutoWrite(lua_State* L)
     {
@@ -367,6 +410,8 @@ namespace LuaNative
             {"auto_screenshot", nativeAutoScreenshot},
             {"auto_object_bytes", nativeAutoObjectBytes},
             {"auto_write", nativeAutoWrite},
+            {"auto_net_send", nativeAutoNetSend},
+            {"auto_hurt", nativeAutoHurt},
             {"auto_start_gameserver", nativeAutoStartGameServer},
             {"auto_network_flag", nativeAutoNetworkFlag},
             {"auto_show_window", nativeAutoShowWindow},

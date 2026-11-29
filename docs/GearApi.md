@@ -7634,6 +7634,24 @@ The raw bytes of an object as lower-case hex (for self tests and reverse enginee
 - returns `hex` `string?`
 - returns `error` `string?`
 
+#### `gear.auto.net_send(msg_type, hex) -> boolean?, string?`
+
+Net experiments: queues a message of the engine's own type (1 to 0x3FF) with a raw payload given as hex. False without a network game.
+
+- `msg_type`: `integer`
+- `hex`: `string`
+- returns `ok` `boolean?`
+- returns `error` `string?`
+
+#### `gear.auto.hurt(id, amount) -> {dealt: integer, health: integer, killed: boolean}?, string?`
+
+Net experiments: `World::hurt` (health taken, the engine's own death at 0) also in a network game. `{dealt, health, killed}`.
+
+- `id`: `integer`
+- `amount`: `integer`
+- returns `result` `{dealt: integer, health: integer, killed: boolean}?`
+- returns `error` `string?`
+
 #### `gear.auto.write(name, text) -> boolean?`
 
 Writes a file into `GearAutomation\<instance>`.

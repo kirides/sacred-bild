@@ -128,7 +128,7 @@ namespace World
         bool killed = false;        // this call made it die
         uint32_t experience = 0;    // the creature's experience word (+0x3B4: what a monster gives when it dies)
     };
-    bool hurt(uint32_t id, int32_t amount, Hurt& out, const char*& error);
+    bool hurt(uint32_t id, int32_t amount, Hurt& out, const char*& error, bool force = false);   // force: also in a network game (self tests)
     // For code that runs inside the engine's own creature update: the object at `object` as an id, position and health; false if it is no
     // live object of this world (no creature check: the caller got the pointer as the `this` of a creature function).
     bool creatureState(uintptr_t object, uint32_t& id, Position& at, int32_t& health);

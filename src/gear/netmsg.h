@@ -71,6 +71,8 @@ namespace NetMsg
     uint16_t controlOpcode();
     uint16_t dataOpcode();
     bool sendOp(uint16_t type, const void* data, size_t size);
+    // Net experiments: queues any message type with a raw payload (the engine's cNet_sendMessage); false without a network game.
+    bool sendRawForTest(uint16_t type, const void* data, size_t size);
     bool takeOp(OpFrame& out);
 
     // The players (the object at g_pNetPlayers, ENG 0x7D7A70: +0x01 "this computer hosts", +0x14 the local slot,
