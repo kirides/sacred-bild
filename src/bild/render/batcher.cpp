@@ -3,6 +3,7 @@
 #include "render/fvf.h"
 #include "diag/d3d_stats.h"
 #include "log.h"
+#include "settings/config/ddraw.h"
 
 #include <algorithm>
 #include <cfloat>
@@ -97,7 +98,9 @@ Batcher::Batcher(IDirect3DDevice7* real, IDirectDraw7* ddraw, const Options& opt
     }
     m_useAtlas = atlas.copies;
     m_atlas = std::make_unique<TextureAtlas>(ddraw, atlas, &Batcher::beforeAtlasChange, this);
-    if (options.vertexBuffers && FAILED(m_real->GetDirect3D(&m_d3d)))
+    // The NVRHI backend copies a draw's vertices into its upload ring whatever they come from: a vertex buffer would
+    // only add a copy there (and Lock and Unlock calls).
+    if (options.vertexBuffers && !Config::ddraw.nvrhi && FAILED(m_real->GetDirect3D(&m_d3d)))
     {
         m_d3d = nullptr;
     }
