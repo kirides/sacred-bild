@@ -40,8 +40,16 @@ local function menus()
       gear.wait(3)
       A.ui_click(px(555, 75))           -- the first game
       gear.wait(1)
-      A.ui_click(px(747, 448))          -- join
-      gear.wait(4)
+      A.ui_click(px(747, 448))          -- join (then the password dialog)
+      gear.wait(2)
+      if i == 3 then
+        A.ui_click(px(600, 190))        -- the password field of the join dialog
+        gear.wait(0.5)
+        A.type('1234')                  -- NETWORK_PASSWORD of the remake server's Gameserver.cfg
+        gear.wait(0.5)
+      end
+      if i >= 3 then A.ui_click(px(747, 448)) end   -- start
+      gear.wait(3)
       A.screenshot('m3-join-' .. i)
       if A.wait_for_game(3) then return end
     end
