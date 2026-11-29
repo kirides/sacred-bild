@@ -423,6 +423,7 @@ namespace DDrawRhi
                 s.pipelineCache = Config::render.pipelineCache;
                 s.placedResources = Config::render.placedResources;
                 s.directUpload = Config::render.directUpload;
+                s.vulkanUploadLocal = Config::render.vulkanUploadLocal;
                 return s;
             }
 
@@ -660,6 +661,16 @@ namespace DDrawRhi
                         k.textures.exchange(0) / double(t.frames), k.textureMicros.exchange(0) / 1000.0 / t.frames,
                         k.readBacks.exchange(0) / double(t.frames),
                         k.waits.exchange(0) / double(t.frames));
+                    uint64_t passes = 0, batches = 0, images = 0;
+                    if (Rhi::backendStats(passes, batches, images))
+                    {
+                        static uint64_t last[3] = {};
+                        LOG("Vulkan: per frame {:.1f} render passes, {:.1f} barrier batches, {:.1f} image barriers", double(passes - last[0]) / t.frames,
+                            double(batches - last[1]) / t.frames, double(images - last[2]) / t.frames);
+                        last[0] = passes;
+                        last[1] = batches;
+                        last[2] = images;
+                    }
                     t.seconds = 0.0;
                     t.lists = t.frames = 0;
                     t.nextLog = now + 1000;

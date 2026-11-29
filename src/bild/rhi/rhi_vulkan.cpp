@@ -78,6 +78,7 @@ namespace Rhi::Detail
                 m_vsync = settings.vsync;
                 m_usePipelineCache = settings.pipelineCache;
                 m_placedResources = settings.placedResources;
+                m_uploadLocal = settings.vulkanUploadLocal;
                 HMODULE lib = LoadLibraryW(L"vulkan-1.dll");
                 if (!lib)
                 {
@@ -105,6 +106,11 @@ namespace Rhi::Detail
             nvrhi::IDevice* device() override { return m_nvrhi; }
             const std::string& adapterName() const override { return m_adapterName; }
             bool unifiedMemory() const override { return m_unified; }
+            bool stats(uint64_t& a, uint64_t& b, uint64_t& c) override
+            {
+                nvrhi::vulkan::getStats(a, b, c);
+                return true;
+            }
             uint32_t imageCount() const override { return static_cast<uint32_t>(m_images.size()); }
             nvrhi::ITexture* image(uint32_t index) override { return index < m_images.size() ? m_images[index].Get() : nullptr; }
             nvrhi::Format format() const override { return nvrhi::Format::BGRA8_UNORM; }
@@ -308,6 +314,23 @@ namespace Rhi::Detail
                 }
                 const vk::PhysicalDeviceProperties props = m_gpu.getProperties();
                 m_unified = detectUnified(m_gpu, props);
+                {
+                    const vk::PhysicalDeviceMemoryProperties mem = m_gpu.getMemoryProperties();
+                    for (uint32_t i = 0; i < mem.memoryHeapCount; ++i)
+                    {
+                        LOG("RHI: Vulkan: heap {}: {} MB{}", i, mem.memoryHeaps[i].size >> 20,
+                            (mem.memoryHeaps[i].flags & vk::MemoryHeapFlagBits::eDeviceLocal) ? ", device-local" : "");
+                    }
+                    for (uint32_t i = 0; i < mem.memoryTypeCount; ++i)
+                    {
+                        const vk::MemoryPropertyFlags f = mem.memoryTypes[i].propertyFlags;
+                        LOG("RHI: Vulkan: memory type {}: heap {}{}{}{}{}", i, mem.memoryTypes[i].heapIndex,
+                            (f & vk::MemoryPropertyFlagBits::eDeviceLocal) ? ", device-local" : "",
+                            (f & vk::MemoryPropertyFlagBits::eHostVisible) ? ", host-visible" : "",
+                            (f & vk::MemoryPropertyFlagBits::eHostCoherent) ? ", host-coherent" : "",
+                            (f & vk::MemoryPropertyFlagBits::eHostCached) ? ", host-cached" : "");
+                    }
+                }
                 LOG("RHI: Vulkan: adapter {} (Vulkan {}.{}.{}, driver {:08x})", m_adapterName, VK_API_VERSION_MAJOR(props.apiVersion),
                     VK_API_VERSION_MINOR(props.apiVersion), VK_API_VERSION_PATCH(props.apiVersion), props.driverVersion);
                 return true;
@@ -356,6 +379,7 @@ namespace Rhi::Detail
                 nvrhi::vulkan::DeviceDesc desc;
                 desc.pipelineCacheData = cacheData.empty() ? nullptr : cacheData.data();
                 desc.placedResources = m_placedResources;
+                desc.uploadInDeviceLocal = m_uploadLocal >= 2 || (m_uploadLocal == 1 && m_unified);
                 desc.pipelineCacheSize = cacheData.size();
                 desc.errorCB = messages;
                 desc.instance = m_instance;
@@ -479,6 +503,7 @@ namespace Rhi::Detail
         private:
             bool m_usePipelineCache = false;
             bool m_placedResources = true;
+            int m_uploadLocal = 0;
             PipelineCache::Identity m_identity;
             vk::Instance m_instance;
             vk::DebugUtilsMessengerEXT m_messenger;

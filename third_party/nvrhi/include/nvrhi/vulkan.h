@@ -92,11 +92,16 @@ namespace nvrhi::vulkan
         // sacred-bild: placed resources. Textures with TextureDesc::sharesMemory are bound to blocks of Vulkan Memory
         // Allocator instead of memory of their own.
         bool placedResources = false;
+        // sacred-bild: CPU-writable buffers (CpuAccessMode::Write) go in device-local, host-visible, host-coherent memory
+        // when the device has such a type (integrated GPUs: the GPU reads them from its own memory), else in any host-visible.
+        bool uploadInDeviceLocal = false;
     };
 
     NVRHI_API DeviceHandle createDevice(const DeviceDesc& desc);
     // sacred-bild: pipeline cache. The device's VkPipelineCache contents; false if there are none.
     NVRHI_API bool getPipelineCacheData(nvrhi::IDevice* device, std::vector<uint8_t>& out);
+    // sacred-bild: counters ([Debug] D3DStats): render passes begun, barrier batches and image barriers committed since start.
+    NVRHI_API void getStats(uint64_t& renderPasses, uint64_t& barrierBatches, uint64_t& imageBarriers);
    
     NVRHI_API VkFormat convertFormat(nvrhi::Format format);
 

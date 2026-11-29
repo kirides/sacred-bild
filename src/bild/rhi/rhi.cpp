@@ -191,6 +191,11 @@ namespace Rhi
         return g_backend && g_backend->unifiedMemory();
     }
 
+    bool backendStats(uint64_t& a, uint64_t& b, uint64_t& c)
+    {
+        return g_backend && g_backend->stats(a, b, c);
+    }
+
     bool directUpload()
     {
         return g_backend && (g_settings.directUpload >= 2 || (g_settings.directUpload == 1 && g_backend->unifiedMemory()));

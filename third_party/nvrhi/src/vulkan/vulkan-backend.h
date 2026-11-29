@@ -27,6 +27,7 @@
 #include <nvrhi/common/aftermath.h>
 #include "../common/state-tracking.h"
 #include "../common/versioning.h"
+#include <atomic>
 #include <mutex>
 #include <list>
 
@@ -54,6 +55,7 @@ struct VmaAllocation_T;
 
 namespace nvrhi::vulkan
 {
+    extern std::atomic<uint64_t> g_statRenderPasses, g_statBarrierBatches, g_statImageBarriers;   // sacred-bild: getStats
     class Texture;
     class StagingTexture;
     class InputLayout;
@@ -124,6 +126,7 @@ namespace nvrhi::vulkan
     struct VulkanContext
     {
         VmaAllocator_T* vma = nullptr;      // sacred-bild: placed resources; null without them
+        bool uploadInDeviceLocal = false;   // sacred-bild: DeviceDesc::uploadInDeviceLocal
         VulkanContext(vk::Instance instance,
                       vk::PhysicalDevice physicalDevice,
                       vk::Device device,

@@ -216,6 +216,8 @@ namespace nvrhi::vulkan
         std::vector<vk::ImageMemoryBarrier2> imageBarriers;
         std::vector<vk::BufferMemoryBarrier2> bufferBarriers;
 
+        g_statBarrierBatches.fetch_add(1, std::memory_order_relaxed);    // sacred-bild
+        g_statImageBarriers.fetch_add(m_StateTracker.getTextureBarriers().size(), std::memory_order_relaxed);
         for (const TextureBarrier& barrier : m_StateTracker.getTextureBarriers())
         {
             ResourceStateMapping before = convertResourceState(barrier.stateBefore, true);
