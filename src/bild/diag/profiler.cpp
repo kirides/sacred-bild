@@ -121,11 +121,30 @@ namespace
 
     bool inExe(uintptr_t a) { return a >= g_exeLo && a < g_exeHi; }
 
+    // Copies `n` bytes from `addr`; false if they are not readable. The sampler looks at words of another thread's
+    // stack that only might be return addresses: a module that was unloaded since the list was made, or a driver's
+    // discarded section, leaves addresses inside a module's range that are not mapped (a crash zooming out on an
+    // AMD iGPU, where the D3D12 driver's modules come and go).
+    bool readBytes(uintptr_t addr, uint8_t* out, size_t n)
+    {
+        __try
+        {
+            memcpy(out, reinterpret_cast<const void*>(addr), n);
+        }
+        __except (EXCEPTION_EXECUTE_HANDLER)
+        {
+            return false;
+        }
+        return true;
+    }
+
     // Heuristic: the bytes before `ra` (inside a module starting at `lo`) encode a call instruction.
     bool isCallSite(uintptr_t ra, uintptr_t lo)
     {
         if (ra < lo + 7) return false;
-        const auto* p = reinterpret_cast<const uint8_t*>(ra);
+        uint8_t bytes[8];
+        if (!readBytes(ra - 8, bytes, 8)) return false;
+        const uint8_t* p = bytes + 8;       // p[-n] is the byte n before ra
         if (p[-5] == 0xE8) return true;                                    // call rel32
         if (p[-6] == 0xFF && (p[-5] & 0x38) == 0x10) return true;          // call [disp32] / [reg+disp32]
         if (p[-3] == 0xFF && (p[-2] & 0xF8) == 0x50) return true;          // call [reg+disp8]
