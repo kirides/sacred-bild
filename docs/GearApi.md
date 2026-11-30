@@ -2635,7 +2635,7 @@ A variant is a set of changes to an engine effect: other textures (names from th
 
 A rule says when: `fx` (an effect type or list; without it every effect), `ability` (the art or spell in flight, an alias too), and the cast level (`min_level`, `max_level`), then `use` a variant, or `select` a function that gets the context and returns one. A handler of `gear.on('pfx.select', function(ctx) ... end)` does the same in code. The context: `fx`, `creature` (the creature whose art or spell state machine makes the effect, nil for an effect the engine made on its own), `ability`, `level` (the cast level), `parent` (the variant of the effect that made this one).
 
-Limits: a variant is chosen when the effect's first frame runs, so a rule decides per effect. An effect made by a variant's effect takes the parent's variant. Effects the engine made on its own have no `creature`. The look is local: in a network game other players see the engine's own effect. The textures are the ones already in the game's texture list (`docs/GearPfx.md` has the names). **Emitters** (`gear.pfx.emitter`) are effects of a mod's own design: a texture (one of the game's, or an image file of the mod: PNG, TGA, JPG or DDS), the size, count, life and motion of the particles, their colour and fading, an atlas of frames. An emitter is started where the mod says (`gear.pfx.emit` at a map position or on a creature) and is drawn by the game's own particle sprite drawing, so it looks the same on every renderer (Direct3D 9 and NVRHI). Limits: at most 300 particles at once per emitter; the particles fly free (no collision, no lighting, no shadows); the effect is local (peers see nothing). **Attached emitters** (`gear.pfx.attach`) follow a creature until detached: a glow around the hero's weapon hand, an aura while a set bonus holds. `gear.pfx.bind` keeps one on a creature while a condition holds (an item type worn, or your own test), event driven: it looks at a creature when the engine works its values out anew (items on and off, a loaded savegame, a level), so the aura comes back by itself after a load and goes with the item or the set bonus. In a network game the computer that simulates the creature decides and the others draw the emitter on their copy of it (packets, see `docs/GearPfx.md`). The emitter is a point at the creature's position, `height` above it: it does not follow the weapon's hand bone through an attack animation.
+Limits: a variant is chosen when the effect's first frame runs, so a rule decides per effect. An effect made by a variant's effect takes the parent's variant. Effects the engine made on its own have no `creature`. The look is local: in a network game other players see the engine's own effect. The textures are the ones already in the game's texture list (`docs/GearPfx.md` has the names). **Emitters** (`gear.pfx.emitter`) are effects of a mod's own design: a texture (one of the game's, or an image file of the mod: PNG, TGA, JPG or DDS), the size, count, life and motion of the particles, their colour and fading, an atlas of frames. An emitter is started where the mod says (`gear.pfx.emit` at a map position or on a creature) and is drawn by the game's own particle sprite drawing, so it looks the same on every renderer (Direct3D 9 and NVRHI). Limits: at most 300 particles at once per emitter; the particles fly free (no collision, no lighting, no shadows); the effect is local (peers see nothing). **Attached emitters** (`gear.pfx.attach`) follow a creature until detached: a glow around the hero's weapon hand, an aura while a set bonus holds. `gear.pfx.bind` keeps one on a creature while a condition holds (an item type worn, or your own test), event driven: it looks at a creature when the engine works its values out anew (items on and off, a loaded savegame, a level), so the aura comes back by itself after a load and goes with the item or the set bonus. In a network game the computer that simulates the creature decides and the others draw the emitter on their copy of it (packets, see `docs/GearPfx.md`). The emitter is a point at the creature's position, `height` above it (an aura around a hero). An effect on an item's own model is another call, `gear.pfx.item_effect`: it sits at a bone of the item's model and follows it.
 
 ### GearPfx
 
@@ -2844,6 +2844,45 @@ Removes a bind of this mod; its emitters are detached. Returns whether it was th
 Looks at one creature (or, without an argument, the player's heroes and mercenaries) again and brings the attachments in line with the binds: for a creature that was given gear with `creature:carry` (which raises no event). Everything else happens by itself.
 
 - `creature`: `Creature` (optional)
+
+### GearPfxItemEffect
+
+An effect on an item's own model.
+
+| Field | Type | |
+|---|---|---|
+| `id` | `string` | The effect's name in this mod (1 to 40 characters). |
+| `item` | `integer\|integer[]` | The item type, or a list of types, that carry it (the game's own and `gear.inv.define_type` ones). |
+| `emitter` | `integer` | A `gear.pfx.emitter` id. |
+| `bone` | `string` | The bone of the item's model the emitter sits at (default `'__Root'`, which every model has, the origin of the model: a weapon's grip). Models made with effects (the game's fire weapons) also have `'weapon_fx01'` to `'weapon_fx03'`, `'weapon_gl01'` and `'weapon_gm01'`. A bone the model does not have shows nothing (`item_effect_stats().no_bone` counts it). (optional) |
+| `offset` | `{x: number?, y: number?, z: number?}\|number[]` | Added to the bone's position, in the world's axes (z up, not turned with the model). (optional) |
+| `scale` | `number` | Multiplies the emitter's sizes and speeds (default 1). (optional) |
+
+#### `gear.pfx.item_effect(def) -> string`
+
+Puts an emitter on the model of every item of some types, like the game's own fire weapons: it sits at a bone of the item's model and moves with it, in the hand of a hero or monster, on the ground, in another player's hands. It exists only while the item is drawn, so there is nothing to keep, nothing in the savegame and no packets: every computer that has the mod draws it where it draws the item. Replaces an effect with the same id. Returns the effect's key.
+
+- `def`: `GearPfxItemEffect`
+- returns `key` `string`
+
+#### `gear.pfx.remove_item_effect(id) -> boolean`
+
+Removes an item effect of this mod. Returns whether it was there.
+
+- `id`: `string`
+- returns `found` `boolean`
+
+#### `gear.pfx.item_effect_stats() -> {draws: integer, placed: integer, created: integer, no_bone: integer}`
+
+For tests: how often items with an effect were drawn (`draws`), the emitter placed (`placed`), made (`created`) and how often the model lacked the bone (`no_bone`).
+
+- returns `{draws: integer, placed: integer, created: integer, no_bone: integer}`
+
+#### `gear.pfx.item_effect_debug(on)`
+
+Logs the next placements (item, bone, position) to the Gear log.
+
+- `on`: `boolean`
 
 #### `gear.pfx.stats() -> {live: integer, applied: integer, emitters: integer, emitters_started: integer}`
 

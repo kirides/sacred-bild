@@ -27,6 +27,7 @@
 #include "overlay.h"
 #include "world/buffs.h"
 #include "world/pfx.h"
+#include "world/item_fx.h"
 #include "world/pfx_emit.h"
 #include "world/zones.h"
 #include "world/party.h"
@@ -676,6 +677,73 @@ namespace LuaNative
             lua_rawseti(L, -2, ++n);
         }
         return 1;
+    }
+    // native.itemfx_set({[type] = {{emitter, bone, x, y, z, scale}, ...}}) replaces every item effect (src/gear/world/item_fx.cpp); native.itemfx_pump() makes the
+    // emitters the item draws asked for (once a frame); native.itemfx_stats() -> {draws, placed, created, no_bone}; native.itemfx_debug(on)
+    int nativeItemFxSet(lua_State* L)
+    {
+        luaL_checktype(L, 1, LUA_TTABLE);
+        std::map<uint32_t, std::vector<ItemFx::Effect>> byType;
+        lua_pushnil(L);
+        while (lua_next(L, 1))
+        {
+            const uint32_t type = static_cast<uint32_t>(lua_tonumber(L, -2));
+            if (type && lua_istable(L, -1))
+            {
+                const int n = static_cast<int>(lua_objlen(L, -1));
+                for (int i = 1; i <= n; ++i)
+                {
+                    lua_rawgeti(L, -1, i);
+                    if (lua_istable(L, -1))
+                    {
+                        ItemFx::Effect e;
+                        e.emitter = static_cast<uint32_t>(numField(L, -1, "emitter", 0));
+                        lua_getfield(L, -1, "bone");
+                        if (lua_isstring(L, -1))
+                        {
+                            e.bone = lua_tostring(L, -1);
+                        }
+                        lua_pop(L, 1);
+                        e.offset[0] = static_cast<float>(numField(L, -1, "x", 0));
+                        e.offset[1] = static_cast<float>(numField(L, -1, "y", 0));
+                        e.offset[2] = static_cast<float>(numField(L, -1, "z", 0));
+                        e.scale = static_cast<float>(numField(L, -1, "scale", 1));
+                        if (e.emitter)
+                        {
+                            byType[type].push_back(std::move(e));
+                        }
+                    }
+                    lua_pop(L, 1);
+                }
+            }
+            lua_pop(L, 1);
+        }
+        ItemFx::set(std::move(byType));
+        return 0;
+    }
+    int nativeItemFxPump(lua_State*)
+    {
+        ItemFx::pump();
+        return 0;
+    }
+    int nativeItemFxStats(lua_State* L)
+    {
+        const auto s = ItemFx::stats();
+        lua_createtable(L, 0, 4);
+        lua_pushnumber(L, static_cast<lua_Number>(s.draws));
+        lua_setfield(L, -2, "draws");
+        lua_pushnumber(L, static_cast<lua_Number>(s.placed));
+        lua_setfield(L, -2, "placed");
+        lua_pushnumber(L, static_cast<lua_Number>(s.created));
+        lua_setfield(L, -2, "created");
+        lua_pushnumber(L, static_cast<lua_Number>(s.noBone));
+        lua_setfield(L, -2, "no_bone");
+        return 1;
+    }
+    int nativeItemFxDebug(lua_State* L)
+    {
+        ItemFx::setDebug(lua_toboolean(L, 1) != 0);
+        return 0;
     }
     int nativePfxEmitterStats(lua_State* L)
     {
@@ -1822,6 +1890,10 @@ namespace LuaNative
             {"pfx_emitter_define", nativePfxEmitterDefine},
             {"pfx_emitter_undefine", nativePfxEmitterUndefine},
             {"pfx_emit", nativePfxEmit},
+            {"itemfx_set", nativeItemFxSet},
+            {"itemfx_pump", nativeItemFxPump},
+            {"itemfx_stats", nativeItemFxStats},
+            {"itemfx_debug", nativeItemFxDebug},
             {"pfx_attach", nativePfxAttach},
             {"pfx_detach", nativePfxDetach},
             {"pfx_attached", nativePfxAttached},

@@ -246,6 +246,7 @@ if(SACREDGEAR)
     src/gear/items/potionpick.cpp
     src/gear/items/shop.cpp
     src/gear/world/buffs.cpp
+    src/gear/world/item_fx.cpp
     src/gear/world/pfx.cpp
     src/gear/world/pfx_emit.cpp
     src/gear/world/zones.cpp

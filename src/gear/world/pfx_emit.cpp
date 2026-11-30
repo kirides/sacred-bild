@@ -85,6 +85,10 @@ namespace
         uint32_t follow = 0;            // the creature's object id
         std::string key;                // the mod's name for this attachment
         float height = 0;
+        // A pinned emitter is placed by its owner each frame (an item model's bone: src/gear/world/item_fx.cpp) and ends when it is not placed for a moment.
+        bool pinned = false;
+        uint64_t pin = 0;
+        double seen = 0;                // seconds of the last placement
     };
 
     std::map<uint32_t, Def> g_defs;
@@ -99,6 +103,13 @@ namespace
     // Attachments: (creature id, key) -> the emitter system. The registry is the truth about what is attached on this computer: systems die with
     // their carrier objects (a savegame load, a map change), and the entry goes with them.
     std::map<std::pair<uint32_t, std::string>, uintptr_t> g_attach;
+    std::unordered_map<uint64_t, uintptr_t> g_pins;      // pin key -> the emitter system
+    uint64_t g_pendingPin = 0;
+    constexpr double kPinHold = 0.25;                    // seconds a pinned emitter lives on without being placed
+    double nowSeconds()
+    {
+        return static_cast<double>(GetTickCount64()) / 1000.0;
+    }
     uint32_t g_pendingFollow = 0;
     std::string g_pendingKey;
     constexpr uintptr_t kCreatureState = 0xFC;      // the state word of a creature (9: dying or dead)
@@ -336,7 +347,12 @@ namespace
                 e.paused = true;        // its 3D position is not there yet (the model is not placed): nothing is made at the origin
             }
         }
-        if (e.attached ? !e.paused : e.age < d.duration)
+        if (e.pinned && nowSeconds() - e.seen > kPinHold)
+        {
+            e.pinned = false;           // not placed any more (the item is gone or out of view): it makes no new particles
+            g_pins.erase(e.pin);
+        }
+        if (e.attached ? !e.paused : (e.pinned || e.age < d.duration))
         {
             e.carry += d.rate * dt;
             while (e.carry >= 1.0f)
@@ -370,7 +386,7 @@ namespace
             ++live;
         }
         e.livePart = live;
-        e.alive = (e.attached || e.age < d.duration || live > 0) ? 1 : 0;
+        e.alive = (e.attached || e.pinned || e.age < d.duration || live > 0) ? 1 : 0;
         store(e, system);
     }
 
@@ -400,6 +416,10 @@ namespace
                 {
                     g_attach.erase(a);
                 }
+            }
+            if (it->second.pinned)
+            {
+                g_pins.erase(it->second.pin);
             }
             g_emitters.erase(it);
         }
@@ -672,6 +692,14 @@ bool PfxEmit::onSetup(void* fx, uint32_t effectType, uintptr_t system)
         }
         e.oz = g_pendingHeight;
     }
+    if (g_pendingPin)
+    {
+        e.pinned = true;
+        e.pin = g_pendingPin;
+        e.seen = nowSeconds();
+        g_pins[e.pin] = system;
+        g_pendingPin = 0;
+    }
     if (g_pendingFollow)
     {
         e.attached = true;
@@ -765,4 +793,46 @@ std::vector<PfxEmit::Attachment> PfxEmit::attachments(uint32_t creature)
         }
     }
     return out;
+}
+
+bool PfxEmit::pinMove(uint64_t key, float x, float y, float z)
+{
+    const auto it = g_pins.find(key);
+    if (it == g_pins.end())
+    {
+        return false;
+    }
+    const auto e = g_emitters.find(it->second);
+    if (e == g_emitters.end())
+    {
+        return false;
+    }
+    e->second.ox = x;
+    e->second.oy = y;
+    e->second.oz = z;
+    e->second.seen = nowSeconds();
+    return true;
+}
+
+uint32_t PfxEmit::pinCreate(uint64_t key, uint32_t id, float x, float y, float z, float scale, const char*& error)
+{
+    if (g_pins.count(key))
+    {
+        return pinMove(key, x, y, z) ? 1 : 0;
+    }
+    // the carrier object is made at the map position that belongs to the 3D position (the inverse of the fit in onSetup); the particles use x, y, z
+    const double sum = (static_cast<double>(y) - 10.32) / 0.52081;
+    const double diff = (static_cast<double>(x) + 16.29) / 0.46680;
+    World::Position at;
+    at.x = static_cast<int32_t>((sum + diff) / 2);
+    at.y = static_cast<int32_t>((sum - diff) / 2);
+    at.layer = 0;
+    g_pendingPin = key;
+    const uint32_t object = emit(id, at, 0, scale, 0, error);
+    g_pendingPin = 0;
+    if (object)
+    {
+        pinMove(key, x, y, z);
+    }
+    return object;
 }

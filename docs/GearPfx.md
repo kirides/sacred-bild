@@ -87,42 +87,51 @@ recoloured impacts. Effects whose owner chain reaches no creature (the engine's 
 
 The check is done only for the effect types a rule names (a rule without `fx` and a `pfx.select` handler ask for every effect, which is one Lua call per new effect).
 
-## Effects on items and heroes: attach and bind
+## Effects on items and heroes
 
-An emitter can also follow a creature until it is detached: a glow around the hero's weapon hand while a unique hammer is worn, a mist around the hero while four set pieces are worn.
+Two calls, for two kinds of effect.
+
+**On an item's own model** (`gear.pfx.item_effect`), like the game's fire weapons: the emitter sits at a bone of the item's model and moves with it, in a hero's hand, in a monster's, on the ground, in another player's hands.
 
 ```lua
-gear.pfx.emitter({id = 31, texture = 'PARTICLE_GLOW01.TGA', rate = 30, life = {1.2, 2}, size = {14, 26}, radius = 60, height = 10, color_start = 0x40C020, color_end = 0x102008, alpha = 0.5})
-gear.pfx.emitter({id = 32, texture = 'PARTICLE_GLOW01.TGA', rate = 45, life = {0.15, 0.4}, size = {4, 10}, spread = 180, radius = 14, color_start = 0xE0F0FF, color_end = 0x3050FF})
-
--- by hand: gear.pfx.attach(creature, emitter, {key = 'mymod:aura', height = 40}) and gear.pfx.detach(creature, 'mymod:aura')
--- a hammer of the mod's own (gear.inv.define_type) with thunder around it while the hero wears it, on every computer, after every load
-gear.pfx.bind({id = 'thunder', emitter = 32, height = 55, item = 6160})
--- a set bonus with an aura: the 4 piece tier of gear.sets
-gear.sets.define({id = 'pest', pieces = {6161, 6162, 6163, 6164}, bonuses = {[4] = {stats = {resist_poison = 60}, pfx = {emitter = 31, height = 20}}}})
--- any condition: a function of the creature, looked at whenever its values change
-gear.pfx.bind({id = 'bloodied', emitter = 31, when = function(c) return c:hp() < c:max_hp() * 0.3 end})
+gear.pfx.emitter({id = 32, texture = 'PARTICLE_GLOW01.TGA', rate = 110, life = {0.15, 0.5}, size = {3, 9}, speed = {10, 45}, spread = 180, radius = 10, color_start = 0xE8F4FF, color_end = 0x2848FF})
+gear.pfx.item_effect({id = 'thunder', item = 6160, emitter = 32})                         -- every item of type 6160 (a hammer of the mod's own)
+gear.pfx.item_effect({id = 'glow', item = {6160, 6161}, emitter = 33, bone = 'weapon_fx02', offset = {z = 5}})   -- another bone, moved a little
 ```
 
-**How the game does it, and why Gear does not copy it.** The game has no data for item effects either: Sacred.exe tests item ids (`0x428150` torch smoke for 5632 and 5633,
-`0x428190` whip for 3073, `0x4282F0` streaks for 4010 and 4092, `0x428360` worms for 1771, `0x4283C0` the beam of 3072; each also accepts any item whose Weapon.pak record names one of those as its
-base item, record word `+0x24`) and the equipped weapon's object creates its effect (`0x5CDB60`, handles at item `+0x19C..+0x1C4`) which is drawn at the model's own bones (`weapon_fx01` to `03`, `fx_streak01` to `10`,
-looked up by `0x401000` and `0x44CA30`). Which computer sees it is carried in the appearance message of the hero (`0x604300`, an effect mask per worn item). A mod cannot add an effect class to that,
-and the five predicates are hard-coded ids; so Gear's emitters are carried by an effect object of their own and follow the **creature**, not a bone.
+**Around a creature** (`gear.pfx.attach` and `gear.pfx.bind`): an emitter follows a hero until detached, for an aura while a condition holds: a mist around the hero while four set pieces are worn.
 
-* The emitter is a point at the creature's 3D position, `height` above it (a hero's weapon hand is about 40 to 60). It does not follow the weapon's hand bone through an attack: the point stays at the creature's position
-  while the arm swings, so it suits an aura around the wielder (thunder, mist) and is not a glow tied to the blade.
-* An attachment has a **key** per creature (the bind makes it from the mod's id and the bind's id); the same key again changes nothing when emitter, height and scale are the same, else it is replaced.
-* **Persistent, event driven.** The attachment lives in an effect object, so a savegame load, a map change or the creature's end ends it. A bind (and a `pfx` tier of `gear.sets`) is compared with what is attached whenever the
-  engine works a creature's values out anew (`creature.stats`: items on and off, a loaded savegame, a level), so the aura is back after a load and gone after the item is taken off, without polling. `gear.pfx.refresh(creature)`
-  looks at a creature that was given gear with `creature:carry` (no event). A dead creature makes no new particles.
-* **Multiplayer.** `attach` and `detach` are packets on the channel `gear.fx` (the same rule as [the zones](GearZones.md#multiplayer-every-change-is-a-packet)): applied here, sent to the host, relayed to everyone else;
-  only the computer that simulates a hero (`creature:owned_here()`) decides its binds, the others draw the emitter on their copy of the creature. A player who joins later asks for it (`hi`, twice, a few seconds after the game starts) and each computer sends back what it
-  started. The mod, with the same emitter ids, has to run on every computer.
+```lua
+gear.sets.define({id = 'pest', pieces = {6161, 6162, 6163, 6164}, bonuses = {[4] = {stats = {resist_poison = 60}, pfx = {emitter = 31, height = 20}}}})
+gear.pfx.bind({id = 'bloodied', emitter = 31, when = function(c) return c:hp() < c:max_hp() * 0.3 end})   -- any condition, looked at whenever the creature's values change
+-- by hand: gear.pfx.attach(creature, emitter, {key = 'mymod:aura', height = 40}) and gear.pfx.detach(creature, 'mymod:aura')
+```
+
+### How the game does it
+
+The game has no data for item effects. Sacred.exe tests item ids (`0x428150` torch smoke for 5632 and 5633, `0x428190` whip for 3073, `0x4282F0` streaks for 4010 and 4092, `0x428360` worms for
+1771, `0x4283C0` the beam of 3072; each also accepts an item whose Weapon.pak record names one of those as its base item, record word `+0x24`). The item object's draw (`0x5BEE60`, a virtual slot of
+the item classes) draws the model and then the effects (`0x5BEE90`), which take their anchors from the model's skeleton: `0x44CA30(item, bone name, out, flag)` asks Granny for the bone's state, the
+position in the 3D world the particles live in. The bones are named in the model: `weapon_fx01` to `weapon_fx03`, `weapon_gl01`, `weapon_gm01`, `fx_streak01` to `fx_streak10` (indices 15 to 35 of the
+name table at `0x8E7200`); only models authored with effects have them, a plain weapon has `__Root`.
+
+### How Gear does it
+
+* **Item effects hook that draw.** After the engine's own draw, for an item whose type has an effect Gear asks the same bone function and moves a *pinned emitter* (a carrier object like every
+  `gear.pfx.emitter`) to the point. The emitter lives while it is placed (a quarter of a second without a draw ends it): an item that is taken off, out of view or gone has no effect, nothing is kept (no state
+  in the savegame, no events, no polling), and every computer that has the mod draws the item, so other players see it without packets. Emitters are made on the engine's tick, never inside the draw.
+* `bone` defaults to `'__Root'` (the model's origin, a weapon's grip); `offset` is added in the world's axes (z up), not turned with the model, because the engine gives only the bone's position, not its
+  orientation. For an effect along the blade an author would add bones to the model; a bone the model lacks shows nothing (`gear.pfx.item_effect_stats().no_bone` counts it).
+* **Auras** (`attach`, `bind`, a set tier's `pfx`) follow the creature's 3D position, `height` above it. The attachment lives in an effect object, so a savegame load, a map change or the creature's end ends it. A bind
+  (and a set tier's `pfx`) is compared with what is attached whenever the engine works a creature's values out anew (`creature.stats`: items on and off, a loaded savegame, a level), so the aura is back after a load and
+  gone after the item is taken off, without polling. `gear.pfx.refresh(creature)` looks at a creature that was given gear with `creature:carry` (no event). A dead creature makes no new particles.
+* **Multiplayer for auras.** `attach` and `detach` are packets on the channel `gear.fx` (the same rule as [the zones](GearZones.md#multiplayer-every-change-is-a-packet)): applied here, sent to the host, relayed to
+  everyone else; only the computer that simulates a hero (`creature:owned_here()`) decides its binds, the others draw the emitter on their copy of the creature. A player who joins later asks for it (`hi`, twice, a few
+  seconds after the game starts) and each computer sends back what it started. The mod, with the same emitter ids, has to run on every computer.
 * A bind with `who = 'all'` (or a set tier's `pfx`) also covers creatures that are no heroes and are simulated here: a boss with a unique weapon.
 
-Tests: `src/gear/examples/itempfx` (22 checks: attach, detach, a hammer type on a wolf, the hero's weapon type, a set tier, a removed creature) and `src/gear/examples/mpitempfx` (two games on one computer, like `mpzones`: both heroes see both auras,
-a late joiner gets the earlier one, a detach reaches the other computer).
+Tests: `src/gear/examples/itemfx` (the hero's bow at five bones, a hammer in a gladiator's hands), `src/gear/examples/itempfx` (22 checks: attach, detach, bind, a set tier, a removed creature) and
+`src/gear/examples/mpitempfx` (two games on one computer, like `mpzones`: both heroes see both auras, a late joiner gets the earlier one, a detach reaches the other computer).
 
 ## Limits
 

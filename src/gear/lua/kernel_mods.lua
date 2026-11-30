@@ -1431,6 +1431,8 @@ local function make_env(mod)
         remove_rule = kernel.pfx.remove_rule, stats = kernel.pfx.stats,
         emitter = function(def) return kernel.pfx.emitter(mod, def) end, remove_emitter = kernel.pfx.remove_emitter,
         emit = kernel.pfx.emit,
+        item_effect = function(def) return kernel.itemfx.define(mod, def) end, remove_item_effect = function(id) return kernel.itemfx.remove(mod, id) end,
+        item_effect_stats = kernel.itemfx.stats, item_effect_debug = kernel.itemfx.debug,
         attach = kernel.fx.attach, detach = kernel.fx.detach, attached = kernel.fx.attached,
         bind = function(def) return gear._fxbind.bind(def) end, unbind = function(id) return gear._fxbind.unbind(id) end,
         refresh = function(creature) return gear._fxbind.refresh(creature) end}
@@ -2727,6 +2729,53 @@ kernel.fx = (function()
     return F
 end)()
 
+-- Effects on an item's own model (gear.pfx.item_effect, src/gear/world/item_fx.cpp): an emitter pinned to a bone of the model of every item of some types. The engine
+-- side hooks the item's draw, so there is nothing to keep here but the definitions; no packets: every computer draws the items it sees.
+kernel.itemfx = (function()
+    local I = {defs = {}}
+    local function push()
+        local by = {}
+        local ids = {}
+        for id in pairs(I.defs) do ids[#ids + 1] = id end
+        table.sort(ids)
+        for _, id in ipairs(ids) do
+            local d = I.defs[id]
+            for _, t in ipairs(d.types) do
+                by[t] = by[t] or {}
+                by[t][#by[t] + 1] = d.effect
+            end
+        end
+        native.itemfx_set(by)
+    end
+    -- define(mod, {id = 'thunder', item = type | {types}, emitter = id, bone = '__Root', offset = {x, y, z}, scale = 1})
+    function I.define(m, def)
+        assert(type(def) == 'table', 'item_effect takes a table')
+        assert(type(def.id) == 'string' and #def.id >= 1 and #def.id <= 40, 'an item effect needs an id (1 to 40 characters)')
+        assert(type(def.emitter) == 'number', 'an item effect needs an emitter (gear.pfx.emitter id)')
+        local types = type(def.item) == 'number' and {def.item} or def.item
+        assert(type(types) == 'table' and #types > 0, '`item` is an item type or a list of them')
+        for _, t in ipairs(types) do assert(type(t) == 'number' and t >= 1 and t == math.floor(t), '`item` holds item types (whole numbers)') end
+        assert(def.bone == nil or (type(def.bone) == 'string' and #def.bone >= 1 and #def.bone <= 40), '`bone` is the name of a bone of the item\'s model')
+        local o = def.offset or {}
+        local effect = {emitter = def.emitter, bone = def.bone or '__Root', x = o.x or o[1] or 0, y = o.y or o[2] or 0, z = o.z or o[3] or 0, scale = def.scale or 1}
+        local key = m.id .. ':' .. def.id
+        I.defs[key] = {types = types, effect = effect}
+        push()
+        return key
+    end
+    function I.remove(m, id)
+        local key = m.id .. ':' .. id
+        if not I.defs[key] then return false end
+        I.defs[key] = nil
+        push()
+        return true
+    end
+    function I.pump() if next(I.defs) then native.itemfx_pump() end end
+    function I.stats() return native.itemfx_stats() end
+    function I.debug(on) native.itemfx_debug(on and true or false) end
+    return I
+end)()
+
 -- Ground zones (gear.zones, src/gear/world/zones.cpp): a circle on the ground that lasts a while and hurts the creatures standing in it through the
 -- engine's own creature update (no timer, no loop: see docs/GearZones.md).
 kernel.zones = (function()
@@ -3330,6 +3379,7 @@ function kernel.tick(dt)
     kernel.zones.pump()
     kernel.creatures.pump()
     kernel.fx.pump()
+    kernel.itemfx.pump()
     if pr then pr.begin() end
     if apply_pending then apply(false) end
     if pr then pr.mark('apply') end

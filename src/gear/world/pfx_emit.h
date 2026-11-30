@@ -92,6 +92,12 @@ namespace PfxEmit
     // The attachments alive on a creature (0: on every creature).
     std::vector<Attachment> attachments(uint32_t creature);
 
+    // A pinned emitter is placed by its owner every frame at a 3D position (x, y, z in the 3D world the particles are drawn in) and lives while it is
+    // placed: item_fx.cpp moves one to the bone of an item's model on each draw of the item. `key` is the owner's name for it. pinMove returns false when
+    // there is no such emitter (it ended: pinCreate it again); pinCreate makes it (returns the carrier object's id, 0 with `error` set).
+    bool pinMove(uint64_t key, float x, float y, float z);
+    uint32_t pinCreate(uint64_t key, uint32_t id, float x, float y, float z, float scale, const char*& error);
+
     // For pfx.cpp: the texture manager object the engine's name lookup (ENG 00657360) runs on, captured from its calls.
     void noteLookupManager(void* manager);
 

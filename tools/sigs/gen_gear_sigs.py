@@ -359,6 +359,8 @@ GEAR = [
     ('g_pParticleMgr', 0x017EEBCC, 'data'),
     ('textureMgr_find', 0x00657360, 'func'),
     ('particle_drawSprites', 0x00761B00, 'func'),
+    ('itemDraw', 0x005BEE60, 'func'),
+    ('granny_boneState', 0x0044CA30, 'func'),
     ('particle_drawGroundSprite', 0x007631E0, 'func'),
 ]
 # The functions that hold site hooks (tools/sigs/gear_sites.py): found by signature, the site is at a fixed offset in them.
