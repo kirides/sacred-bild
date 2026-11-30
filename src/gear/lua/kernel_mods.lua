@@ -1430,7 +1430,10 @@ local function make_env(mod)
         definitions = kernel.pfx.definitions, rule = function(r) return kernel.pfx.rule(mod, r) end,
         remove_rule = kernel.pfx.remove_rule, stats = kernel.pfx.stats,
         emitter = function(def) return kernel.pfx.emitter(mod, def) end, remove_emitter = kernel.pfx.remove_emitter,
-        emit = kernel.pfx.emit}
+        emit = kernel.pfx.emit,
+        attach = kernel.fx.attach, detach = kernel.fx.detach, attached = kernel.fx.attached,
+        bind = function(def) return gear._fxbind.bind(def) end, unbind = function(id) return gear._fxbind.unbind(id) end,
+        refresh = function(creature) return gear._fxbind.refresh(creature) end}
     -- Hero files (the network game's Save\HeroNN.pax and the mod's own heroes\*.pax): list, bring one into the party,
     -- write the controlled hero to one.
     gear.party.hero_files = function()
@@ -1733,7 +1736,7 @@ local function make_env(mod)
     env.gear = gear
     -- The libraries shipped in the DLL (lua/<name>.lua): each is run in this mod's environment the first time the mod
     -- touches gear.<name>, so a mod that never uses one pays nothing for it.
-    local LIBRARIES = {lookup = true, fmt = true, toast = true, store = true, kit = true, npc = true, sets = true}
+    local LIBRARIES = {lookup = true, fmt = true, toast = true, store = true, kit = true, npc = true, sets = true, _fxbind = true}
     local library_failed = {}
     setmetatable(gear, {__index = function(t, name)
         if not LIBRARIES[name] or library_failed[name] then return nil end
@@ -2605,6 +2608,125 @@ kernel.init_pfx = function()
 end
 kernel.init_pfx()
 
+-- Attached emitters (gear.pfx.attach): an emitter that follows a creature until it is detached (an aura on a hero, a glow on a weapon). Every change
+-- is a packet on the channel 'gear.fx', by the rule of the zones (docs/GearZones.md): the call builds the packet, the local handler applies it, a
+-- client sends it to the host and the host relays it to everyone but the sender. The native registry (what is alive on this computer) is the truth;
+-- nothing is kept here but the list of what this computer started, which is sent again to a player who joins.
+kernel.fx = (function()
+    local F = {}
+    local CHAN = 'gear.fx'
+    local function me() return mp.local_slot() or 1 end
+    local function networked() return mp.mode() ~= 'single' end
+    local mine = {}                 -- 'creature|key' -> the attach packet this computer made
+    local send_mine                 -- (below)
+
+    local handlers = {}
+    function handlers.at(p)
+        if type(p.c) ~= 'number' or type(p.k) ~= 'string' or type(p.e) ~= 'number' then return nil, 'bad packet' end
+        if not native.object(p.c) then return nil, 'no such creature' end
+        local x, y, l = wrap(p.c):position()
+        return native.pfx_attach(p.e, p.c, x, y, l or 0, p.k, tonumber(p.h) or 0, tonumber(p.s) or 1)
+    end
+    function handlers.dt(p)
+        if type(p.c) ~= 'number' or type(p.k) ~= 'string' then return nil, 'bad packet' end
+        return native.pfx_detach(p.c, p.k)
+    end
+
+    local function apply(p)
+        local h = handlers[p.t]
+        if not h then return nil, 'unknown packet' end
+        return h(p)
+    end
+    local function send_to_others(p, except)
+        for _, pl in ipairs(mp.players()) do
+            if not pl.is_local and pl.slot ~= except then mp.send(CHAN, p, pl.slot) end
+        end
+    end
+    local function submit(p)
+        p.src = me()
+        local r, err = apply(p)
+        if r == nil and err then return nil, err end
+        if networked() then
+            if mp.is_host() then send_to_others(p, nil) else mp.send(CHAN, p, 'host') end
+        end
+        return r
+    end
+    -- A packet that came over the network (kernel_net.lua hands it here). `rs` marks a re-send to one player: it is not relayed.
+    function F.receive(from, p)
+        if type(p) ~= 'table' or type(p.t) ~= 'string' or not from then return end
+        p.src = from.slot
+        if p.t == 'hi' then return send_mine(from.slot) end
+        apply(p)
+        if mp.is_host() and not p.rs then send_to_others(p, from.slot) end
+    end
+
+    local function creature_id(c)
+        if type(c) == 'number' then return c end
+        if type(c) == 'table' or type(c) == 'userdata' then return c.id end
+    end
+
+    -- attach(creature, emitter, {key = 'mymod:aura', height = 0, scale = 1}): the emitter follows the creature on every computer (a packet). The same key
+    -- again replaces the attachment (nothing changes when it is the same emitter, height and scale). Returns true, or nil and a message.
+    function F.attach(creature, emitter, opts)
+        opts = opts or {}
+        local id = creature_id(creature)
+        assert(type(id) == 'number', 'attach takes a creature')
+        assert(type(emitter) == 'number', 'attach takes an emitter id (gear.pfx.emitter)')
+        assert(type(opts.key) == 'string' and #opts.key >= 1 and #opts.key <= 64, 'attach needs a key (1 to 64 characters), like "mymod:aura"')
+        local p = {t = 'at', c = id, k = opts.key, e = emitter, h = opts.height or 0, s = opts.scale or 1}
+        local ok, err = submit(p)
+        if not ok then return nil, err end
+        mine[id .. '|' .. opts.key] = p
+        return true
+    end
+
+    -- detach(creature, key): the emitter stops (its last particles fade). Returns whether there was one on this computer.
+    function F.detach(creature, key)
+        local id = creature_id(creature)
+        assert(type(id) == 'number' and type(key) == 'string', 'detach takes a creature and a key')
+        mine[id .. '|' .. key] = nil
+        return submit{t = 'dt', c = id, k = key} or false
+    end
+
+    -- The attachments alive on a creature on this computer: {{key, emitter, height, scale}, ...}.
+    function F.attached(creature)
+        local id = creature_id(creature)
+        local list = native.pfx_attached(id or 0)
+        local out = {}
+        for _, a in ipairs(list) do out[#out + 1] = {key = a.key, emitter = a.emitter, height = a.height, scale = a.scale, creature = a.creature} end
+        return out
+    end
+
+    -- What this computer started and is still alive, sent to one player (`slot`) or, without it, to every other player; `rs` keeps it from being relayed.
+    function send_mine(slot)
+        local alive = {}
+        for _, a in ipairs(native.pfx_attached(0)) do alive[a.creature .. '|' .. a.key] = true end
+        for k, p in pairs(mine) do
+            if alive[k] then
+                local q = {t = p.t, c = p.c, k = p.k, e = p.e, h = p.h, s = p.s, rs = 1, src = me()}
+                if slot then mp.send(CHAN, q, slot) else send_to_others(q, nil) end
+            else
+                mine[k] = nil
+            end
+        end
+    end
+
+    -- A player who joins a running game misses what was attached before. The game has no event for a player joining, so the joiner asks: when its own game
+    -- starts in a network game it sends `hi` to the other players (twice, a few seconds apart, because their heroes are not all known to it at once) and
+    -- every computer that gets one sends the newcomer what it started. Two sends, no loop.
+    local hello_at = {}
+    function F.session_start()
+        if networked() then hello_at = {native.time() + 4, native.time() + 12} end
+    end
+    function F.pump()
+        local due = hello_at[1]
+        if not due or native.time() < due then return end
+        table.remove(hello_at, 1)
+        if networked() then send_to_others({t = 'hi', rs = 1, src = me()}, nil) end
+    end
+    return F
+end)()
+
 -- Ground zones (gear.zones, src/gear/world/zones.cpp): a circle on the ground that lasts a while and hurts the creatures standing in it through the
 -- engine's own creature update (no timer, no loop: see docs/GearZones.md).
 kernel.zones = (function()
@@ -3207,6 +3329,7 @@ function kernel.tick(dt)
     local pr = kernel.prof
     kernel.zones.pump()
     kernel.creatures.pump()
+    kernel.fx.pump()
     if pr then pr.begin() end
     if apply_pending then apply(false) end
     if pr then pr.mark('apply') end

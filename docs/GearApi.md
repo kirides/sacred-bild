@@ -2536,6 +2536,7 @@ What a set bonus does: a buff body (see `gear.buffs.define`) and an optional tex
 | `speeds` | `table<string\|integer, number>` |  (optional) |
 | `speed_factors` | `table<string\|integer, number>` |  (optional) |
 | `overlay` | `string\|integer` |  (optional) |
+| `pfx` | `{emitter: integer, height: number?, scale: number?}` | An emitter of `gear.pfx.emitter` that follows the wearer while the tier is reached (an aura), see `gear.pfx.bind`. It is drawn on every computer of a network game and comes back after a savegame load. (optional) |
 | `text` | `string\|string[]` | The panel's words for it (default: one generated line per value, "+40 fire resistance"). (optional) |
 
 ### GearSetDef
@@ -2634,7 +2635,7 @@ A variant is a set of changes to an engine effect: other textures (names from th
 
 A rule says when: `fx` (an effect type or list; without it every effect), `ability` (the art or spell in flight, an alias too), and the cast level (`min_level`, `max_level`), then `use` a variant, or `select` a function that gets the context and returns one. A handler of `gear.on('pfx.select', function(ctx) ... end)` does the same in code. The context: `fx`, `creature` (the creature whose art or spell state machine makes the effect, nil for an effect the engine made on its own), `ability`, `level` (the cast level), `parent` (the variant of the effect that made this one).
 
-Limits: a variant is chosen when the effect's first frame runs, so a rule decides per effect. An effect made by a variant's effect takes the parent's variant. Effects the engine made on its own have no `creature`. The look is local: in a network game other players see the engine's own effect. The textures are the ones already in the game's texture list (`docs/GearPfx.md` has the names). **Emitters** (`gear.pfx.emitter`) are effects of a mod's own design: a texture (one of the game's, or an image file of the mod: PNG, TGA, JPG or DDS), the size, count, life and motion of the particles, their colour and fading, an atlas of frames. An emitter is started where the mod says (`gear.pfx.emit` at a map position or on a creature) and is drawn by the game's own particle sprite drawing, so it looks the same on every renderer (Direct3D 9 and NVRHI). Limits: at most 300 particles at once per emitter; the particles fly free (no collision, no lighting, no shadows); the effect is local (peers see nothing).
+Limits: a variant is chosen when the effect's first frame runs, so a rule decides per effect. An effect made by a variant's effect takes the parent's variant. Effects the engine made on its own have no `creature`. The look is local: in a network game other players see the engine's own effect. The textures are the ones already in the game's texture list (`docs/GearPfx.md` has the names). **Emitters** (`gear.pfx.emitter`) are effects of a mod's own design: a texture (one of the game's, or an image file of the mod: PNG, TGA, JPG or DDS), the size, count, life and motion of the particles, their colour and fading, an atlas of frames. An emitter is started where the mod says (`gear.pfx.emit` at a map position or on a creature) and is drawn by the game's own particle sprite drawing, so it looks the same on every renderer (Direct3D 9 and NVRHI). Limits: at most 300 particles at once per emitter; the particles fly free (no collision, no lighting, no shadows); the effect is local (peers see nothing). **Attached emitters** (`gear.pfx.attach`) follow a creature until detached: a glow around the hero's weapon hand, an aura while a set bonus holds. `gear.pfx.bind` keeps one on a creature while a condition holds (an item type worn, or your own test), event driven: it looks at a creature when the engine works its values out anew (items on and off, a loaded savegame, a level), so the aura comes back by itself after a load and goes with the item or the set bonus. In a network game the computer that simulates the creature decides and the others draw the emitter on their copy of it (packets, see `docs/GearPfx.md`). The emitter is a point at the creature's position, `height` above it: it does not follow the weapon's hand bone through an attack animation.
 
 ### GearPfx
 
@@ -2773,6 +2774,76 @@ Starts an emitter at a map position (`x`, `y`) or on a creature (its model's pos
 - `c`: `{layer: integer?, height: number?, scale: number?}` (optional)
 - returns `object` `integer?`
 - returns `error` `string?`
+
+### GearPfxAttachOpts
+
+Options of `attach`.
+
+| Field | Type | |
+|---|---|---|
+| `key` | `string` | The attachment's name on the creature, 1 to 64 characters, `'mymod:aura'`. The same key again replaces it (nothing changes when the emitter, height and scale are the same). |
+| `height` | `number` | How far above the creature's position the emitter sits (default 0; a hero's weapon hand is about 40 to 60). (optional) |
+| `scale` | `number` | Multiplies the emitter's sizes and speeds (default 1). (optional) |
+
+#### `gear.pfx.attach(creature, emitter, opts) -> boolean?, string?`
+
+Starts an emitter that follows `creature` until `detach`, the creature's end or a savegame load (which ends every emitter). On every computer of a network game (a packet on the channel `gear.fx`: applied here, sent to the host, relayed; a player who joins later is sent what is attached). The emitter keeps making particles while the creature lives and stops while it is dead. Returns true, or nil and a message (no such creature or emitter).
+
+- `creature`: `Creature`
+- `emitter`: `integer` - A `gear.pfx.emitter` id.
+- `opts`: `GearPfxAttachOpts`
+- returns `ok` `boolean?`
+- returns `error` `string?`
+
+#### `gear.pfx.detach(creature, key) -> boolean`
+
+Stops an attached emitter (its last particles fade out), on every computer. Returns whether there was one here.
+
+- `creature`: `Creature`
+- `key`: `string`
+- returns `found` `boolean`
+
+#### `gear.pfx.attached(creature) -> {key: string, emitter: integer, height: number, scale: number, creature: integer}[]`
+
+The attachments alive on a creature on this computer (those other computers made and sent too).
+
+- `creature`: `Creature`
+- returns `{key: string, emitter: integer, height: number, scale: number, creature: integer}[]`
+
+### GearPfxBind
+
+A bind: an emitter that stays on a creature while a condition holds.
+
+| Field | Type | |
+|---|---|---|
+| `id` | `string` | The bind's name in this mod (1 to 40 characters); its attachment's key is made from it and the mod's id. |
+| `emitter` | `integer` | A `gear.pfx.emitter` id. |
+| `height` | `number` | Above the creature's position (default 0). (optional) |
+| `scale` | `number` | Default 1. (optional) |
+| `item` | `integer\|integer[]` | An item type (or a list: any of them): the emitter is there while the creature wears one (the game's own types and `gear.inv.define_type` ones). (optional) |
+| `slot` | `integer` | With `item`: only while it is in this slot as `creature:equipment()` (heroes) or `creature:carried()` (others) report it; a monster's `carried()` slots are not the heroes' numbers (a weapon given to slot 12 shows as 13), so leave `slot` out for binds with `who = 'all'`. (optional) |
+| `when` | `fun(creature: Creature): boolean` | Instead of `item`: your own condition, looked at whenever the creature's values change. (optional) |
+| `who` | `'heroes'\|'all'` | `'heroes'` (default): the heroes this computer simulates, mercenaries included. `'all'`: any creature it simulates (a boss that carries a unique weapon). (optional) |
+
+#### `gear.pfx.bind(def) -> GearPfxBind`
+
+Binds an emitter to a condition (see the section's text). Replaces a bind with the same id. (A shipped library, `src/gear/lua/fxbind.lua`, run once per mod). Returns the definition.
+
+- `def`: `GearPfxBind`
+- returns `GearPfxBind`
+
+#### `gear.pfx.unbind(id) -> boolean`
+
+Removes a bind of this mod; its emitters are detached. Returns whether it was there.
+
+- `id`: `string`
+- returns `found` `boolean`
+
+#### `gear.pfx.refresh(creature)`
+
+Looks at one creature (or, without an argument, the player's heroes and mercenaries) again and brings the attachments in line with the binds: for a creature that was given gear with `creature:carry` (which raises no event). Everything else happens by itself.
+
+- `creature`: `Creature` (optional)
 
 #### `gear.pfx.stats() -> {live: integer, applied: integer, emitters: integer, emitters_started: integer}`
 

@@ -79,6 +79,12 @@ namespace
         std::vector<Particle> particles;
         uint8_t alive = 1;
         size_t livePart = 0;
+        // An attached emitter follows a creature and makes particles until it is detached (gear.pfx.attach).
+        bool attached = false;
+        bool paused = false;            // the creature is dying or dead: no new particles
+        uint32_t follow = 0;            // the creature's object id
+        std::string key;                // the mod's name for this attachment
+        float height = 0;
     };
 
     std::map<uint32_t, Def> g_defs;
@@ -90,6 +96,13 @@ namespace
     bool g_pendingHasWorld = false;
     float g_pendingWorld[2] = {0, 0};
     uint64_t g_started = 0;
+    // Attachments: (creature id, key) -> the emitter system. The registry is the truth about what is attached on this computer: systems die with
+    // their carrier objects (a savegame load, a map change), and the entry goes with them.
+    std::map<std::pair<uint32_t, std::string>, uintptr_t> g_attach;
+    uint32_t g_pendingFollow = 0;
+    std::string g_pendingKey;
+    constexpr uintptr_t kCreatureState = 0xFC;      // the state word of a creature (9: dying or dead)
+    constexpr uint16_t kStateDead = 9;
     void* g_lookupManager = nullptr;
     std::unordered_map<std::string, uint32_t> g_handles;    // game texture name -> handle
 
@@ -300,7 +313,30 @@ namespace
             }
         }
         e.age += dt;
-        if (e.age < d.duration)
+        if (e.attached)
+        {
+            // Follow the creature: its 3D position, read again each update. A creature that is gone ends the attachment.
+            const uintptr_t ca = World::objectAddress(e.follow);
+            float x3 = 0, y3 = 0;
+            if (!ca)
+            {
+                LOG("PfxEmit: attached emitter {} lost its creature {}", d.id, e.follow);
+                e.attached = false;
+                g_attach.erase({e.follow, e.key});
+            }
+            else if (readAt(reinterpret_cast<void*>(ca), 0x7C, x3) && readAt(reinterpret_cast<void*>(ca), 0x80, y3) && x3 != 0)
+            {
+                e.ox = x3;
+                e.oy = y3;
+                uint16_t state = 0;
+                e.paused = readAt(reinterpret_cast<void*>(ca), kCreatureState, state) && state == kStateDead;
+            }
+            else
+            {
+                e.paused = true;        // its 3D position is not there yet (the model is not placed): nothing is made at the origin
+            }
+        }
+        if (e.attached ? !e.paused : e.age < d.duration)
         {
             e.carry += d.rate * dt;
             while (e.carry >= 1.0f)
@@ -334,7 +370,7 @@ namespace
             ++live;
         }
         e.livePart = live;
-        e.alive = (e.age < d.duration || live > 0) ? 1 : 0;
+        e.alive = (e.attached || e.age < d.duration || live > 0) ? 1 : 0;
         store(e, system);
     }
 
@@ -353,7 +389,20 @@ namespace
     DtorFn g_origDtor = nullptr;
     void* __fastcall sysDtor(void* self, void* edx, uint32_t flags)
     {
-        g_emitters.erase(reinterpret_cast<uintptr_t>(self));
+        const auto it = g_emitters.find(reinterpret_cast<uintptr_t>(self));
+        if (it != g_emitters.end())
+        {
+            if (it->second.attached)
+            {
+                LOG("PfxEmit: attached emitter {} of creature {} was destroyed with its carrier object", it->second.def.id, it->second.follow);
+                const auto a = g_attach.find({it->second.follow, it->second.key});
+                if (a != g_attach.end() && a->second == reinterpret_cast<uintptr_t>(self))
+                {
+                    g_attach.erase(a);
+                }
+            }
+            g_emitters.erase(it);
+        }
         return g_origDtor(self, edx, flags);
     }
 
@@ -623,6 +672,15 @@ bool PfxEmit::onSetup(void* fx, uint32_t effectType, uintptr_t system)
         }
         e.oz = g_pendingHeight;
     }
+    if (g_pendingFollow)
+    {
+        e.attached = true;
+        e.follow = g_pendingFollow;
+        e.key = g_pendingKey;
+        e.height = g_pendingHeight;
+        g_attach[{e.follow, e.key}] = system;
+        g_pendingFollow = 0;
+    }
     e.particles.resize(static_cast<size_t>(e.def.max));
     // The class's own start (called by the engine later) is replaced too: the system is ours from here.
     *reinterpret_cast<void***>(system) = g_vtable;
@@ -644,4 +702,67 @@ size_t PfxEmit::liveCount()
 uint64_t PfxEmit::startedCount()
 {
     return g_started;
+}
+
+uint32_t PfxEmit::attach(uint32_t id, uint32_t creature, const World::Position& at, const std::string& key, float height, float scale, const char*& error)
+{
+    if (!creature || !World::objectAddress(creature))
+    {
+        error = "no such creature";
+        return 0;
+    }
+    if (key.empty() || key.size() > 64)
+    {
+        error = "an attachment needs a key of 1 to 64 characters";
+        return 0;
+    }
+    const std::pair<uint32_t, std::string> k{creature, key};
+    if (const auto old = g_attach.find(k); old != g_attach.end())
+    {
+        const auto e = g_emitters.find(old->second);
+        if (e != g_emitters.end() && e->second.def.id == id && e->second.height == height && e->second.scale == (scale > 0 ? scale : 1.0f))
+        {
+            return 1;       // the same attachment is there: nothing to do
+        }
+        detach(creature, key);
+    }
+    g_pendingFollow = creature;
+    g_pendingKey = key;
+    const uint32_t object = emit(id, at, height, scale, creature, error);
+    g_pendingFollow = 0;
+    return object;
+}
+
+bool PfxEmit::detach(uint32_t creature, const std::string& key)
+{
+    const auto it = g_attach.find({creature, key});
+    if (it == g_attach.end())
+    {
+        return false;
+    }
+    const auto e = g_emitters.find(it->second);
+    if (e != g_emitters.end())
+    {
+        e->second.attached = false;     // it stops making particles and ends when the last one has died
+    }
+    g_attach.erase(it);
+    return true;
+}
+
+std::vector<PfxEmit::Attachment> PfxEmit::attachments(uint32_t creature)
+{
+    std::vector<Attachment> out;
+    for (const auto& [k, system] : g_attach)
+    {
+        if (creature && k.first != creature)
+        {
+            continue;
+        }
+        const auto e = g_emitters.find(system);
+        if (e != g_emitters.end())
+        {
+            out.push_back({k.first, k.second, e->second.def.id, e->second.height, e->second.scale});
+        }
+    }
+    return out;
 }

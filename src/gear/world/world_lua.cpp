@@ -631,6 +631,52 @@ namespace LuaNative
         lua_pushnumber(L, id);
         return 1;
     }
+    // native.pfx_attach(emitter, creature_id, x, y, layer, key, height, scale) -> true | nil, message: an emitter that follows a creature until detached
+    // native.pfx_detach(creature_id, key) -> bool; native.pfx_attached(creature_id|0) -> {{creature, key, emitter, height, scale}, ...}
+    int nativePfxAttach(lua_State* L)
+    {
+        World::Position at;
+        at.x = static_cast<int32_t>(luaL_checknumber(L, 3));
+        at.y = static_cast<int32_t>(luaL_checknumber(L, 4));
+        at.layer = static_cast<uint8_t>(luaL_optnumber(L, 5, 0));
+        const char* error = nullptr;
+        const uint32_t object = PfxEmit::attach(static_cast<uint32_t>(luaL_checknumber(L, 1)), static_cast<uint32_t>(luaL_checknumber(L, 2)), at,
+                                                luaL_checkstring(L, 6), static_cast<float>(luaL_optnumber(L, 7, 0)),
+                                                static_cast<float>(luaL_optnumber(L, 8, 1)), error);
+        if (!object)
+        {
+            return pushFailure(L, error);
+        }
+        lua_pushboolean(L, 1);
+        return 1;
+    }
+    int nativePfxDetach(lua_State* L)
+    {
+        lua_pushboolean(L, PfxEmit::detach(static_cast<uint32_t>(luaL_checknumber(L, 1)), luaL_checkstring(L, 2)));
+        return 1;
+    }
+    int nativePfxAttached(lua_State* L)
+    {
+        const auto list = PfxEmit::attachments(static_cast<uint32_t>(luaL_optnumber(L, 1, 0)));
+        lua_createtable(L, static_cast<int>(list.size()), 0);
+        int n = 0;
+        for (const auto& a : list)
+        {
+            lua_createtable(L, 0, 5);
+            lua_pushnumber(L, a.creature);
+            lua_setfield(L, -2, "creature");
+            lua_pushstring(L, a.key.c_str());
+            lua_setfield(L, -2, "key");
+            lua_pushnumber(L, a.emitter);
+            lua_setfield(L, -2, "emitter");
+            lua_pushnumber(L, a.height);
+            lua_setfield(L, -2, "height");
+            lua_pushnumber(L, a.scale);
+            lua_setfield(L, -2, "scale");
+            lua_rawseti(L, -2, ++n);
+        }
+        return 1;
+    }
     int nativePfxEmitterStats(lua_State* L)
     {
         lua_createtable(L, 0, 2);
@@ -1776,6 +1822,9 @@ namespace LuaNative
             {"pfx_emitter_define", nativePfxEmitterDefine},
             {"pfx_emitter_undefine", nativePfxEmitterUndefine},
             {"pfx_emit", nativePfxEmit},
+            {"pfx_attach", nativePfxAttach},
+            {"pfx_detach", nativePfxDetach},
+            {"pfx_attached", nativePfxAttached},
             {"pfx_emitter_stats", nativePfxEmitterStats},
             {"zone_create", nativeZoneCreate},
             {"zone_cancel", nativeZoneCancel},

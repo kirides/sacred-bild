@@ -72,6 +72,26 @@ namespace PfxEmit
     // Returns the carrier effect's object id, 0 with `error` set.
     uint32_t emit(uint32_t id, const World::Position& at, float height, float scale, uint32_t creature, const char*& error);
 
+    // An emitter that follows a creature (its 3D position, read each update) and makes particles until it is detached: an aura. `key` names the
+    // attachment on that creature (the same key replaces it; the same emitter, height and scale again changes nothing). `at` is the creature's map
+    // position (where the carrier object is made), `height` is the emitter's height above the creature's position. Returns the carrier object's id (1
+    // when the same attachment was already there), 0 with `error` set. The attachment ends with detach, with the creature, and with its carrier
+    // object (a savegame load, a map change): the registry always shows what is alive on this computer.
+    uint32_t attach(uint32_t id, uint32_t creature, const World::Position& at, const std::string& key, float height, float scale, const char*& error);
+    // Stops an attachment (it fades out: its last particles live on). False if there was none.
+    bool detach(uint32_t creature, const std::string& key);
+
+    struct Attachment
+    {
+        uint32_t creature;
+        std::string key;
+        uint32_t emitter;
+        float height;
+        float scale;
+    };
+    // The attachments alive on a creature (0: on every creature).
+    std::vector<Attachment> attachments(uint32_t creature);
+
     // For pfx.cpp: the texture manager object the engine's name lookup (ENG 00657360) runs on, captured from its calls.
     void noteLookupManager(void* manager);
 

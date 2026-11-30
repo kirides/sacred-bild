@@ -21,6 +21,7 @@
 ---@field speeds? table<string|integer, number>
 ---@field speed_factors? table<string|integer, number>
 ---@field overlay? string|integer
+---@field pfx? {emitter: integer, height: number?, scale: number?} An emitter of `gear.pfx.emitter` that follows the wearer while the tier is reached (an aura), see `gear.pfx.bind`. It is drawn on every computer of a network game and comes back after a savegame load.
 ---@field text? string|string[] The panel's words for it (default: one generated line per value, "+40 fire resistance").
 
 --- The definition `define` takes.

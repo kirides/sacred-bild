@@ -1,3 +1,9 @@
+## v0.21.0 (2026-11-30)
+
+- New: `gear.pfx.attach` makes an emitter follow a creature until `gear.pfx.detach`: a glow around a hero's weapon, an aura on a hero. In a network game every player sees it, also a player who joins later.
+- New: `gear.pfx.bind` keeps such an emitter on a creature while a condition holds: an item type worn (`item`) or a test of the mod's own (`when`). It looks at a creature whenever the engine works its values out anew, so the effect goes with the item and is back after loading a savegame, without polling.
+- New: a tier of a `gear.sets` set can have `pfx = {emitter = ...}`: the aura appears when that many pieces are worn (a green mist for a 4/4 set bonus) and goes when one is taken off.
+
 ## v0.20.0 (2026-11-28)
 
 - New: `gear.sets` makes item sets with bonuses for two, three, four ... worn pieces, like the game's own set items. A set lists item types (the game's or a mod's own made with `gear.inv.define_type`) and the bonuses by piece count (resistances, damage, factors, speeds, an overlay); the bonuses of the lower tiers stay while a higher one is reached. A panel beside the item tooltip names the set and lists its pieces (the worn ones green) and bonuses (the reached ones green). The bonuses hold through taking items off, savegames and reloads and never stack.

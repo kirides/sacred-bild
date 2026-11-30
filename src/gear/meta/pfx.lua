@@ -27,6 +27,12 @@
 --: map position or on a creature) and is drawn by the game's own particle sprite drawing, so it looks the same on every renderer (Direct3D 9 and NVRHI).
 --: Limits: at most 300 particles at once per emitter; the particles fly free (no collision, no lighting, no shadows); the effect is local (peers see nothing).
 
+--: **Attached emitters** (`gear.pfx.attach`) follow a creature until detached: a glow around the hero's weapon hand, an aura while a set bonus holds. `gear.pfx.bind`
+--: keeps one on a creature while a condition holds (an item type worn, or your own test), event driven: it looks at a creature when the engine works its values out
+--: anew (items on and off, a loaded savegame, a level), so the aura comes back by itself after a load and goes with the item or the set bonus. In a network game
+--: the computer that simulates the creature decides and the others draw the emitter on their copy of it (packets, see `docs/GearPfx.md`). The emitter is a point at the
+--: creature's position, `height` above it: it does not follow the weapon's hand bone through an attack animation.
+
 -- path gear.pfx
 ---@class GearPfx
 local GearPfx = {}
@@ -133,6 +139,60 @@ function GearPfx.remove_emitter(id) end
 ---@return integer? object
 ---@return string? error
 function GearPfx.emit(id, a, b, c) end
+
+--- Options of `attach`.
+---@class GearPfxAttachOpts
+---@field key string The attachment's name on the creature, 1 to 64 characters, `'mymod:aura'`. The same key again replaces it (nothing changes when the emitter, height and scale are the same).
+---@field height? number How far above the creature's position the emitter sits (default 0; a hero's weapon hand is about 40 to 60).
+---@field scale? number Multiplies the emitter's sizes and speeds (default 1).
+
+--- Starts an emitter that follows `creature` until `detach`, the creature's end or a savegame load (which ends every emitter). On every computer of a network game (a packet on
+--- the channel `gear.fx`: applied here, sent to the host, relayed; a player who joins later is sent what is attached). The emitter keeps making particles while the creature
+--- lives and stops while it is dead. Returns true, or nil and a message (no such creature or emitter).
+---@param creature Creature
+---@param emitter integer A `gear.pfx.emitter` id.
+---@param opts GearPfxAttachOpts
+---@return boolean? ok
+---@return string? error
+function GearPfx.attach(creature, emitter, opts) end
+
+--- Stops an attached emitter (its last particles fade out), on every computer. Returns whether there was one here.
+---@param creature Creature
+---@param key string
+---@return boolean found
+function GearPfx.detach(creature, key) end
+
+--- The attachments alive on a creature on this computer (those other computers made and sent too).
+---@param creature Creature
+---@return {key: string, emitter: integer, height: number, scale: number, creature: integer}[]
+function GearPfx.attached(creature) end
+
+--- A bind: an emitter that stays on a creature while a condition holds.
+---@class GearPfxBind
+---@field id string The bind's name in this mod (1 to 40 characters); its attachment's key is made from it and the mod's id.
+---@field emitter integer A `gear.pfx.emitter` id.
+---@field height? number Above the creature's position (default 0).
+---@field scale? number Default 1.
+---@field item? integer|integer[] An item type (or a list: any of them): the emitter is there while the creature wears one (the game's own types and `gear.inv.define_type` ones).
+---@field slot? integer With `item`: only while it is in this slot as `creature:equipment()` (heroes) or `creature:carried()` (others) report it; a monster's `carried()` slots are not the heroes' numbers (a weapon given to slot 12 shows as 13), so leave `slot` out for binds with `who = 'all'`.
+---@field when? fun(creature: Creature): boolean Instead of `item`: your own condition, looked at whenever the creature's values change.
+---@field who? 'heroes'|'all' `'heroes'` (default): the heroes this computer simulates, mercenaries included. `'all'`: any creature it simulates (a boss that carries a unique weapon).
+
+--- Binds an emitter to a condition (see the section's text). Replaces a bind with the same id. (A shipped library,
+--- `src/gear/lua/fxbind.lua`, run once per mod). Returns the definition.
+---@param def GearPfxBind
+---@return GearPfxBind
+function GearPfx.bind(def) end
+
+--- Removes a bind of this mod; its emitters are detached. Returns whether it was there.
+---@param id string
+---@return boolean found
+function GearPfx.unbind(id) end
+
+--- Looks at one creature (or, without an argument, the player's heroes and mercenaries) again and brings the attachments in line with the binds: for a creature that was given
+--- gear with `creature:carry` (which raises no event). Everything else happens by itself.
+---@param creature? Creature
+function GearPfx.refresh(creature) end
 
 --- For tests: how many particle systems carry a variant now and how often a variant was applied.
 ---@return {live: integer, applied: integer, emitters: integer, emitters_started: integer}

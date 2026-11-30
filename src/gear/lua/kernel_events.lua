@@ -75,6 +75,7 @@ local function check_session()
     end
     if h then
         session_hero = h
+        if kernel.fx then kernel.fx.session_start() end
         kernel.dispatch('session.start', wrap(h))
     end
 end

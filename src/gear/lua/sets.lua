@@ -54,7 +54,8 @@ end
 -- sets.define{id = 'ember', name = 'Ember Regalia', pieces = {6150, 6151, 6152, 6153},
 --   bonuses = {[2] = {stats = {resist_fire = 40}}, [4] = {factors = {armor_factor = 1.2}, text = 'Fire shield'}}}
 -- `pieces` are item types (any, the game's own or `gear.inv.define_type` ones), or `{type = , name = 'shown in the panel'}`; `bonuses` is keyed by the number of worn pieces,
--- each a buff body (`stats`, `factors`, `speeds`, `speed_factors`, `overlay` as `gear.buffs.define`) with an optional `text`
+-- each a buff body (`stats`, `factors`, `speeds`, `speed_factors`, `overlay` as `gear.buffs.define`) and/or a `pfx = {emitter = id, height = , scale = }`
+-- (an emitter of `gear.pfx.emitter` that follows the wearer while the tier is reached, see gear.pfx.attach), with an optional `text`
 -- (a string or lines) shown in the panel instead of the generated one. Only different piece types count (two worn rings of one
 -- type are one piece). A piece belongs to one set: defining another set with it takes it over. Returns the definition.
 function S.define(def)
@@ -73,7 +74,10 @@ function S.define(def)
     for n, b in pairs(def.bonuses) do
         assert(type(n) == 'number' and n == math.floor(n) and n >= 1 and n <= #d.pieces, 'a bonus is keyed by a piece count from 1 to ' .. #d.pieces)
         assert(type(b) == 'table', 'a bonus is a table')
-        d.tiers[#d.tiers + 1] = {count = n, text = b.text, lines = tier_lines(b), buff = 'set_' .. def.id .. '_' .. n,
+        if b.pfx ~= nil then
+            assert(type(b.pfx) == 'table' and type(b.pfx.emitter) == 'number', 'a bonus `pfx` is {emitter = a gear.pfx.emitter id, height = , scale = }')
+        end
+        d.tiers[#d.tiers + 1] = {count = n, pfx = b.pfx, text = b.text, lines = tier_lines(b), buff = 'set_' .. def.id .. '_' .. n,
             body = {stats = b.stats, factors = b.factors, speeds = b.speeds, speed_factors = b.speed_factors, overlay = b.overlay}}
     end
     table.sort(d.tiers, function(a, b) return a.count < b.count end)
@@ -82,8 +86,22 @@ function S.define(def)
         buffs.define({id = tier.buff, name = d.name .. ' (' .. tier.count .. ')', stats = body.stats, factors = body.factors,
             speeds = body.speeds, speed_factors = body.speed_factors, overlay = body.overlay})
     end
-    if not sets[d.id] then order[#order + 1] = d.id end
+    if sets[d.id] then
+        for _, old in ipairs(sets[d.id].tiers) do
+            if old.pfx then gear.pfx.unbind('set:' .. d.id .. ':' .. old.count) end
+        end
+    else
+        order[#order + 1] = d.id
+    end
     sets[d.id] = d
+    -- an emitter a tier keeps on its wearer (an aura): a bind that holds while that many pieces are worn
+    for _, tier in ipairs(d.tiers) do
+        if tier.pfx then
+            local count = tier.count
+            gear.pfx.bind({id = 'set:' .. d.id .. ':' .. count, emitter = tier.pfx.emitter, height = tier.pfx.height, scale = tier.pfx.scale, who = 'all',
+                when = function(c) return (S.count(c, d)) >= count end})
+        end
+    end
     by_type = {}
     for _, id in ipairs(order) do
         for _, t in ipairs(sets[id].pieces) do by_type[t] = sets[id] end
