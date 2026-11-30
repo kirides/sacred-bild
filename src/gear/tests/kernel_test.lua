@@ -1545,6 +1545,12 @@ end
 
 -- gear.mp: players are the heroes 1..16; the kill event comes from the native queue.
 do
+    -- The world's pollers (kills, created creatures ...) run in the simulation tick, at most 10 times a second of real time (kernel.sim);
+    -- a test that needs one pass of them makes the frame count as a full step.
+    local function sim_tick()
+        kernel.sim.acc = kernel.sim.STEP
+        kernel.tick(0.016)
+    end
     local gear_a
     do
         local i = 1
@@ -1579,14 +1585,14 @@ do
         objects[900] = {id = 900, type = 2, x = 1, y = 1, layer = 0, creature = true, hp = 0, max_hp = 10}
         net_kills[1] = {victim = 900, killer = 2, award = 7}
         net_kills[2] = {victim = 901, killer = 0, award = 0}
-        kernel.tick(0.016)
+        sim_tick()
         ok(#kills == 2, 'mp: two kill events')
         ok(kills[1] and kills[1].victim.id == 900 and kills[1].type == 2 and kills[1].award == 7
             and kills[1].killer and kills[1].killer.slot == 2 and kills[1].by_local == false, 'mp: kill by another player')
         ok(kills[1] and kills[1].display_name == 'Goblin-Krieger' and kills[1].victim:display_name() == 'Goblin-Krieger', 'mp: the kill event carries the localized name')
         ok(kills[2] and kills[2].killer == nil and kills[2].type == nil and kills[2].by_local == false, 'mp: kill by a creature, victim gone')
         net_kills[1] = {victim = 900, killer = 1, award = 3}
-        kernel.tick(0.016)
+        sim_tick()
         ok(kills[3] and kills[3].by_local == true and kills[3].killer.slot == 1, 'mp: kill by the local hero')
     end
         local made = {}
@@ -1595,10 +1601,10 @@ do
         ok(created_active == true, 'creature.created: the native recording is on while a mod listens')
         objects[950] = {id = 950, type = 3, x = 7, y = 8, layer = 0, creature = true, hp = 10, max_hp = 10}
         created_list[1] = {id = 950, type = 3, x = 7, y = 8, layer = 0}
-        kernel.tick(0.016)
+        sim_tick()
         ok(was_suppressed == true and created_suppressed == false, 'creature.created: creations made by the handlers are not recorded (no loop), recording resumes after')
         ok(#made == 1 and made[1].id == 950 and made[1].type == 3 and made[1].x == 7 and made[1].y == 8 and made[1].creature.id == 950, 'creature.created: the event carries the creature, type and position')
-        kernel.tick(0.016)
+        sim_tick()
         ok(#made == 1, 'creature.created: each creation is delivered once')
         objects[950] = nil
         objects[960] = {id = 960, type = 3, x = 1, y = 1, layer = 0, creature = true, hp = 10, max_hp = 10}
