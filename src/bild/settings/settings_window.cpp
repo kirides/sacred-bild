@@ -379,7 +379,7 @@ namespace
                 .tip(L"Vulkan only, needs VK_KHR_present_wait (or present_wait2), and only with VSync on: before a frame starts, wait "
                      L"until an earlier one has been shown, so fewer finished frames queue up (about one refresh less delay "
                      L"between the game and the screen, same frame rate). Does nothing with VSync off, where nothing queues. "
-                     L"Ignored where the driver has no present_wait.");
+                     L"Only helps on slow displays: at 360 Hz with Independent Flip it gained nothing. Ignored where the driver has no present_wait.");
             ui.check(L"Vulkan: driver latency reduction", {L"Render", L"VkLowLatency"}, Config::render.vkLowLatency)
                 .enabledIf(vulkan)
                 .tip(L"Vulkan only: AMD Anti-Lag (VK_AMD_anti_lag) or NVIDIA Low Latency 2 (VK_NV_low_latency2), whichever the "
@@ -391,6 +391,12 @@ namespace
                 .tip(L"Vulkan only. Automatic: FIFO with VSync, else immediate (tearing) or mailbox. Mailbox: no tearing, the newest "
                      L"frame wins, whatever VSync says. FIFO relaxed: VSync, but a late frame is shown at once. FIFO latest ready: "
                      L"VSync, but only the newest finished frame is shown. A mode the GPU lacks falls back to automatic.");
+            ui.check(L"Vulkan: exclusive full screen", {L"Render", L"VkFullScreenExclusive"}, Config::render.vkFullScreenExclusive)
+                .enabledIf(vulkan)
+                .tip(L"Vulkan only, needs VK_EXT_full_screen_exclusive (Windows drivers; mostly useful on Windows 10): when the "
+                     L"game's window covers its whole monitor (Display > Fullscreen) the swap chain takes the display exclusively, "
+                     L"the way Direct3D's exclusive full screen does. Windows 11 usually reaches the same direct path without it. "
+                     L"Alt-Tab hands the display back and the game takes it again when it returns.");
             ui.check(L"Vulkan: swap chain fences", {L"Render", L"VkSwapchainMaintenance"}, Config::render.vkSwapchainMaintenance)
                 .enabledIf(vulkan)
                 .tip(L"Vulkan only, needs VK_KHR_swapchain_maintenance1 (or the EXT version): each frame's presentation gets a "

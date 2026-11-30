@@ -491,3 +491,10 @@ best effort; a take-over pass whose addresses are not found in ReBorn turns itse
   NVRHI's pipelines take the state from their own description, so dynamic state saves no binds), push descriptors (NVRHI's volatile constant buffers are dynamic-offset
   descriptors, which push descriptor sets cannot hold, and binding sets are cached, so the draw only does a bind), host image copy (only a texture's first write could skip the staging copy
   safely, and there are no new textures in a steady frame), descriptor buffer (a rewrite of NVRHI's binding sets for no per-frame gain). None of these was prototyped.
+- 2026-11-30 (later): `[Render] VkFullScreenExclusive` (VK_EXT_full_screen_exclusive, application controlled; `VK_EXT_..._WIN32_INFO` with the window's monitor at swap chain creation,
+  acquired once the window covers its monitor, retried every 500 ms, given up after 20 failures, re-acquired after "mode lost"). Fullscreen test runs: `SACREDBILD_AUTO_FULLSCREEN=1`
+  keeps the ini's `[Display] Fullscreen` in an automation run (they force a 1600x900 window otherwise), with `-gear-shared-input` so the game is in the foreground. 2560x1440 native, 360 Hz,
+  RX 7900 XTX, Windows 11, one 70 s run per setting, 30 s captured, runs differ by 10-30 % here (fps 170-245 for the baseline and exclusive mode, so no ranking among them
+  means anything): PresentMon shows "Hardware Composed: Independent Flip" for every setting, also without exclusive mode, and MsUntilDisplayed is 1.8-2.2 ms in all of them. So exclusive
+  mode, mailbox, FIFO relaxed and FIFO latest ready gain nothing on Windows 11 with a 360 Hz display; Windows 10 (where windowed flip-model presents are composed) was not available. Present pacing
+  with VSync on: 156 fps, 99th percentile 19 ms and half the frames "Composed: Flip" in one run, 208 fps with exclusive mode in another: not worth it on a fast display. AMD Anti-Lag: 154 fps with VSync on, no latency gain.

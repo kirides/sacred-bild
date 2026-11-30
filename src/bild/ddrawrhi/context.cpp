@@ -428,6 +428,7 @@ namespace DDrawRhi
                 s.vk.lowLatency = Config::render.vkLowLatency;
                 s.vk.presentMode = Config::render.vkPresentMode;
                 s.vk.swapchainMaintenance = Config::render.vkSwapchainMaintenance;
+                s.vk.fullScreenExclusive = Config::render.vkFullScreenExclusive;
                 return s;
             }
 

@@ -132,6 +132,12 @@ namespace
                 spec.assign(env, n);
             }
         }
+        // For presentation tests only: the ini's Fullscreen applies in an automation run (SACREDBILD_AUTO_FULLSCREEN set).
+        if (GetEnvironmentVariableW(L"SACREDBILD_AUTO_FULLSCREEN", nullptr, 0) != 0)
+        {
+            Config::display.automationWindow = true;    // the main window is found by the automation run's return address
+            return;
+        }
         int w = 1600;
         int h = 900;
         int x = 0;
@@ -185,7 +191,7 @@ void ConfigFile::load(const std::wstring& gameDir)
                                                                                                       : Config::Display::Fullscreen::Off;
     }
     applyAutomationWindow();
-    if (Config::display.automationWindow)
+    if (Config::display.automationWindow && GetEnvironmentVariableW(L"SACREDBILD_AUTO_FULLSCREEN", nullptr, 0) == 0)
     {
         Config::display.fullscreen = Config::Display::Fullscreen::Off;
     }
@@ -280,6 +286,7 @@ void ConfigFile::load(const std::wstring& gameDir)
     Config::render.vkLowLatency = readInt(ini, L"Render", L"VkLowLatency", Config::render.vkLowLatency) != 0;
     Config::render.vkPresentMode = std::clamp(readInt(ini, L"Render", L"VkPresentMode", Config::render.vkPresentMode), 0, 3);
     Config::render.vkSwapchainMaintenance = readInt(ini, L"Render", L"VkSwapchainMaintenance", Config::render.vkSwapchainMaintenance) != 0;
+    Config::render.vkFullScreenExclusive = readInt(ini, L"Render", L"VkFullScreenExclusive", Config::render.vkFullScreenExclusive) != 0;
     Config::render.directPresent = readInt(ini, L"Render", L"DirectPresent", Config::render.directPresent) != 0;
     Config::render.asyncRecording = readInt(ini, L"Render", L"AsyncRecording", Config::render.asyncRecording) != 0;
     Config::render.spriteFilter = readInt(ini, L"Render", L"SpriteFilter", Config::render.spriteFilter) != 0;

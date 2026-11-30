@@ -49,6 +49,7 @@ namespace Rhi
             bool lowLatency = false;
             int presentMode = 0;
             bool swapchainMaintenance = false;
+            bool fullScreenExclusive = false;       // VK_EXT_full_screen_exclusive: exclusive full screen when the window covers its monitor
         } vk;
     };
 

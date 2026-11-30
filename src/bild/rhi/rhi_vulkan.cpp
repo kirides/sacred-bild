@@ -61,6 +61,7 @@ namespace Rhi::Detail
             bool swapMaintExt = false;      //   ... its EXT name (same structures and functions)
             bool fifoLatest = false;        // VK_KHR_present_mode_fifo_latest_ready
             bool fifoLatestExt = false;     //   ... its EXT name
+            bool fullScreenExclusive = false;   // VK_EXT_full_screen_exclusive (device), with VK_KHR_get_surface_capabilities2 (instance)
         };
 
         // The feature structures of a plan chained for vkGetPhysicalDeviceFeatures2 / vkCreateDevice. Not copyable: it points at itself.
@@ -247,6 +248,7 @@ namespace Rhi::Detail
                     return false;
                 }
                 paceFrame();
+                tryExclusive();
                 m_acquireIndex = (m_acquireIndex + 1) % m_acquire.size();
                 const vk::Semaphore semaphore = m_acquire[m_acquireIndex];
                 const vk::Result res = m_device.acquireNextImageKHR(m_swapchain, UINT64_MAX, semaphore, vk::Fence(), &m_image);
@@ -312,6 +314,13 @@ namespace Rhi::Detail
                 }
                 const vk::PresentInfoKHR info = vk::PresentInfoKHR().setPNext(chain).setWaitSemaphores(done).setSwapchains(m_swapchain).setImageIndices(m_image);
                 const vk::Result res = m_queue.presentKHR(&info);
+                if (static_cast<VkResult>(res) == VK_ERROR_FULL_SCREEN_EXCLUSIVE_MODE_LOST_EXT)
+                {
+                    // Alt-Tab or another window took the display: the swap chain still works windowed; take exclusive again when possible.
+                    m_fseHeld = false;
+                    m_fseFailures = 0;
+                    return true;
+                }
                 if (res != vk::Result::eSuccess && res != vk::Result::eSuboptimalKHR)
                 {
                     logOnce("vkQueuePresentKHR", res);
@@ -370,7 +379,7 @@ namespace Rhi::Detail
                 {
                     m_instanceExtensions.push_back(VK_EXT_DEBUG_UTILS_EXTENSION_NAME);
                 }
-                if (settings.vk.presentPacing || settings.vk.swapchainMaintenance)
+                if (settings.vk.presentPacing || settings.vk.swapchainMaintenance || settings.vk.fullScreenExclusive)
                 {
                     // Surface queries the present id/wait 2 and swapchain maintenance 1 extensions use.
                     m_surfaceCaps2 = hasExtension(available, VK_KHR_GET_SURFACE_CAPABILITIES_2_EXTENSION_NAME);
@@ -424,6 +433,7 @@ namespace Rhi::Detail
 
             bool createSurface(HWND window)
             {
+                m_window = window;
                 m_surface = m_instance.createWin32SurfaceKHR(vk::Win32SurfaceCreateInfoKHR()
                     .setHinstance(GetModuleHandleW(nullptr)).setHwnd(window));
                 return true;
@@ -508,6 +518,7 @@ namespace Rhi::Detail
                     plan.swapMaintExt = !plan.swapMaint && has(VK_EXT_SWAPCHAIN_MAINTENANCE_1_EXTENSION_NAME);
                     plan.swapMaint = plan.swapMaint || plan.swapMaintExt;
                 }
+                plan.fullScreenExclusive = m_opts.fullScreenExclusive && m_surfaceCaps2 && has(VK_EXT_FULL_SCREEN_EXCLUSIVE_EXTENSION_NAME);
                 if (m_opts.presentMode == 3)
                 {
                     plan.fifoLatest = has(VK_KHR_PRESENT_MODE_FIFO_LATEST_READY_EXTENSION_NAME);
@@ -594,6 +605,7 @@ namespace Rhi::Detail
                     m_plan.presentId ? "present_wait" : m_plan.presentId2 ? "present_wait2" : "off", m_opts.presentPacing ? "on" : "off",
                     m_plan.antiLag ? "AMD anti-lag" : m_plan.nvLatency ? "NV low latency 2" : "off", m_opts.lowLatency ? "on" : "off",
                     m_plan.swapMaint ? "on" : "off", m_opts.swapchainMaintenance ? "on" : "off", m_plan.fifoLatest ? "on" : "off");
+                LOG("RHI: Vulkan: exclusive full screen {} (settings {})", m_plan.fullScreenExclusive ? "available" : "off", m_opts.fullScreenExclusive ? "on" : "off");
                 return true;
             }
 
@@ -642,6 +654,10 @@ namespace Rhi::Detail
                 if (m_plan.swapMaint)
                 {
                     m_deviceExtensions.push_back(m_plan.swapMaintExt ? VK_EXT_SWAPCHAIN_MAINTENANCE_1_EXTENSION_NAME : VK_KHR_SWAPCHAIN_MAINTENANCE_1_EXTENSION_NAME);
+                }
+                if (m_plan.fullScreenExclusive)
+                {
+                    m_deviceExtensions.push_back(VK_EXT_FULL_SCREEN_EXCLUSIVE_EXTENSION_NAME);
                 }
                 if (m_plan.fifoLatest)
                 {
@@ -728,6 +744,51 @@ namespace Rhi::Detail
                 }
                 m_flush = m_nvrhi->createCommandList();
                 return true;
+            }
+
+            // Takes (or takes back) exclusive full screen when the window covers its monitor: every half second at most, since the
+            // call fails while the window is smaller than the monitor, minimized or not in front.
+            void tryExclusive()
+            {
+                if (!m_plan.fullScreenExclusive || m_fseHeld || m_fseOff)
+                {
+                    return;
+                }
+                const ULONGLONG now = GetTickCount64();
+                if (now < m_fseNextTry)
+                {
+                    return;
+                }
+                m_fseNextTry = now + 500;
+                RECT rect = {};
+                MONITORINFO monitor = {sizeof(monitor)};
+                if (!GetWindowRect(m_window, &rect) || !GetMonitorInfoW(MonitorFromWindow(m_window, MONITOR_DEFAULTTOPRIMARY), &monitor)
+                    || rect.left > monitor.rcMonitor.left || rect.top > monitor.rcMonitor.top
+                    || rect.right < monitor.rcMonitor.right || rect.bottom < monitor.rcMonitor.bottom)
+                {
+                    if (!m_fseLogged)
+                    {
+                        m_fseLogged = true;
+                        LOG("RHI: Vulkan: exclusive full screen waits for the window to cover its monitor (window {},{} - {},{}, monitor {},{} - {},{})",
+                            rect.left, rect.top, rect.right, rect.bottom, monitor.rcMonitor.left, monitor.rcMonitor.top, monitor.rcMonitor.right, monitor.rcMonitor.bottom);
+                    }
+                    return;     // not covering the monitor
+                }
+                const VkResult r = VULKAN_HPP_DEFAULT_DISPATCHER.vkAcquireFullScreenExclusiveModeEXT(VkDevice(m_device), VkSwapchainKHR(m_swapchain));
+                if (r == VK_SUCCESS)
+                {
+                    m_fseHeld = true;
+                    LOG("RHI: Vulkan: exclusive full screen acquired");
+                }
+                else if (++m_fseFailures == 1 || m_fseFailures == 20)
+                {
+                    LOG("RHI: Vulkan: exclusive full screen not acquired ({}), trying again", static_cast<int>(r));
+                    if (m_fseFailures >= 20)
+                    {
+                        m_fseOff = true;
+                        LOG("RHI: Vulkan: exclusive full screen given up");
+                    }
+                }
             }
 
             // Start of a frame: the optional pacing (wait for the display of an earlier frame, the driver's latency reduction).
@@ -861,6 +922,17 @@ namespace Rhi::Detail
                     latency.latencyModeEnable = VK_TRUE;
                     link(latency);
                 }
+                VkSurfaceFullScreenExclusiveInfoEXT fseInfo = {VK_STRUCTURE_TYPE_SURFACE_FULL_SCREEN_EXCLUSIVE_INFO_EXT};
+                VkSurfaceFullScreenExclusiveWin32InfoEXT fseWin32 = {VK_STRUCTURE_TYPE_SURFACE_FULL_SCREEN_EXCLUSIVE_WIN32_INFO_EXT};
+                if (m_plan.fullScreenExclusive)
+                {
+                    fseInfo.fullScreenExclusive = VK_FULL_SCREEN_EXCLUSIVE_APPLICATION_CONTROLLED_EXT;
+                    fseWin32.hmonitor = MonitorFromWindow(m_window, MONITOR_DEFAULTTOPRIMARY);
+                    fseInfo.pNext = &fseWin32;
+                    link(fseInfo);
+                }
+                m_fseHeld = false;
+                m_fseNextTry = 0;
                 m_swapchain = m_device.createSwapchainKHR(vk::SwapchainCreateInfoKHR().setPNext(chain).setFlags(flags)
                     .setSurface(m_surface).setMinImageCount(count).setImageFormat(vk::Format::eB8G8R8A8Unorm)
                     .setImageColorSpace(vk::ColorSpaceKHR::eSrgbNonlinear).setImageExtent(extent).setImageArrayLayers(1)
@@ -935,6 +1007,11 @@ namespace Rhi::Detail
                 m_presentFences.clear();
                 m_presentFenceArmed.clear();
                 m_nvSemaphore = nullptr;
+                if (m_swapchain && m_fseHeld)
+                {
+                    (void)VULKAN_HPP_DEFAULT_DISPATCHER.vkReleaseFullScreenExclusiveModeEXT(VkDevice(m_device), VkSwapchainKHR(m_swapchain));
+                    m_fseHeld = false;
+                }
                 if (m_swapchain)
                 {
                     m_device.destroySwapchainKHR(m_swapchain);
@@ -975,6 +1052,12 @@ namespace Rhi::Detail
             bool m_surfaceMaint = false;        // instance: VK_KHR/EXT_surface_maintenance1
             int m_pacing = 0;                   // 0 off, 1 present_id + present_wait, 2 their version 2
             bool m_antiLag = false;
+            HWND m_window = nullptr;
+            bool m_fseHeld = false;             // exclusive full screen acquired
+            bool m_fseOff = false;              // gave up after repeated failures
+            int m_fseFailures = 0;
+            bool m_fseLogged = false;
+            ULONGLONG m_fseNextTry = 0;
             bool m_queued = false;              // the present mode queues frames (FIFO family)
             uint64_t m_presentId = 0;
             std::vector<vk::Fence> m_presentFences;     // per image, with swapchain maintenance: signaled when its presentation is done with the semaphore

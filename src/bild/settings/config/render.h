@@ -65,6 +65,7 @@ namespace Config
         bool vkLowLatency = false;
         int vkPresentMode = 0;
         bool vkSwapchainMaintenance = false;
+        bool vkFullScreenExclusive = false;
         // [DDraw] Backend=nvrhi: the game's threads only record their draws, copies and clears (arguments and data copied);
         // the render thread makes the NVRHI calls from them (state tracking, descriptors, the driver) and presents.
         bool asyncRecording = true;
