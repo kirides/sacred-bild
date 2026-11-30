@@ -463,6 +463,13 @@ namespace LuaNative
         return 1;
     }
 
+    // native.ui_layout_token() -> integer: changes when the screen or an in-game window's place, size or visibility does (Ui::layoutToken)
+    int nativeUiLayoutToken(lua_State* L)
+    {
+        lua_pushinteger(L, static_cast<lua_Integer>(Ui::layoutToken()));
+        return 1;
+    }
+
     int nativeUiCanMoveWindows(lua_State* L)
     {
         lua_pushboolean(L, Ui::canMoveWindows());
@@ -824,6 +831,7 @@ namespace LuaNative
             {"ui_state", nativeUiState},
             {"ui_move_window", nativeUiMoveWindow},
             {"ui_can_move_windows", nativeUiCanMoveWindows},
+            {"ui_layout_token", nativeUiLayoutToken},
             {"layout_read", nativeLayoutRead},
             {"layout_write", nativeLayoutWrite},
             {"ui_region", nativeUiRegion},

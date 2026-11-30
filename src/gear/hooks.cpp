@@ -25,6 +25,7 @@
 #include "sitehook.h"
 #include "items/master.h"
 #include "ui/ui.h"
+#include "world/weather.h"
 #include "world/world.h"
 #include "engine/gear_addr.h"
 
@@ -81,6 +82,7 @@ bool Hooks::install()
     Pfx::install();
     ItemFx::install();
     Zones::install();
+    Weather::install();
     const bool committed = Patch::commit();
     // Site hooks write into the middle of functions (src/gear/sitehook.cpp); they are optional like mod drawing.
     SiteHook::install();

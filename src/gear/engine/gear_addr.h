@@ -474,4 +474,8 @@ namespace Gear::Addr
     // Ground zones (src/gear/world/zones.cpp). ENG 005375C0: the creature class's update (vtable 0x891184, slot 1: run for every creature every game tick, thiscall (creature, dt),
     // ret 4; its state dispatch at 00539833 switches on the state word +0xFC). Slot 6 (0052E590) is the message handler, not the update.
     inline Sacred::Thiscall<void*(void* creature, float dt)> creatureUpdate{};
+
+    // Weather and day/night (src/gear/world/weather.cpp). ENG 0041A4F0: the environment's per-frame update, thiscall (environment, dt), ret 4 (called by the
+    // in-game loop only; it moves the rain / snow particles and the time of day's light).
+    inline Sacred::Thiscall<void(void* environment, float dt)> weatherUpdate{};
 }

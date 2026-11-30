@@ -219,6 +219,10 @@ namespace Ui
     bool moveWindow(int slot, float x, float y, bool set);
     bool canMoveWindows();
     std::vector<WindowInfo> windows();
+    // A number that changes when what the layout of the game's windows depends on changes: the screen (SacredBild's bounds), and each in-game
+    // window's own place, size and visibility (its frame, which Gear moves itself, is not part of it). A few reads of memory, no tables:
+    // `gear.ui` places the windows of the player's layout only when it changes (the tick used to list every window every frame).
+    uint32_t layoutToken();
 
     struct State
     {

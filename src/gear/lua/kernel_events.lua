@@ -65,6 +65,7 @@ local session_hero
 local function check_session()
     local h = native.hero()
     if h == session_hero then return end
+    kernel.layout_touch()   -- the game's windows are placed again (kernel_ui.lua)
     if session_hero then
         session_hero = nil
         kernel.dispatch('session.stop')

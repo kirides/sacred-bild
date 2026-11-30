@@ -666,6 +666,8 @@ end
 -- resolution and aspect), so a layout keeps its places when the resolution changes.
 local layout = nil          -- key -> {x, y, w, h} in virtual units
 local layout_dirty = false
+uis.layout_rev = 0         -- counts the changes of the stored layout (and session changes: kernel.layout_touch); the game windows are placed again when it moves
+uis.layout_seen = nil   -- the (revision, native token) the game windows were last placed for
 local ui_edit = false       -- the layout edit mode: panels show their ids and resize grips
 
 local function layout_get()
@@ -687,6 +689,7 @@ local function layout_set(key, entry)
     end
     lay[key] = entry
     layout_dirty = true
+    uis.layout_rev = uis.layout_rev + 1
 end
 
 local function screen_rect()
@@ -718,10 +721,18 @@ local function size_from_virtual(vw, vh)
     return vw / 4096 * (r - l), vh / 4096 * (b - t)
 end
 
--- The game's windows the layout moved: placed every tick (cheap), so they follow resolution changes and new games.
+-- The game's windows the layout moved: placed again only when something they depend on changed (the stored layout, a new game, the screen
+-- or a window's own place, size or visibility: native.ui_layout_token, a few memory reads), not listed and placed every tick.
 local function apply_game_layout()
+    local token = native.ui_layout_token and native.ui_layout_token() or nil
+    local rev = uis.layout_rev
+    local seen = uis.layout_seen
+    if token and seen and seen[1] == rev and seen[2] == token then return end
     local lay = layout_get()
-    if not next(lay) or not native.ui_can_move_windows() then return end
+    if not next(lay) or not native.ui_can_move_windows() then
+        uis.layout_seen = {rev, token}
+        return
+    end
     for _, w in ipairs(uis.windows_now()) do
         local e = w.movable and lay['game:' .. w.name]
         if e then
@@ -730,6 +741,13 @@ local function apply_game_layout()
             uis.win_frame = nil
         end
     end
+    -- the token of what is there now: placing a window changes its frame only, which the token leaves out
+    uis.layout_seen = {rev, native.ui_layout_token and native.ui_layout_token() or nil}
+end
+
+-- A new session or game: the windows are placed again (the game may have rebuilt them).
+function kernel.layout_touch()
+    uis.layout_rev = uis.layout_rev + 1
 end
 
 local function save_layout()
@@ -2446,7 +2464,7 @@ local function make_ui(mod)
         local lay = layout_get()
         local e = lay[key]
         if not e then e = {}; lay[key] = e end
-        if e.open ~= open then e.open = open; layout_dirty = true end
+        if e.open ~= open then e.open = open; layout_dirty = true; uis.layout_rev = uis.layout_rev + 1 end
     end
     function ui.show_panel(id, open)
         local p = panels[id] or {}

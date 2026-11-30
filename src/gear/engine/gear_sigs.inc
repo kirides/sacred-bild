@@ -159,6 +159,7 @@ static const Sig::Entry kGearSigs[] = {
     {"merchantAddItem", "83 EC 14 53 56 8B 74 24 20 57 85 F6", 0, Sig::Take::Match, &Gear::Addr::merchantAddItem}, // 006D9DE0, 006D9B60
     {"itemGenerate", "6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 64 89 25 00 00 00 00 81 EC F8 00 00 00 D9 05 ?? ?? ?? ??", 0, Sig::Take::Match, &Gear::Addr::itemGenerate}, // 005D5080, 005D4FF0
     {"creatureUpdate", "64 A1 00 00 00 00 6A FF 68 ?? ?? ?? ?? 50 A1 ?? ?? ?? ?? 64 89 25 00 00 00 00 81 EC 30 02 00 00", 0, Sig::Take::Match, &Gear::Addr::creatureUpdate}, // 005375C0, 00537430
+    {"weatherUpdate", "64 A1 00 00 00 00 6A FF 68 ?? ?? ?? ?? 50 64 89 25 00 00 00 00 81 EC 90 00 00 00 53 55 56 57 8B F1", 0, Sig::Take::Match, &Gear::Addr::weatherUpdate}, // 0041A4F0, 0041A4D0
     {"cObjectFX_setup", "64 A1 00 00 00 00 6A FF 68 ?? ?? ?? ?? 50 64 89 25 00 00 00 00 56 8B F1", 0, Sig::Take::Match, &Gear::Addr::cObjectFX_setup}, // 005A0C50, 005A0BC0
     {"particleMgr_add", "83 EC 0C 53 55 56 8B E9 57 89 6C 24 18", 0, Sig::Take::Match, &Gear::Addr::particleMgr_add}, // 007CB830, 007CB110
     {"particleMgr_update", "56 8B F1 E8 ?? ?? ?? ?? 8B 44 24 08 8B 4E 18 25 FF FF 00 00 8D 04 81 8B 08 85 C9 74 0A 8B 44 24 0C 8B 11 50 FF 52 08", 0, Sig::Take::Match, &Gear::Addr::particleMgr_update}, // 007CC080, 007CB960

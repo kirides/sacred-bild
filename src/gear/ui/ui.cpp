@@ -2545,6 +2545,37 @@ bool Ui::textSize(uint16_t font, const std::wstring& text, int& width, int& heig
     return f && !text.empty() && measure(f, text.c_str(), width, height);
 }
 
+uint32_t Ui::layoutToken()
+{
+    uint32_t h = 2166136261u;
+    auto mix = [&h](uint32_t v) { h = (h ^ v) * 16777619u; };
+    findBild();
+    float bounds[4] = {0, 0, 0, 0};
+    mix(g_screenBounds && g_screenBounds(bounds) ? 1u : 0u);
+    for (const float b : bounds)
+    {
+        uint32_t bits;
+        std::memcpy(&bits, &b, sizeof bits);
+        mix(bits);
+    }
+    float fx = 0, fy = 0;
+    mix(g_getWindowFrame && g_getWindowFrame(0, &fx, &fy) ? 1u : 0u);
+    const uintptr_t m = manager();
+    for (int slot = 0; slot < kWindowSlots; ++slot)
+    {
+        if (const uintptr_t w = windowAt(m, slot))
+        {
+            mix(static_cast<uint32_t>(slot) + 1);
+            mix(static_cast<uint32_t>(readOr<int32_t>(w + 0x24, 0)));
+            mix(static_cast<uint32_t>(readOr<int32_t>(w + 0x28, 0)));
+            mix(static_cast<uint32_t>(readOr<int16_t>(w + 0x2C, 0)));
+            mix(static_cast<uint32_t>(readOr<int16_t>(w + 0x2E, 0)));
+            mix(visible(w) ? 1u : 0u);
+        }
+    }
+    return h;
+}
+
 std::vector<Ui::WindowInfo> Ui::windows()
 {
     std::vector<WindowInfo> out;

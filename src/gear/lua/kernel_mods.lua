@@ -3213,6 +3213,7 @@ function kernel.savegame.poll()
         kernel.savegame.each(kernel.savegame.enter)
         if native.buff_clear then native.buff_clear() end
         kernel.dispatch('savegame.changed', kind, kernel.savegame.scope, number)
+        kernel.layout_touch()
     end
 end
 
@@ -3372,8 +3373,36 @@ function uis.chat_publish()
     C.tick = C.tick + 1
 end
 
--- One in-game frame: sessions, pipes, timers, the frame handlers, then the draw handlers; the frame's drawing is
--- published at the end.
+-- The simulation tick: the game's world changes (kills, creatures made, equipment, stats, buffs) and the mods' 'simulation.tick' handlers
+-- run 10 times a second of real time, apart from the UI tick (kernel.tick: every frame, input and drawing). The engine's own creature updates run at
+-- most 10 times a second too, so a poll of its lists at the frame rate (hundreds a second at a very high fps) found the same state again
+-- and again. The tick is a step of at least 0.1 s of frames, never several in one frame (a long frame is one tick of that length).
+kernel.sim = {acc = 0, STEP = 0.1, ticks = 0}
+function kernel.sim.run(dt, pr)
+    local sim = kernel.sim
+    sim.acc = sim.acc + dt
+    if sim.acc < sim.STEP then return end
+    local step = sim.acc
+    sim.acc = 0
+    sim.ticks = sim.ticks + 1
+    kernel.poll_kills()
+    if pr then pr.mark('kernel.poll_kills') end
+    kernel.poll_created()
+    if pr then pr.mark('kernel.poll_created') end
+    kernel.poll_equip()
+    if pr then pr.mark('kernel.poll_equip') end
+    kernel.poll_recalc()
+    if pr then pr.mark('kernel.poll_recalc') end
+    kernel.boss.poll()
+    if pr then pr.mark('kernel.boss.poll') end
+    kernel.buffs.poll()
+    if pr then pr.mark('kernel.buffs.poll') end
+    kernel.dispatch('simulation.tick', step)
+    if pr then pr.mark('dispatch.simulation') end
+end
+
+-- One in-game frame (the UI tick): sessions, input, pipes, timers, the frame handlers, then the draw handlers; the frame's drawing is
+-- published at the end. The world's pollers are in kernel.sim.run.
 function kernel.tick(dt)
     local pr = kernel.prof
     kernel.zones.pump()
@@ -3395,18 +3424,7 @@ function kernel.tick(dt)
     if pr then pr.mark('poll_saves') end
     uis.chat_poll()
     if pr then pr.mark('uis.chat_poll') end
-    kernel.poll_kills()
-    if pr then pr.mark('kernel.poll_kills') end
-    kernel.poll_created()
-    if pr then pr.mark('kernel.poll_created') end
-    kernel.poll_equip()
-    if pr then pr.mark('kernel.poll_equip') end
-    kernel.poll_recalc()
-    if pr then pr.mark('kernel.poll_recalc') end
-    kernel.boss.poll()
-    if pr then pr.mark('kernel.boss.poll') end
-    kernel.buffs.poll()
-    if pr then pr.mark('kernel.buffs.poll') end
+    kernel.sim.run(dt, pr)
     kernel.poll_mp(dt)
     if pr then pr.mark('kernel.poll_mp') end
     poll_pipes()

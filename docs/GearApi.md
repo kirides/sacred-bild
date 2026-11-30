@@ -119,7 +119,8 @@ of `gear.config` (declare your own with `---@type {my_setting: number}` on a loc
 | Value | |
 |---|---|
 | `'load'` | All mods are loaded. |
-| `'frame'` | Every in-game frame. |
+| `'frame'` | Every in-game frame (the UI tick: input, windows, drawing; hundreds a second at a very high fps). |
+| `'simulation.tick'` | The game's world, 10 times a second of real time whatever the frame rate: `(dt)`, the seconds since the last one (0.1 or more after a long frame). Poll the world here (creatures, items, health) instead of in `frame`. Not run in the menus. |
 | `'draw'` | After the frame handlers, to draw the UI. |
 | `'idle'` | Automation only: every 50 ms in the menus. |
 | `'unload'` | The player switched this mod off in the mod manager: clean up (handlers, timers and the rest are dropped after it). |
@@ -164,10 +165,10 @@ of `gear.config` (declare your own with `---@type {my_setting: number}` on a loc
 | `'rune.usable'` | A hero type is checked for the class mask of an ability (reading a rune): `(type, ability, vanilla)`; return true or false, or nil to leave it. |
 | `'pfx.select'` | An art or spell is making an effect (the engine sets up an effect object of type `fx`): `(ctx)`, see `GearPfxContext`; return the id of a `gear.pfx` variant to use, or nil for the engine's own look. Asked for every effect while a handler exists, so keep it short. |
 | `'item.use'` | A potion is drunk: `(e)`, see `GearItemUse`; return `'consume'` (no effect, the potion is used up as ever), `'keep'` (no effect, the potion stays; the drinking sound plays) or nil (the engine's effect). Not asked while Lua code itself runs, so a drink a mod starts (`creature:drink_potion`) has the engine's effect. |
-| `'item.equip'` | A creature put an item on (any hero, mercenary or monster: the equipment window, a double click, the weapon keys, the engine giving a creature its gear): `(e)`, see `GearEquipChange`. Delivered on the next tick, in the order it happened; equipping over a worn item raises `item.unequip` for the old one first. |
+| `'item.equip'` | A creature put an item on (any hero, mercenary or monster: the equipment window, a double click, the weapon keys, the engine giving a creature its gear): `(e)`, see `GearEquipChange`. Delivered on the next simulation tick (within 0.1 s), in the order it happened; equipping over a worn item raises `item.unequip` for the old one first. |
 | `'item.unequip'` | A creature took an item off (it goes to the backpack, the cursor or the ground, or is replaced): `(e)`, see `GearEquipChange`. |
-| `'creature.stats'` | The engine worked out a creature's combat values anew (a change of items, a level, a buff, a loaded savegame that restored its equipment): `(e)`, see `GearCreatureStats`. Delivered on the next tick, once per creature however often it happened. |
-| `'creature.created'` | The engine's own code created a creature (a sector filled with its spawn table, a script, a respawn): `(e)`, see `GearCreatureCreated`. Delivered on the next tick, so the creature is complete. Not for creatures `gear.world.spawn` makes, nor for those a savegame loads. |
+| `'creature.stats'` | The engine worked out a creature's combat values anew (a change of items, a level, a buff, a loaded savegame that restored its equipment): `(e)`, see `GearCreatureStats`. Delivered on the next simulation tick (within 0.1 s), once per creature however often it happened. |
+| `'creature.created'` | The engine's own code created a creature (a sector filled with its spawn table, a script, a respawn): `(e)`, see `GearCreatureCreated`. Delivered on the next simulation tick (within 0.1 s), so the creature is complete. Not for creatures `gear.world.spawn` makes, nor for those a savegame loads. |
 | `'creature.ability'` | The creature AI picks the ability (skill or spell id) a creature uses; a handler may return another id. |
 | `'level.factor'` | The engine asks for the integer factor of a level (a hook inside its own code; the first handler that returns a number answers). |
 
@@ -382,6 +383,7 @@ Forms:
 
 - `fun(event: 'load', fn: fun()): GearHandler`
 - `fun(event: 'frame', fn: fun(dt: number)): GearHandler`
+- `fun(event: 'simulation.tick', fn: fun(dt: number)): GearHandler`
 - `fun(event: 'draw', fn: fun(state: GearUiState)): GearHandler`
 - `fun(event: 'idle', fn: fun()): GearHandler`
 - `fun(event: 'unload', fn: fun()): GearHandler`
