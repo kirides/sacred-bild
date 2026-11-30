@@ -9,6 +9,7 @@
 #include <windows.h>
 
 #include <atomic>
+#include <cmath>
 #include <memory>
 #include <cstdio>
 #include <mutex>
@@ -62,7 +63,7 @@ namespace
 
     // Orientation (flag 2, floats 11..19): the bone's own matrix is not how a held weapon is oriented (it stays yaw-like through a swing), so the direction comes from the carrier's weapon bone
     // (heldOrientation below). Models with authored bones (weapon_fx01..03) need no direction.
-    bool boneFrame(void* item, const char* bone, float pos[3], float rot[9])
+    bool boneFrame(void* item, const char* bone, float pos[3], float rot[9], int flags = 3)
     {
         static const HMODULE granny = GetModuleHandleA("granny.dll");
         static const auto findBone = granny ? reinterpret_cast<GetBoneIndexFn>(GetProcAddress(granny, "_GrannyGetBoneIndexFromName@16")) : nullptr;
@@ -80,7 +81,7 @@ namespace
             {
                 return false;
             }
-            getState(a, b, index, 3, state);
+            getState(a, b, index, flags, state);
         }
         __except (EXCEPTION_EXECUTE_HANDLER)
         {
@@ -145,7 +146,7 @@ namespace
     }
 
     // The orientation the item is held in: the matrix of the carrier's weapon bone that is nearest to the item's grip. False when the item has no carrier (lying on the ground: its own matrix stays).
-    bool heldOrientation(uint32_t itemId, const float grip[3], float rot[9])
+    bool heldOrientation(uint32_t itemId, const float grip[3], float rot[9], float hand[3])
     {
         const uint32_t carrier = carrierOf(itemId, grip[0], grip[1]);
         const uintptr_t creature = carrier ? World::objectAddress(carrier) : 0;
@@ -170,6 +171,10 @@ namespace
                 for (int k = 0; k < 9; ++k)
                 {
                     rot[k] = r[k];
+                }
+                for (int k = 0; k < 3; ++k)
+                {
+                    hand[k] = p[k];
                 }
             }
         }
@@ -206,7 +211,16 @@ namespace
             }
             // `offset` is in the frame of the weapon bone the item is held by: the matrix's rows are that bone's axes in the world, so the offset is a sum of rows. It turns with the item through a swing
             // (checked on a gladiator's swinging hammer). An item with no carrier (lying on the ground) uses its own bone's matrix.
-            heldOrientation(id, b, rot);
+            float hand[3] = {0, 0, 0};
+            const bool held = heldOrientation(id, b, rot, hand);
+            if (held && fx.bone == "__Root")
+            {
+                // the item's root is not where the hand holds it (a spear's model origin lies 20 units off): the offsets start at the carrier's weapon bone, which is the grip
+                for (int k = 0; k < 3; ++k)
+                {
+                    b[k] = hand[k];
+                }
+            }
             const float ox = fx.offset[0], oy = fx.offset[1], oz = fx.offset[2];
             const float px = b[0] + ox * rot[0] + oy * rot[3] + oz * rot[6];
             const float py = b[1] + ox * rot[1] + oy * rot[4] + oz * rot[7];
@@ -214,7 +228,6 @@ namespace
             const float wx = px, wy = py, wz = pz;
             if (g_debug.load() > 0)
             {
-                g_debug.fetch_sub(1);
                 LOG("ItemFx: item {} type {} bone {} at {} {} {}", id, type, fx.bone, wx, wy, wz);
             }
             const uint64_t key = (static_cast<uint64_t>(id) << 8) | static_cast<uint64_t>(i & 0xFF);
@@ -308,5 +321,5 @@ ItemFx::Stats ItemFx::stats()
 
 void ItemFx::setDebug(bool on)
 {
-    g_debug.store(on ? 12 : 0);
+    g_debug.store(on ? 1000000 : 0);
 }

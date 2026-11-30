@@ -124,8 +124,9 @@ name table at `0x8E7200`); only models authored with effects have them, a plain 
   swinging hammer). Where the direction comes from: the engine attaches an item's model to a bone of its carrier's skeleton (`GrannyAttachSequence`, ENG `0x44C670`, from `0x555300`: `Bone_weapon_01`, or `Bone_weapon_02` in the
   carrying state), the item's own Granny state does not follow that attachment in its orientation (the engine's bone call `0x44CA30` copies only the position anyway), but the carrier's weapon bone does: `GrannyGetBoneState`
   (5 arguments) takes a flag word that selects what it writes (1 the position, floats 8 to 10, in the 3D world; 2 an orientation as a 3x3 matrix, floats 11 to 19, **one axis of the bone per row**; 4 a quaternion; 8 the scale;
-  0x100 the pose relative to the parent). Gear finds the carrier (the creature near the item whose equipment words, creature `+0x1A4`, name it), takes the weapon bone nearest to the grip and adds
-  `offset.x * row0 + offset.y * row1 + offset.z * row2` to the grip. An item that lies on the ground has no carrier and uses its own matrix.
+  0x100 the pose relative to the parent). Gear finds the carrier (the creature near the item whose equipment words, creature `+0x1A4`, name it), takes the weapon bone nearest to the item's root and adds
+  `offset.x * row0 + offset.y * row1 + offset.z * row2` to that bone's position (the hand: a spear's model origin lies about 24 units from it). An item that lies on the ground has no carrier and uses its own matrix.
+* **Limits:** a weapon that is aimed (a spear pointed at its target) is not held along a fixed axis of the weapon bone, so an effect along such a weapon is only right in some poses; swords, a hammer and a bow held in the hand follow their bone.
 * **Which axis is the blade?** That depends on the model. For the dwarf warhammer the shaft runs along **+z** from the grip (0) to the end of the head (about 46 world units). To find it for another model, give it
   one coloured emitter on each of `+x`, `+y`, `+z` at 30 units, put it in a creature's hand (`creature:carry`) and look: the marker on the blade's side is the axis. Models made with effects (the game's fire weapons) have
   `weapon_fx01` to `weapon_fx03` at the right places and need no offsets; a bone the model lacks shows nothing (`gear.pfx.item_effect_stats().no_bone` counts it).
