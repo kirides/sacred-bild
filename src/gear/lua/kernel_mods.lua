@@ -3385,6 +3385,7 @@ function kernel.sim.run(dt, pr)
     local step = sim.acc
     sim.acc = 0
     sim.ticks = sim.ticks + 1
+    if pr then pr.sim_begin() end
     kernel.poll_kills()
     if pr then pr.mark('kernel.poll_kills') end
     kernel.poll_created()
@@ -3399,6 +3400,7 @@ function kernel.sim.run(dt, pr)
     if pr then pr.mark('kernel.buffs.poll') end
     kernel.dispatch('simulation.tick', step)
     if pr then pr.mark('dispatch.simulation') end
+    if pr then pr.sim_end() end
 end
 
 -- One in-game frame (the UI tick): sessions, input, pipes, timers, the frame handlers, then the draw handlers; the frame's drawing is

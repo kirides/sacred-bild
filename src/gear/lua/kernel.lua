@@ -55,7 +55,25 @@ if os.getenv('SACREDGEAR_PROF') then
         end
     end
     P.lastkb = 0
-    function P.begin() P.last = clock(); P.lastkb = collectgarbage('count') end
+    -- Per-mod attribution (PROFM lines): the time each mod's own code (without the calls it makes into other mods' handlers) spent in the
+    -- last report window, by category, and per tick: a frame (the UI tick: the `frame` and `draw` handlers, timers, tasks, net handlers ...) or a
+    -- simulation tick ('simulation.tick', 10 per second). A mod's cost of one frame is the sum of everything of the mod in that frame.
+    P.child = 0                       -- time of the calls that finished inside the call that runs now
+    P.win = {}                        -- mod id -> {category = seconds, n = {category = calls}, fmax, smax, top = {what = seconds}}
+    P.frames, P.sims, P.frame_t, P.frame_max, P.sim_t, P.sim_max = 0, 0, 0, 0, 0, 0
+    P.fsum, P.ssum, P.insim = {}, {}, false
+    P.wph = {}                        -- tick phase -> {n, t, max} of the window
+    local CAT = {frame = 'frame', draw = 'draw', ['simulation.tick'] = 'sim', timer = 'timer', task = 'task', pipe = 'pipe', net = 'net', key = 'input',
+        input = 'input', menu = 'input', page = 'ui', idle = 'idle'}
+    local function category(what)
+        return CAT[what] or CAT[what:match('^[^ ]+') or ''] or 'other'
+    end
+    local function wmod(id)
+        local w = P.win[id]
+        if not w then w = {n = {}, fmax = 0, smax = 0, top = {}}; P.win[id] = w end
+        return w
+    end
+    function P.begin() local c = clock(); P.last = c; P.frame_t0 = c; P.lastkb = collectgarbage('count') end
     function P.mark(name)
         local t = clock()
         local r = rec(P.ph, name)
@@ -65,7 +83,17 @@ if os.getenv('SACREDGEAR_PROF') then
         P.lastkb = kb
         r.n = r.n + 1; r.t = r.t + d
         if d > r.max then r.max = d end
+        local w = rec(P.wph, name)
+        w.n = w.n + 1; w.t = w.t + d
+        if d > w.max then w.max = d end
         P.last = t
+    end
+    -- A call into a mod's code starts (open) and ends (close): `what` names it like the handler's event. Calls nest (a handler that emits an
+    -- event runs other mods' handlers): the nested time is taken off the outer call in the per-mod windows (the cumulative `ev` lines stay inclusive).
+    function P.open()
+        local saved = P.child
+        P.child = 0
+        return saved, clock(), collectgarbage('count')
     end
     function P.event(mod, what, d, kb0)
         local m = P.ev[mod.id]; if not m then m = {}; P.ev[mod.id] = m end
@@ -75,23 +103,85 @@ if os.getenv('SACREDGEAR_PROF') then
         r.n = r.n + 1; r.t = r.t + d
         if d > r.max then r.max = d end
     end
+    function P.close(mod, what, saved, t0, kb0)
+        local d = clock() - t0
+        local excl = d - P.child
+        if excl < 0 then excl = 0 end
+        P.child = saved + d
+        P.event(mod, what, d, kb0)
+        local id = mod.id
+        local w, cat = wmod(id), category(what)
+        w[cat] = (w[cat] or 0) + excl
+        w.n[cat] = (w.n[cat] or 0) + 1
+        w.top[what] = (w.top[what] or 0) + excl
+        P.fsum[id] = (P.fsum[id] or 0) + excl
+        if P.insim then P.ssum[id] = (P.ssum[id] or 0) + excl end
+    end
+    -- The simulation tick (kernel.sim.run) starts and ends.
+    function P.sim_begin() P.insim = true; P.sim_t0 = clock() end
+    function P.sim_end()
+        P.insim = false
+        local d = clock() - P.sim_t0
+        P.sims = P.sims + 1; P.sim_t = P.sim_t + d
+        if d > P.sim_max then P.sim_max = d end
+        for id, v in pairs(P.ssum) do
+            local w = wmod(id)
+            if v > w.smax then w.smax = v end
+            P.ssum[id] = nil
+        end
+    end
     function P.memtick()
         local c, M = collectgarbage('count'), P.mem
         M.n = M.n + 1
         if c > M.last then M.grow = M.grow + (c - M.last) else M.shrink = M.shrink + (M.last - c) end
         M.last = c
         if c > M.max then M.max = c end
+        local d = clock() - P.frame_t0
+        P.frames = P.frames + 1; P.frame_t = P.frame_t + d
+        if d > P.frame_max then P.frame_max = d end
+        for id, v in pairs(P.fsum) do
+            local w = wmod(id)
+            if v > w.fmax then w.fmax = v end
+            P.fsum[id] = nil
+        end
     end
+    local function ms(x) return (x or 0) * 1000 end
+    local function role()
+        local i = native.mp_info and native.mp_info()
+        if not i or not i.network then return 'single' end
+        return i.is_host and 'host' or 'client'
+    end
+    local CATS = {'frame', 'draw', 'sim', 'timer', 'task', 'net', 'pipe', 'input', 'ui', 'other', 'idle'}
     function P.dump()
         local t = clock()
         if t < P.report_at then return end
-        P.report_at = t + 5
+        local win = t - (P.window_t0 or (t - 5))
+        P.window_t0, P.report_at = t, t + 5
         local M = P.mem
         native.log(('PROFL|%.3f|mem|%d|%.1f|%.1f|%.1f|%.1f'):format(t, M.n, M.last, M.max, M.grow, M.shrink))
         for k, r in pairs(P.nat) do if r.n > 0 then native.log(('PROFL|%.3f|nat|%s|%d|%.4f|%.4f'):format(t, k, r.n, r.t * 1000, r.max * 1000)) end end
         for k, r in pairs(P.ph) do native.log(('PROFL|%.3f|ph|%s|%d|%.4f|%.4f|%.1f'):format(t, k, r.n, r.t * 1000, r.max * 1000, r.kb or 0)) end
         for id, m in pairs(P.ev) do for k, r in pairs(m) do native.log(('PROFL|%.3f|ev|%s/%s|%d|%.4f|%.4f|%.1f'):format(t, id, k, r.n, r.t * 1000, r.max * 1000, r.kb or 0)) end end
         for id, m in pairs(P.nm) do for k, r in pairs(m) do native.log(('PROFL|%.3f|nm|%s/%s|%d|%.4f|0'):format(t, id, k, r.n, r.t * 1000)) end end
+        -- The window since the last report (tools/gear_prof_report.py reads these):
+        --   PROFM|time|hdr|role|window s|frames|frame ms (all)|worst frame ms|sim ticks|sim ms (all)|worst sim ms
+        --   PROFM|time|mod|id|frame|draw|sim|timer|task|net|pipe|input|ui|other|idle|total ms|worst frame ms|worst sim ms|calls|top (what=ms ...)
+        --   PROFM|time|ph|name|calls|total ms|worst ms     (the kernel's tick phases)
+        native.log(('PROFM|%.3f|hdr|%s|%.3f|%d|%.3f|%.3f|%d|%.3f|%.3f'):format(t, role(), win, P.frames, ms(P.frame_t), ms(P.frame_max), P.sims, ms(P.sim_t), ms(P.sim_max)))
+        for id, w in pairs(P.win) do
+            local total, calls, cols = 0, 0, {}
+            for i, c in ipairs(CATS) do total = total + (w[c] or 0); cols[i] = ('%.3f'):format(ms(w[c])) end
+            for _, n in pairs(w.n) do calls = calls + n end
+            local tops = {}
+            for what, v in pairs(w.top) do tops[#tops + 1] = {what, v} end
+            table.sort(tops, function(a, b) return a[2] > b[2] end)
+            local text = {}
+            for i = 1, math.min(3, #tops) do text[i] = ('%s=%.3f'):format((tops[i][1]:gsub('[|=%s]', '_')), ms(tops[i][2])) end
+            native.log(('PROFM|%.3f|mod|%s|%s|%.3f|%.3f|%.3f|%d|%s'):format(t, id, table.concat(cols, '|'), ms(total), ms(w.fmax), ms(w.smax), calls, table.concat(text, ' ')))
+        end
+        for k, r in pairs(P.wph) do native.log(('PROFM|%.3f|ph|%s|%d|%.4f|%.4f'):format(t, k, r.n, ms(r.t), ms(r.max))) end
+        P.win, P.wph = {}, {}
+        P.frames, P.sims, P.frame_t, P.frame_max, P.sim_t, P.sim_max = 0, 0, 0, 0, 0, 0
     end
 end
 
@@ -137,10 +227,10 @@ local function call(mod, what, fn, ...)
     current = mod
     native.reset_budget()
     local pr = kernel.prof
-    local t0 = pr and pr.clock()
-    local kb0 = pr and collectgarbage('count')
+    local saved, t0, kb0
+    if pr then saved, t0, kb0 = pr.open() end
     local ok, result = xpcall(fn, traceback, ...)
-    if pr then pr.event(mod, what, pr.clock() - t0, kb0) end
+    if pr then pr.close(mod, what, saved, t0, kb0) end
     current = previous
     if not ok then
         mod.errors = mod.errors + 1

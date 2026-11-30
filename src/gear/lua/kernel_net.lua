@@ -371,6 +371,7 @@ end
 function channel_mt:on(fn)
     assert(type(fn) == 'function', 'fn must be a function')
     self.handlers[#self.handlers + 1] = fn
+    if kernel.prof then self.owners = self.owners or {}; self.owners[fn] = current end   -- the profiler attributes the handler to the mod that set it
     return fn
 end
 function channel_mt:off(fn)
@@ -499,7 +500,11 @@ end
 function N.dispatch_message(ch, slot, payload)
     local from = player_of(slot)
     for _, fn in ipairs({unpack(ch.handlers)}) do
+        local pr = kernel.prof
+        local saved, t0, kb0
+        if pr then saved, t0, kb0 = pr.open() end
         local ok, err = pcall(fn, from, payload)
+        if pr then pr.close(ch.owners and ch.owners[fn] or {id = '(kernel)'}, 'net ' .. ch.name, saved, t0, kb0) end
         if not ok then log('gear.net: handler of %s failed: %s', ch.name, tostring(err)) end
     end
 end

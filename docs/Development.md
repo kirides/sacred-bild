@@ -119,6 +119,22 @@ Reverse engineering helpers (how addresses and offsets were found):
 | `tools/re/scan_res.py` | Every instruction that uses a 1024x768-related constant |
 | `tools/sigs/check_rets.py <address>...` | `ret` sizes, i.e. stack argument counts |
 | `tools/re/profile_report.py <SacredBild-profile.txt>` | Names the hot spots of a `[Debug] Profiler` profile |
+| `tools/gear_prof_report.py <SacredGear.log>...` | Per-mod time (frame, draw, `simulation.tick`, timers, tasks, net handlers ...) from a log written with `SACREDGEAR_PROF` set, see [Per-mod profiling](#per-mod-profiling) |
+
+## Per-mod profiling
+
+Start the game with the environment variable `SACREDGEAR_PROF` set (any value; `nogc` also stops Lua's garbage collector). Without it the
+profiler does not exist: the kernel pays one nil test per handler call and the native side one bool test per scope.
+
+Every 5 s Gear writes the cumulative counters of the older profiler (`PROFC` native scopes, `PROFL` per native / handler / tick phase)
+and, new, the window since the last report as `PROFM` lines: one header (role `single` / `host` / `client`, frames, simulation ticks, the kernel
+tick's total and worst time), one line per mod and one per kernel tick phase. A mod line holds the mod's own time (the time of the handlers it
+triggers in other mods is theirs, not its) split into `frame`, `draw`, `sim` (`simulation.tick`), `timer`, `task`, `net` (`gear.net` channel
+handlers), `pipe`, `input` (keys, menus), `ui` (panel pages), `other` (all other events) and `idle`, the worst frame and worst simulation tick of the
+mod, and its costliest handlers. `python tools/gear_prof_report.py SacredGear.log [--last N] [--phases] [--csv]` adds the windows up and prints a table
+(ms per second of play, per frame, per simulation tick); give it the logs of the host and of a client to compare them. What is not counted: the native
+side of a mod's RmlUi document renders (they are in the `PROFC` lines), and `gear.mp` channel messages (they reach the mods' own handlers, which are counted).
+Tests without the game: `SACREDGEAR_PROF=1 luajit src/gear/tests/prof_test.lua`.
 
 ## Game-launch lock
 

@@ -153,7 +153,11 @@ local function run_tasks()
             current = t.mod
             running_task = t
             native.reset_budget()
+            local pr = kernel.prof
+            local saved, t0, kb0
+            if pr then saved, t0, kb0 = pr.open() end
             local ok, err = coroutine.resume(t.co, arg)
+            if pr then pr.close(t.mod, 'task', saved, t0, kb0) end
             running_task = nil
             current = previous
             if not ok then
