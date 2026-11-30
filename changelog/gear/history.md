@@ -1,3 +1,7 @@
+## v0.20.1 (2026-11-30)
+
+- Fixed: with Sacred ReBorn, clicking the arrows or the buy button on the combo master's Runen page crashed the game. Gear's hooks of the ability lookups left a stack slot ReBorn's own code reads with garbage; calls from ReBorn's appended code now go straight to the engine.
+
 ## v0.20.0 (2026-11-28)
 
 - New: `gear.sets` makes item sets with bonuses for two, three, four ... worn pieces, like the game's own set items. A set lists item types (the game's or a mod's own made with `gear.inv.define_type`) and the bonuses by piece count (resistances, damage, factors, speeds, an overlay); the bonuses of the lower tiers stay while a higher one is reached. A panel beside the item tooltip names the set and lists its pieces (the worn ones green) and bonuses (the reached ones green). The bonuses hold through taking items off, savegames and reloads and never stack.

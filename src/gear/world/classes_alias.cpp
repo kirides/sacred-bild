@@ -113,13 +113,31 @@ namespace
         return recordAt(which, it->second.index);
     }
 
-    uint8_t* __cdecl hookLookup1(int16_t id)
+    // The engine's code ends at 0x890000 (.text). ReBorn calls both lookups from code it appended to the exe (in .rsrc, 0x1AC7ED7 ...) and reads
+    // a stack slot below its own frame afterwards (0x580610's `this` at [esp+0x1C] after `sub esp, 0x78`), which only still holds the value from earlier
+    // when the calls below it use little stack: a hook of ours that goes deeper makes it read garbage (the combo master's page crashed the game).
+    // Such calls go straight to the engine's function (aliases are for the game's own handlers).
+    #define kEngineCodeEnd 0x890000
+
+    uint8_t* __cdecl lookup1Impl(int16_t id)
     {
         if (uint8_t* r = aliasRecord(id, 1))
         {
             return r;
         }
         return g_origLookup1(id);
+    }
+
+    __declspec(naked) uint8_t* __cdecl hookLookup1(int16_t id)
+    {
+        __asm
+        {
+            cmp dword ptr [esp], kEngineCodeEnd
+            jae direct
+            jmp lookup1Impl
+        direct:
+            jmp dword ptr [g_origLookup1]
+        }
     }
 
     uint16_t artInFlight(const void* hero)
@@ -188,12 +206,16 @@ namespace
     {
         __asm
         {
+            cmp dword ptr [esp], kEngineCodeEnd
+            jae direct
             push dword ptr [esp]
             push dword ptr [esp + 8]
             push esi
             call lookup2Impl
             add esp, 12
             ret
+        direct:
+            jmp dword ptr [g_origLookup2]
         }
     }
 
