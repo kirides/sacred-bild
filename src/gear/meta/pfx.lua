@@ -200,7 +200,7 @@ function GearPfx.refresh(creature) end
 ---@field item integer|integer[] The item type, or a list of types, that carry it (the game's own and `gear.inv.define_type` ones).
 ---@field emitter integer A `gear.pfx.emitter` id.
 ---@field bone? string The bone of the item's model the emitter sits at (default `'__Root'`, which every model has, the origin of the model: a weapon's grip). Models made with effects (the game's fire weapons) also have `'weapon_fx01'` to `'weapon_fx03'`, `'weapon_gl01'` and `'weapon_gm01'`. A bone the model does not have shows nothing (`item_effect_stats().no_bone` counts it).
----@field offset? {x: number?, y: number?, z: number?}|number[] Added to the bone's position in the bone's own axes, so it turns with the item through a swing (`x` runs along the shaft of a hammer, towards its head; find the axes of your model by placing a coloured emitter on each).
+---@field offset? {x: number?, y: number?, z: number?}|number[] Added to the bone's position in the world's axes (z up). It does not turn with the item: the engine gives a bone's position but not the direction a weapon is held in, so an effect cannot be spread along a blade unless the model has bones there.
 ---@field scale? number Multiplies the emitter's sizes and speeds (default 1).
 
 --- Puts an emitter on the model of every item of some types, like the game's own fire weapons: it sits at a bone of the item's model and moves with it, in the hand of a hero

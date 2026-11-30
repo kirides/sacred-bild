@@ -96,7 +96,7 @@ Two calls, for two kinds of effect.
 ```lua
 gear.pfx.emitter({id = 32, texture = 'PARTICLE_GLOW01.TGA', rate = 110, life = {0.15, 0.5}, size = {3, 9}, speed = {10, 45}, spread = 180, radius = 10, color_start = 0xE8F4FF, color_end = 0x2848FF})
 gear.pfx.item_effect({id = 'thunder', item = 6160, emitter = 32})                         -- every item of type 6160 (a hammer of the mod's own)
-gear.pfx.item_effect({id = 'glow', item = {6160, 6161}, emitter = 33, bone = 'weapon_fx02', offset = {z = 5}})   -- another bone, moved a little
+gear.pfx.item_effect({id = 'glow', item = {6160, 6161}, emitter = 33, bone = 'weapon_fx02', offset = {z = 5}})   -- another bone (a model made with effects has them), moved up a little
 ```
 
 **Around a creature** (`gear.pfx.attach` and `gear.pfx.bind`): an emitter follows a hero until detached, for an aura while a condition holds: a mist around the hero while four set pieces are worn.
@@ -120,10 +120,12 @@ name table at `0x8E7200`); only models authored with effects have them, a plain 
 * **Item effects hook that draw.** After the engine's own draw, for an item whose type has an effect Gear asks the same bone function and moves a *pinned emitter* (a carrier object like every
   `gear.pfx.emitter`) to the point. The emitter lives while it is placed (a quarter of a second without a draw ends it): an item that is taken off, out of view or gone has no effect, nothing is kept (no state
   in the savegame, no events, no polling), and every computer that has the mod draws the item, so other players see it without packets. Emitters are made on the engine's tick, never inside the draw.
-* `bone` defaults to `'__Root'` (the model's origin, a weapon's grip). The engine's own bone call (`0x44CA30`) copies only the position, but the Granny call under it (`GrannyGetBoneState`, 5 arguments)
-  takes a flag word that selects what it writes: 1 the position (floats 8 to 10 of the state, in the 3D world), 2 the bone's orientation as a 3x3 matrix (floats 11 to 19, one axis per column), 4 a quaternion, 8 the scale, 0x100 the pose
-  relative to the parent. Gear asks for 3, so `offset` is added in the bone's own axes and the effect turns with the item through a swing (measured on a gladiator's swinging hammer: the bolts follow the head). Which local
-  axis runs along the shaft depends on the model (for the dwarf warhammer +x, towards the head); a bone the model lacks shows nothing (`gear.pfx.item_effect_stats().no_bone` counts it).
+* `bone` defaults to `'__Root'` (the model's origin, a weapon's grip); `offset` is added in the world's axes (z up) and does **not** turn with the item. The engine's bone call (`0x44CA30`) copies only the position,
+  and the Granny call under it (`GrannyGetBoneState`, 5 arguments) takes a flag word that selects what it writes (1 the position, floats 8 to 10 of the state, in the 3D world; 2 an orientation as a 3x3 matrix, floats 11 to
+  19; 4 a quaternion; 8 the scale; 0x100 the pose relative to the parent). The orientation is a real, changing rotation, but it is **not** the way a weapon is held: tried on a gladiator's swinging hammer, read by rows and by
+  columns, from the item's own bone and from its carrier's `Bone_weapon_01` (the creature skeleton's weapon bone, which sits at the grip), none of them stays on the hammer through a swing. So an item effect has a position (the grip
+  and what is near it) and no axis: it cannot be spread along a blade or put on a hammer's head, unless the model has bones there. Models made with effects (the game's fire weapons) have `weapon_fx01` to `weapon_fx03` at the right
+  places, and with such a model an effect sits where the author put it; a bone the model lacks shows nothing (`gear.pfx.item_effect_stats().no_bone` counts it).
 * **Auras** (`attach`, `bind`, a set tier's `pfx`) follow the creature's 3D position, `height` above it. The attachment lives in an effect object, so a savegame load, a map change or the creature's end ends it. A bind
   (and a set tier's `pfx`) is compared with what is attached whenever the engine works a creature's values out anew (`creature.stats`: items on and off, a loaded savegame, a level), so the aura is back after a load and
   gone after the item is taken off, without polling. `gear.pfx.refresh(creature)` looks at a creature that was given gear with `creature:carry` (no event). A dead creature makes no new particles.

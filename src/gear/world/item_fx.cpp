@@ -58,6 +58,8 @@ namespace
     using GetBoneIndexFn = int(__stdcall*)(uint32_t a, uint32_t b, const char* name, int* out);
     using GetBoneStateFn = int(__stdcall*)(uint32_t a, uint32_t b, int index, int flags, float* out);
 
+    // Note on the orientation (flag 2, floats 11..19): it is a real, changing rotation, but it is not the way the item is held (tried against a gladiator's swinging hammer, read by rows and by columns,
+    // from the item's own bone and from the carrier's Bone_weapon_01: none stays on the hammer through a swing). Models with authored bones (weapon_fx01..03) need no direction.
     bool boneFrame(void* item, const char* bone, float pos[3], float rot[9])
     {
         static const HMODULE granny = GetModuleHandleA("granny.dll");
@@ -121,12 +123,10 @@ namespace
                 ++g_stats.noBone;
                 continue;
             }
-            // the offset is in the bone's own axes (the rows of its orientation), so it turns with the item through a swing
-            const float ox = fx.offset[0], oy = fx.offset[1], oz = fx.offset[2];
-            // the matrix's columns are the bone's axes in the world (checked on a swinging hammer: read as rows the effect sits on the wrong side of the hand)
-            const float px = b[0] + ox * rot[0] + oy * rot[1] + oz * rot[2];
-            const float py = b[1] + ox * rot[3] + oy * rot[4] + oz * rot[5];
-            const float pz = b[2] + ox * rot[6] + oy * rot[7] + oz * rot[8];
+            // `offset` is added in the world's axes (z up): the engine gives the position of a bone, but not the direction the item is held in (see the note at boneFrame)
+            const float px = b[0] + fx.offset[0];
+            const float py = b[1] + fx.offset[1];
+            const float pz = b[2] + fx.offset[2];
             const float wx = px, wy = py, wz = pz;
             if (g_debug.load() > 0)
             {
