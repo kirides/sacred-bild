@@ -13,6 +13,7 @@
 #include "world/buffs.h"
 #include "world/party.h"
 #include "patch.h"
+#include "world/item_fx.h"
 #include "world/pfx.h"
 #include "world/zones.h"
 #include "items/pickup.h"
@@ -78,6 +79,7 @@ bool Hooks::install()
     PotionPick::install();
     Shop::install();
     Pfx::install();
+    ItemFx::install();
     Zones::install();
     const bool committed = Patch::commit();
     // Site hooks write into the middle of functions (src/gear/sitehook.cpp); they are optional like mod drawing.

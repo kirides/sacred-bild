@@ -43,5 +43,6 @@ STORE_LUA RCDATA "lua/store.lua"
 KIT_LUA RCDATA "lua/kit.lua"
 NPC_LUA RCDATA "lua/npc.lua"
 SETS_LUA RCDATA "lua/sets.lua"
+_FXBIND_LUA RCDATA "lua/fxbind.lua"
 // The icon font of the mod UI (rml.cpp).
 GEARICONS_TTF RCDATA "res/GearIcons.ttf"

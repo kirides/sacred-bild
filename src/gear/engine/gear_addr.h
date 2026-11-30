@@ -463,6 +463,11 @@ namespace Gear::Addr
     inline Sacred::Thiscall<void(void* manager, uint32_t handle, float dt)> particleMgr_update{};
     inline Sacred::Global<void*> g_pParticleMgr{};
     inline Sacred::Thiscall<uint32_t(void* textures, const char* name)> textureMgr_find{};
+    // Items with effects on their own model (src/gear/world/item_fx.cpp). ENG 005BEE60: the item classes' draw (a virtual slot), thiscall (item, a, b), ret 8:
+    // the model (0x44B230), then its effects (0x5BEE90). ENG 0044CA30: thiscall (item, bone name, float out[3], flag), ret 0xC: Granny's state of a named bone
+    // of the item's model, its position in the model's space in `out`; false if the model has no such bone.
+    inline Sacred::Thiscall<void(void* item, void* a, void* b)> itemDraw{};
+    inline Sacred::Thiscall<uint8_t(void* item, const char* bone, float* out, uint8_t flag)> granny_boneState{};
     inline uintptr_t particle_drawSprites{};
     inline uintptr_t particle_drawGroundSprite{};
 

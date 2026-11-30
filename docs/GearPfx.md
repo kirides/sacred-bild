@@ -87,6 +87,60 @@ recoloured impacts. Effects whose owner chain reaches no creature (the engine's 
 
 The check is done only for the effect types a rule names (a rule without `fx` and a `pfx.select` handler ask for every effect, which is one Lua call per new effect).
 
+## Effects on items and heroes
+
+Two calls, for two kinds of effect.
+
+**On an item's own model** (`gear.pfx.item_effect`), like the game's fire weapons: the emitter sits at a bone of the item's model and moves with it, in a hero's hand, in a monster's, on the ground, in another player's hands.
+
+```lua
+gear.pfx.emitter({id = 32, texture = 'PARTICLE_GLOW01.TGA', rate = 110, life = {0.15, 0.5}, size = {3, 9}, speed = {10, 45}, spread = 180, radius = 10, color_start = 0xE8F4FF, color_end = 0x2848FF})
+gear.pfx.item_effect({id = 'thunder', item = 6160, emitter = 32})                         -- every item of type 6160 (a hammer of the mod's own)
+gear.pfx.item_effect({id = 'glow', item = {6160, 6161}, emitter = 33, bone = 'weapon_fx02', offset = {z = 5}})   -- another bone (a model made with effects has them), moved up a little
+```
+
+**Around a creature** (`gear.pfx.attach` and `gear.pfx.bind`): an emitter follows a hero until detached, for an aura while a condition holds: a mist around the hero while four set pieces are worn.
+
+```lua
+gear.sets.define({id = 'pest', pieces = {6161, 6162, 6163, 6164}, bonuses = {[4] = {stats = {resist_poison = 60}, pfx = {emitter = 31, height = 20}}}})
+gear.pfx.bind({id = 'bloodied', emitter = 31, when = function(c) return c:hp() < c:max_hp() * 0.3 end})   -- any condition, looked at whenever the creature's values change
+-- by hand: gear.pfx.attach(creature, emitter, {key = 'mymod:aura', height = 40}) and gear.pfx.detach(creature, 'mymod:aura')
+```
+
+### How the game does it
+
+The game has no data for item effects. Sacred.exe tests item ids (`0x428150` torch smoke for 5632 and 5633, `0x428190` whip for 3073, `0x4282F0` streaks for 4010 and 4092, `0x428360` worms for
+1771, `0x4283C0` the beam of 3072; each also accepts an item whose Weapon.pak record names one of those as its base item, record word `+0x24`). The item object's draw (`0x5BEE60`, a virtual slot of
+the item classes) draws the model and then the effects (`0x5BEE90`), which take their anchors from the model's skeleton: `0x44CA30(item, bone name, out, flag)` asks Granny for the bone's state, the
+position in the 3D world the particles live in. The bones are named in the model: `weapon_fx01` to `weapon_fx03`, `weapon_gl01`, `weapon_gm01`, `fx_streak01` to `fx_streak10` (indices 15 to 35 of the
+name table at `0x8E7200`); only models authored with effects have them, a plain weapon has `__Root`.
+
+### How Gear does it
+
+* **Item effects hook that draw.** After the engine's own draw, for an item whose type has an effect Gear asks the same bone function and moves a *pinned emitter* (a carrier object like every
+  `gear.pfx.emitter`) to the point. The emitter lives while it is placed (a quarter of a second without a draw ends it): an item that is taken off, out of view or gone has no effect, nothing is kept (no state
+  in the savegame, no events, no polling), and every computer that has the mod draws the item, so other players see it without packets. Emitters are made on the engine's tick, never inside the draw.
+* `bone` defaults to `'__Root'` (the model's origin, a weapon's grip). **`offset` is in the frame of the weapon bone the item is held by**, so it turns with the item through every swing (checked on a gladiator's
+  swinging hammer). Where the direction comes from: the engine attaches an item's model to a bone of its carrier's skeleton (`GrannyAttachSequence`, ENG `0x44C670`, from `0x555300`: `Bone_weapon_01`, or `Bone_weapon_02` in the
+  carrying state), the item's own Granny state does not follow that attachment in its orientation (the engine's bone call `0x44CA30` copies only the position anyway), but the carrier's weapon bone does: `GrannyGetBoneState`
+  (5 arguments) takes a flag word that selects what it writes (1 the position, floats 8 to 10, in the 3D world; 2 an orientation as a 3x3 matrix, floats 11 to 19, **one axis of the bone per row**; 4 a quaternion; 8 the scale;
+  0x100 the pose relative to the parent). Gear finds the carrier (the creature near the item whose equipment words, creature `+0x1A4`, name it), takes the weapon bone nearest to the item's root and adds
+  `offset.x * row0 + offset.y * row1 + offset.z * row2` to that bone's position (the hand: a spear's model origin lies about 24 units from it). An item that lies on the ground has no carrier and uses its own matrix.
+* **Limits:** a weapon that is aimed (a spear pointed at its target) is not held along a fixed axis of the weapon bone, so an effect along such a weapon is only right in some poses; swords, a hammer and a bow held in the hand follow their bone.
+* **Which axis is the blade?** That depends on the model. For the dwarf warhammer the shaft runs along **+z** from the grip (0) to the end of the head (about 46 world units). To find it for another model, give it
+  one coloured emitter on each of `+x`, `+y`, `+z` at 30 units, put it in a creature's hand (`creature:carry`) and look: the marker on the blade's side is the axis. Models made with effects (the game's fire weapons) have
+  `weapon_fx01` to `weapon_fx03` at the right places and need no offsets; a bone the model lacks shows nothing (`gear.pfx.item_effect_stats().no_bone` counts it).
+* **Auras** (`attach`, `bind`, a set tier's `pfx`) follow the creature's 3D position, `height` above it. The attachment lives in an effect object, so a savegame load, a map change or the creature's end ends it. A bind
+  (and a set tier's `pfx`) is compared with what is attached whenever the engine works a creature's values out anew (`creature.stats`: items on and off, a loaded savegame, a level), so the aura is back after a load and
+  gone after the item is taken off, without polling. `gear.pfx.refresh(creature)` looks at a creature that was given gear with `creature:carry` (no event). A dead creature makes no new particles.
+* **Multiplayer for auras.** `attach` and `detach` are packets on the channel `gear.fx` (the same rule as [the zones](GearZones.md#multiplayer-every-change-is-a-packet)): applied here, sent to the host, relayed to
+  everyone else; only the computer that simulates a hero (`creature:owned_here()`) decides its binds, the others draw the emitter on their copy of the creature. A player who joins later asks for it (`hi`, twice, a few
+  seconds after the game starts) and each computer sends back what it started. The mod, with the same emitter ids, has to run on every computer.
+* A bind with `who = 'all'` (or a set tier's `pfx`) also covers creatures that are no heroes and are simulated here: a boss with a unique weapon.
+
+Tests: `src/gear/examples/itemfx` (the hero's bow at five bones, a hammer in a gladiator's hands), `src/gear/examples/itempfx` (22 checks: attach, detach, bind, a set tier, a removed creature) and
+`src/gear/examples/mpitempfx` (two games on one computer, like `mpzones`: both heroes see both auras, a late joiner gets the earlier one, a detach reaches the other computer).
+
 ## Limits
 
 * The effects are local. In a network game the other players see the engine's own look.

@@ -1,3 +1,10 @@
+## v0.21.0 (2026-11-30)
+
+- New: `gear.pfx.item_effect` puts an emitter on the model of every item of some types, at a bone of the model (like the game's fire weapons): in a hand, on the ground, in another player's hands. It is drawn with the item and follows it through swings (offsets are in the frame of the hand's weapon bone, so an effect can run along a blade through a swing), so nothing is saved and every player with the mod sees it.
+- New: `gear.pfx.attach` makes an emitter follow a creature until `gear.pfx.detach`: a glow around a hero's weapon, an aura on a hero. In a network game every player sees it, also a player who joins later.
+- New: `gear.pfx.bind` keeps such an emitter on a creature while a condition holds: an item type worn (`item`) or a test of the mod's own (`when`). It looks at a creature whenever the engine works its values out anew, so the effect goes with the item and is back after loading a savegame, without polling.
+- New: a tier of a `gear.sets` set can have `pfx = {emitter = ...}`: the aura appears when that many pieces are worn (a green mist for a 4/4 set bonus) and goes when one is taken off.
+
 ## v0.20.1 (2026-11-30)
 
 - Fixed: with Sacred ReBorn, clicking the arrows or the buy button on the combo master's Runen page crashed the game. Gear's hooks of the ability lookups left a stack slot ReBorn's own code reads with garbage; calls from ReBorn's appended code now go straight to the engine.
