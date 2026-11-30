@@ -43,7 +43,7 @@ natively, D3D12 through vkd3d-proton. Shaders are HLSL compiled offline with the
 and to SPIR-V (`-spirv`), generated into `.inc` files like the existing `fxc` ones (`tools/re/gen_shaders.py`), so nothing
 compiles shaders at run time.
 
-Consequences for players: `Backend=nvrhi` needs a D3D12 GPU (feature level 11_0) on Windows 10+, or a Vulkan 1.3 driver.
+Consequences for players: `Backend=nvrhi` needs a D3D12 GPU (feature level 11_0) on Windows 10+, or a Vulkan 1.1 driver with a few extensions (1.3 needs none, see the log of 2026-11-30).
 `d3d12.dll`, `dxgi.dll` and `vulkan-1.dll` are delay-loaded (Vulkan's entry points are taken from the loader at run time), so
 ddraw.dll still loads on Windows 7 and the other backends never touch them. If the device can't be made, the log says why and
 the game runs on the Direct3D 9 backend.
@@ -465,3 +465,16 @@ best effort; a take-over pass whose addresses are not found in ReBorn turns itse
   `[Render] AsyncRecording` (cmd.cpp, command_stream.h): the game's threads record the few command-list calls DDrawRhi makes into a stream
   (arguments and data copied, resources held), the render thread replays them into the real list (698 -> 814 fps D3D12, 696 -> 836 Vulkan,
   D3D12 debug layer clean). The batcher submits from user memory on this backend (its vertex buffer only added a copy). Not measured on the 680M yet.
+- 2026-11-30: Vulkan 1.1 and up (maintainer: lowest version possible, 1.1 plus extensions preferred). What NVRHI's Vulkan backend
+  needs is dynamic rendering, synchronization2 and timeline semaphores, and dxc's SPIR-V for HLSL's discard needs demote to
+  helper invocation. `rhi_vulkan.cpp` plans by the device's version: a feature that is core there comes from the core
+  feature structures (1.3: dynamic rendering, synchronization2, demote; 1.2: timeline semaphores), below that from its
+  extension (`VK_KHR_dynamic_rendering` with `VK_KHR_depth_stencil_resolve` and `VK_KHR_create_renderpass2` under 1.2,
+  `VK_KHR_synchronization2`, `VK_KHR_timeline_semaphore`, `VK_EXT_shader_demote_to_helper_invocation`). The extension
+  structures and functions are the same ones, and the dispatcher's core names are pointed at the extension's functions
+  after device creation. A device under 1.1, or one without those extensions, is skipped (the log says why).
+  The shaders' SPIR-V is built for Vulkan 1.1 (SPIR-V 1.3, the demote extension), valid on every device; the DXIL is
+  unchanged. Checked with `SACREDBILD_VULKAN_MAX_MINOR=1|2|3` (makes a newer GPU act as 1.1 / 1.2 / 1.3 and take the
+  extension path) in rhitest on an RX 7900 XTX under the 32-bit validation layer: clean, all four screenshots identical.
+  Not tried on a real 1.1 or 1.2 driver. Not done: render pass / sync1 / binary-semaphore fallbacks for drivers without
+  the extensions (old NVIDIA Kepler, pre-Skylake Intel), see the estimate in the thread: 3 to 5 days.

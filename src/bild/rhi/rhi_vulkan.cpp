@@ -6,6 +6,7 @@
 #include <vulkan/vulkan.hpp>
 
 #include <algorithm>
+#include <cstdlib>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -13,7 +14,7 @@
 // The one definition of Vulkan-Hpp's dynamic dispatcher, which NVRHI's Vulkan backend calls through (third_party/CMakeLists.txt).
 VULKAN_HPP_DEFAULT_DISPATCH_LOADER_DYNAMIC_STORAGE
 
-// Vulkan 1.3 for Rhi: vulkan-1.dll loaded by hand (never linked), an instance with the Win32 surface, a GPU with a graphics
+// Vulkan 1.1 and up for Rhi (the 1.2 and 1.3 features NVRHI needs come from their extensions below that, see Plan): vulkan-1.dll loaded by hand (never linked), an instance with the Win32 surface, a GPU with a graphics
 // queue that presents to the window and the features NVRHI needs (dynamic rendering, synchronization2, timeline semaphores),
 // and a swap chain. In 32-bit builds the non-dispatchable handles are uint64_t (third_party/README.md).
 namespace Rhi::Detail
@@ -38,6 +39,77 @@ namespace Rhi::Detail
         {
             return std::any_of(list.begin(), list.end(), [&](const vk::ExtensionProperties& e) { return std::strcmp(e.extensionName, name) == 0; });
         }
+
+        // What a GPU gets by version. NVRHI needs dynamic rendering and synchronization2 (core in 1.3), timeline semaphores (core
+        // in 1.2) and, for HLSL's discard in dxc's SPIR-V, demote to helper invocation (core in 1.3). A device that has less
+        // than the version that made one of them core gets it from its extension (same structures and functions): so Vulkan 1.1
+        // with those extensions is enough, and 1.3 needs none.
+        struct Plan
+        {
+            uint32_t version = 0;
+            bool dynamicRenderingExt = false;
+            bool synchronization2Ext = false;
+            bool timelineExt = false;
+            bool demoteExt = false;
+        };
+
+        // The feature structures of a plan chained for vkGetPhysicalDeviceFeatures2 / vkCreateDevice. Not copyable: it points at itself.
+        struct FeatureChain
+        {
+            vk::PhysicalDeviceFeatures2 f2;
+            vk::PhysicalDeviceVulkan12Features f12;
+            vk::PhysicalDeviceVulkan13Features f13;
+            vk::PhysicalDeviceDynamicRenderingFeaturesKHR dynamicRendering;
+            vk::PhysicalDeviceSynchronization2FeaturesKHR synchronization2;
+            vk::PhysicalDeviceTimelineSemaphoreFeaturesKHR timeline;
+            vk::PhysicalDeviceShaderDemoteToHelperInvocationFeaturesEXT demote;
+
+            explicit FeatureChain(const Plan& plan)
+            {
+                void** tail = &f2.pNext;
+                auto link = [&](auto& s) { *tail = &s; tail = &s.pNext; };
+                if (plan.version >= VK_API_VERSION_1_3)
+                {
+                    link(f13);
+                }
+                if (plan.version >= VK_API_VERSION_1_2)
+                {
+                    link(f12);
+                }
+                if (plan.dynamicRenderingExt)
+                {
+                    link(dynamicRendering);
+                }
+                if (plan.synchronization2Ext)
+                {
+                    link(synchronization2);
+                }
+                if (plan.timelineExt)
+                {
+                    link(timeline);
+                }
+                if (plan.demoteExt)
+                {
+                    link(demote);
+                }
+            }
+            FeatureChain(const FeatureChain&) = delete;
+            FeatureChain& operator=(const FeatureChain&) = delete;
+
+            // The four features, whichever structure carries them for this plan.
+            bool dynamicRenderingOn(const Plan& p) const { return p.dynamicRenderingExt ? dynamicRendering.dynamicRendering : f13.dynamicRendering; }
+            bool synchronization2On(const Plan& p) const { return p.synchronization2Ext ? synchronization2.synchronization2 : f13.synchronization2; }
+            bool timelineOn(const Plan& p) const { return p.timelineExt ? timeline.timelineSemaphore : f12.timelineSemaphore; }
+            bool demoteOn(const Plan& p) const { return p.demoteExt ? demote.shaderDemoteToHelperInvocation : f13.shaderDemoteToHelperInvocation; }
+
+            void enable(const Plan& p)
+            {
+                (p.dynamicRenderingExt ? dynamicRendering.dynamicRendering : f13.dynamicRendering) = VK_TRUE;
+                (p.synchronization2Ext ? synchronization2.synchronization2 : f13.synchronization2) = VK_TRUE;
+                (p.timelineExt ? timeline.timelineSemaphore : f12.timelineSemaphore) = VK_TRUE;
+                (p.demoteExt ? demote.shaderDemoteToHelperInvocation : f13.shaderDemoteToHelperInvocation) = VK_TRUE;
+            }
+        };
 
         class VulkanBackend final : public Backend
         {
@@ -218,7 +290,7 @@ namespace Rhi::Detail
                     }
                 }
                 const vk::ApplicationInfo app = vk::ApplicationInfo().setPApplicationName("Sacred").setPEngineName("SacredBild")
-                    .setApiVersion(VK_API_VERSION_1_3);
+                    .setApiVersion(VK_API_VERSION_1_3);     // an older driver takes the request and reports what it has
                 m_instance = vk::createInstance(vk::InstanceCreateInfo().setPApplicationInfo(&app)
                     .setPEnabledExtensionNames(m_instanceExtensions).setPEnabledLayerNames(layers));
                 VULKAN_HPP_DEFAULT_DISPATCHER.init(m_instance);
@@ -263,23 +335,54 @@ namespace Rhi::Detail
                 return props.deviceType == vk::PhysicalDeviceType::eIntegratedGpu || !deviceLocalOnly;
             }
 
+            // The version the device reports decides what comes from extensions; false if the GPU lacks the swapchain or one
+            // of the extensions it then needs (the features themselves are queried by the caller).
+            static bool planFor(const vk::PhysicalDevice& gpu, const vk::PhysicalDeviceProperties& props, Plan& plan)
+            {
+                plan = Plan();
+                plan.version = props.apiVersion;
+                // For tests: SACREDBILD_VULKAN_MAX_MINOR=1 (or 2) makes a newer GPU take the extension path of an older one.
+                if (const char* cap = std::getenv("SACREDBILD_VULKAN_MAX_MINOR"))
+                {
+                    plan.version = std::min(plan.version, VK_MAKE_API_VERSION(0, 1, static_cast<uint32_t>(std::atoi(cap)), 0));
+                }
+                if (plan.version < VK_API_VERSION_1_1)
+                {
+                    return false;
+                }
+                const auto available = gpu.enumerateDeviceExtensionProperties();
+                if (!hasExtension(available, VK_KHR_SWAPCHAIN_EXTENSION_NAME))
+                {
+                    return false;
+                }
+                plan.dynamicRenderingExt = plan.version < VK_API_VERSION_1_3;
+                plan.synchronization2Ext = plan.version < VK_API_VERSION_1_3;
+                plan.demoteExt = plan.version < VK_API_VERSION_1_3;
+                plan.timelineExt = plan.version < VK_API_VERSION_1_2;
+                // VK_KHR_dynamic_rendering needs VK_KHR_depth_stencil_resolve (and VK_KHR_create_renderpass2) below 1.2.
+                const bool dynamicRendering = !plan.dynamicRenderingExt || (hasExtension(available, VK_KHR_DYNAMIC_RENDERING_EXTENSION_NAME)
+                    && (plan.version >= VK_API_VERSION_1_2 || (hasExtension(available, VK_KHR_DEPTH_STENCIL_RESOLVE_EXTENSION_NAME)
+                        && hasExtension(available, VK_KHR_CREATE_RENDERPASS_2_EXTENSION_NAME))));
+                return dynamicRendering
+                    && (!plan.synchronization2Ext || hasExtension(available, VK_KHR_SYNCHRONIZATION_2_EXTENSION_NAME))
+                    && (!plan.timelineExt || hasExtension(available, VK_KHR_TIMELINE_SEMAPHORE_EXTENSION_NAME))
+                    && (!plan.demoteExt || hasExtension(available, VK_EXT_SHADER_DEMOTE_TO_HELPER_INVOCATION_EXTENSION_NAME));
+            }
+
             bool pickDevice()
             {
                 int best = -1;
                 for (const vk::PhysicalDevice& gpu : m_instance.enumeratePhysicalDevices())
                 {
                     const vk::PhysicalDeviceProperties props = gpu.getProperties();
-                    if (props.apiVersion < VK_API_VERSION_1_3 || !hasExtension(gpu.enumerateDeviceExtensionProperties(), VK_KHR_SWAPCHAIN_EXTENSION_NAME))
+                    Plan plan;
+                    if (!planFor(gpu, props, plan))
                     {
                         continue;
                     }
-                    vk::PhysicalDeviceVulkan13Features f13;
-                    vk::PhysicalDeviceVulkan12Features f12;
-                    f12.pNext = &f13;
-                    vk::PhysicalDeviceFeatures2 f2;
-                    f2.pNext = &f12;
-                    gpu.getFeatures2(&f2);
-                    if (!f13.dynamicRendering || !f13.synchronization2 || !f13.shaderDemoteToHelperInvocation || !f12.timelineSemaphore)
+                    FeatureChain chain(plan);
+                    gpu.getFeatures2(&chain.f2);
+                    if (!chain.dynamicRenderingOn(plan) || !chain.synchronization2On(plan) || !chain.demoteOn(plan) || !chain.timelineOn(plan))
                     {
                         continue;
                     }
@@ -303,13 +406,15 @@ namespace Rhi::Detail
                     {
                         best = score;
                         m_gpu = gpu;
+                        m_plan = plan;
                         m_family = family;
                         m_adapterName = props.deviceName.data();
                     }
                 }
                 if (best < 0)
                 {
-                    LOG("RHI: Vulkan: no GPU with Vulkan 1.3 (dynamic rendering, synchronization2, timeline semaphores) that presents to windows");
+                    LOG("RHI: Vulkan: no GPU with Vulkan 1.1 and dynamic rendering, synchronization2, timeline semaphores and demote to helper "
+                        "invocation (core in 1.3, else as extensions) that presents to windows");
                     return false;
                 }
                 const vk::PhysicalDeviceProperties props = m_gpu.getProperties();
@@ -331,24 +436,69 @@ namespace Rhi::Detail
                             (f & vk::MemoryPropertyFlagBits::eHostCached) ? ", host-cached" : "");
                     }
                 }
-                LOG("RHI: Vulkan: adapter {} (Vulkan {}.{}.{}, driver {:08x})", m_adapterName, VK_API_VERSION_MAJOR(props.apiVersion),
-                    VK_API_VERSION_MINOR(props.apiVersion), VK_API_VERSION_PATCH(props.apiVersion), props.driverVersion);
+                LOG("RHI: Vulkan: adapter {} (Vulkan {}.{}.{}, driver {:08x}); dynamic rendering {}, synchronization2 {}, timeline semaphores {}, "
+                    "demote to helper invocation {}", m_adapterName, VK_API_VERSION_MAJOR(props.apiVersion),
+                    VK_API_VERSION_MINOR(props.apiVersion), VK_API_VERSION_PATCH(props.apiVersion), props.driverVersion,
+                    m_plan.dynamicRenderingExt ? "by extension" : "core", m_plan.synchronization2Ext ? "by extension" : "core",
+                    m_plan.timelineExt ? "by extension" : "core", m_plan.demoteExt ? "by extension" : "core");
                 return true;
             }
 
             bool createLogicalDevice(nvrhi::IMessageCallback* messages)
             {
                 m_deviceExtensions = {VK_KHR_SWAPCHAIN_EXTENSION_NAME};
-                vk::PhysicalDeviceVulkan13Features f13 = vk::PhysicalDeviceVulkan13Features().setDynamicRendering(true).setSynchronization2(true)
-                    .setShaderDemoteToHelperInvocation(true);     // HLSL's discard (dxc's SPIR-V)
-                vk::PhysicalDeviceVulkan12Features f12 = vk::PhysicalDeviceVulkan12Features().setTimelineSemaphore(true).setPNext(&f13);
-                vk::PhysicalDeviceFeatures2 f2 = vk::PhysicalDeviceFeatures2().setPNext(&f12);
+                if (m_plan.dynamicRenderingExt)
+                {
+                    m_deviceExtensions.push_back(VK_KHR_DYNAMIC_RENDERING_EXTENSION_NAME);
+                    if (m_plan.version < VK_API_VERSION_1_2)
+                    {
+                        m_deviceExtensions.push_back(VK_KHR_DEPTH_STENCIL_RESOLVE_EXTENSION_NAME);
+                        m_deviceExtensions.push_back(VK_KHR_CREATE_RENDERPASS_2_EXTENSION_NAME);
+                    }
+                }
+                if (m_plan.synchronization2Ext)
+                {
+                    m_deviceExtensions.push_back(VK_KHR_SYNCHRONIZATION_2_EXTENSION_NAME);
+                }
+                if (m_plan.timelineExt)
+                {
+                    m_deviceExtensions.push_back(VK_KHR_TIMELINE_SEMAPHORE_EXTENSION_NAME);
+                }
+                if (m_plan.demoteExt)
+                {
+                    m_deviceExtensions.push_back(VK_EXT_SHADER_DEMOTE_TO_HELPER_INVOCATION_EXTENSION_NAME);     // HLSL's discard (dxc's SPIR-V)
+                }
+                FeatureChain chain(m_plan);
+                chain.enable(m_plan);
                 const float priority = 1.0f;
                 const vk::DeviceQueueCreateInfo queue = vk::DeviceQueueCreateInfo().setQueueFamilyIndex(static_cast<uint32_t>(m_family))
                     .setQueuePriorities(priority);
-                m_device = m_gpu.createDevice(vk::DeviceCreateInfo().setPNext(&f2).setQueueCreateInfos(queue)
+                m_device = m_gpu.createDevice(vk::DeviceCreateInfo().setPNext(&chain.f2).setQueueCreateInfos(queue)
                     .setPEnabledExtensionNames(m_deviceExtensions));
                 VULKAN_HPP_DEFAULT_DISPATCHER.init(m_device);
+                // NVRHI calls the core names. Below the version that made a function core the device only has its extension's
+                // (Vulkan-Hpp aliases a missing one itself, but a driver may also hand out a stub for a core name).
+                auto& d = VULKAN_HPP_DEFAULT_DISPATCHER;
+                if (m_plan.dynamicRenderingExt)
+                {
+                    d.vkCmdBeginRendering = d.vkCmdBeginRenderingKHR;
+                    d.vkCmdEndRendering = d.vkCmdEndRenderingKHR;
+                }
+                if (m_plan.synchronization2Ext)
+                {
+                    d.vkCmdPipelineBarrier2 = d.vkCmdPipelineBarrier2KHR;
+                    d.vkCmdWriteTimestamp2 = d.vkCmdWriteTimestamp2KHR;
+                    d.vkCmdSetEvent2 = d.vkCmdSetEvent2KHR;
+                    d.vkCmdResetEvent2 = d.vkCmdResetEvent2KHR;
+                    d.vkCmdWaitEvents2 = d.vkCmdWaitEvents2KHR;
+                    d.vkQueueSubmit2 = d.vkQueueSubmit2KHR;
+                }
+                if (m_plan.timelineExt)
+                {
+                    d.vkGetSemaphoreCounterValue = d.vkGetSemaphoreCounterValueKHR;
+                    d.vkWaitSemaphores = d.vkWaitSemaphoresKHR;
+                    d.vkSignalSemaphore = d.vkSignalSemaphoreKHR;
+                }
                 m_queue = m_device.getQueue(static_cast<uint32_t>(m_family), 0);
 
                 // The saved pipeline cache, if its header is this device's (the driver checks it again).
@@ -523,6 +673,7 @@ namespace Rhi::Detail
             std::vector<const char*> m_deviceExtensions;
             nvrhi::DeviceHandle m_nvrhi;
             nvrhi::CommandListHandle m_flush;
+            Plan m_plan;
             std::string m_adapterName;
             bool m_unified = false;
             bool m_vsync = true;

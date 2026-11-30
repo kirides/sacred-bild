@@ -70,7 +70,9 @@ def dxc_spirv():
 
 
 def spirv_args(profile):
-    args = ['-spirv', '-fspv-target-env=vulkan1.3']
+    # Vulkan 1.1 (SPIR-V 1.3) so the modules load on a 1.1 device too; a newer device accepts them as they are. HLSL's discard
+    # becomes OpDemoteToHelperInvocation through the extension (core in 1.3, VK_EXT_shader_demote_to_helper_invocation before).
+    args = ['-spirv', '-fspv-target-env=vulkan1.1', '-fspv-extension=SPV_EXT_demote_to_helper_invocation']
     for space in range(SPACES):
         args += ['-fvk-t-shift', '0', str(space), '-fvk-s-shift', '128', str(space),
                  '-fvk-b-shift', '256', str(space), '-fvk-u-shift', '384', str(space)]
