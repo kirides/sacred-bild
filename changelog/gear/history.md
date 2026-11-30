@@ -1,12 +1,15 @@
 ## v0.21.0 (2026-11-30)
 
+- New: `gear.zones`: ground zones that hurt creatures and sentries that pick and hit targets, driven by the engine's own creature update and death events (no timers). In network games zone, sentry, hit and emitter changes are sent as packets, so every player sees them.
+- New: creature changes in network games go through packets (`gear.world`: spawn, level, pet, modifiers, allegiance, remove); orders work on own creatures and buffs are sent to the owner's computer. New creature fields `owner` and `owned_here`.
+- New: `gear.on('simulation.tick', fn(dt))` runs the world side of the kernel (kills, created creatures, equipment, stats, boss and buff polls) 10 times a second instead of every frame; input, windows and drawing keep the frame tick.
+- New: per-mod profiling with `SACREDGEAR_PROF`: windows of frame, draw, simulation tick, timers, tasks and network handlers per mod and the worst tick; `tools/gear_prof_report.py` summarizes them.
+- Changed: the game's windows are placed only when the layout changed (37 us to 2.6 us a frame); the weather and day/night update runs at most 60 times a second.
+
 - New: `gear.pfx.item_effect` puts an emitter on the model of every item of some types, at a bone of the model (like the game's fire weapons): in a hand, on the ground, in another player's hands. It is drawn with the item and follows it through swings (offsets are in the frame of the hand's weapon bone, so an effect can run along a blade through a swing), so nothing is saved and every player with the mod sees it.
 - New: `gear.pfx.attach` makes an emitter follow a creature until `gear.pfx.detach`: a glow around a hero's weapon, an aura on a hero. In a network game every player sees it, also a player who joins later.
-- New: `gear.pfx.bind` keeps such an emitter on a creature while a condition holds: an item type worn (`item`) or a test of the mod's own (`when`). It looks at a creature whenever the engine works its values out anew, so the effect goes with the item and is back after loading a savegame, without polling.
+- New: `gear.pfx.bind` keeps such an emitter on a creature while a condition holds: an item type worn (`item`) or a test of the mod's own (`when`). The effect goes with the item and is back after loading a savegame, without polling.
 - New: a tier of a `gear.sets` set can have `pfx = {emitter = ...}`: the aura appears when that many pieces are worn (a green mist for a 4/4 set bonus) and goes when one is taken off.
-
-## v0.20.1 (2026-11-30)
-
 - Fixed: with Sacred ReBorn, clicking the arrows or the buy button on the combo master's Runen page crashed the game. Gear's hooks of the ability lookups left a stack slot ReBorn's own code reads with garbage; calls from ReBorn's appended code now go straight to the engine.
 
 ## v0.20.0 (2026-11-28)
