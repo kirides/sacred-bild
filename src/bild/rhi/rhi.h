@@ -39,6 +39,17 @@ namespace Rhi
         // Vulkan: CPU-writable buffers (the upload ring) in device-local, host-visible memory where there is some:
         // 0 never, 1 on unified memory only, 2 always.
         int vulkanUploadLocal = 0;
+        // Vulkan, each optional and probed per device (an unsupported one is skipped, the log says which are on):
+        // wait for the display of an earlier frame before the next one starts (VK_KHR_present_id + present_wait, or the
+        // id2/wait2 versions); the driver's latency reduction (VK_AMD_anti_lag, VK_NV_low_latency2); the present mode
+        // (0 automatic, 1 mailbox, 2 FIFO relaxed, 3 FIFO latest ready); present fences (VK_KHR/EXT_swapchain_maintenance1).
+        struct VulkanOptions
+        {
+            bool presentPacing = false;
+            bool lowLatency = false;
+            int presentMode = 0;
+            bool swapchainMaintenance = false;
+        } vk;
     };
 
     // Creates the device; false (and the reason in the log) if the API or a suitable GPU is not there. Nothing is left

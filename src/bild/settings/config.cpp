@@ -276,6 +276,10 @@ void ConfigFile::load(const std::wstring& gameDir)
     Config::render.placedResources = readInt(ini, L"Render", L"PlacedResources", Config::render.placedResources) != 0;
     Config::render.directUpload = std::clamp(readInt(ini, L"Render", L"DirectUpload", Config::render.directUpload), 0, 2);
     Config::render.vulkanUploadLocal = std::clamp(readInt(ini, L"Render", L"VulkanUploadLocal", Config::render.vulkanUploadLocal), 0, 2);
+    Config::render.vkPresentPacing = readInt(ini, L"Render", L"VkPresentPacing", Config::render.vkPresentPacing) != 0;
+    Config::render.vkLowLatency = readInt(ini, L"Render", L"VkLowLatency", Config::render.vkLowLatency) != 0;
+    Config::render.vkPresentMode = std::clamp(readInt(ini, L"Render", L"VkPresentMode", Config::render.vkPresentMode), 0, 3);
+    Config::render.vkSwapchainMaintenance = readInt(ini, L"Render", L"VkSwapchainMaintenance", Config::render.vkSwapchainMaintenance) != 0;
     Config::render.directPresent = readInt(ini, L"Render", L"DirectPresent", Config::render.directPresent) != 0;
     Config::render.asyncRecording = readInt(ini, L"Render", L"AsyncRecording", Config::render.asyncRecording) != 0;
     Config::render.spriteFilter = readInt(ini, L"Render", L"SpriteFilter", Config::render.spriteFilter) != 0;

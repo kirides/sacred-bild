@@ -424,6 +424,10 @@ namespace DDrawRhi
                 s.placedResources = Config::render.placedResources;
                 s.directUpload = Config::render.directUpload;
                 s.vulkanUploadLocal = Config::render.vulkanUploadLocal;
+                s.vk.presentPacing = Config::render.vkPresentPacing;
+                s.vk.lowLatency = Config::render.vkLowLatency;
+                s.vk.presentMode = Config::render.vkPresentMode;
+                s.vk.swapchainMaintenance = Config::render.vkSwapchainMaintenance;
                 return s;
             }
 

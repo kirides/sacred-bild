@@ -60,6 +60,11 @@ namespace Config
         // Vulkan: the upload ring (CPU-writable buffers) in device-local, host-visible memory where the GPU has some: 0 never,
         // 1 on unified-memory GPUs only, 2 always.
         int vulkanUploadLocal = 0;
+        // Vulkan extras (Rhi::Settings::VulkanOptions), each used only where the GPU has the extension.
+        bool vkPresentPacing = false;
+        bool vkLowLatency = false;
+        int vkPresentMode = 0;
+        bool vkSwapchainMaintenance = false;
         // [DDraw] Backend=nvrhi: the game's threads only record their draws, copies and clears (arguments and data copied);
         // the render thread makes the NVRHI calls from them (state tracking, descriptors, the driver) and presents.
         bool asyncRecording = true;

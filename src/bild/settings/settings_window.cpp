@@ -372,6 +372,30 @@ namespace
             .tip(L"Vulkan only: keep the buffer the draws' vertices are written into in the GPU's own memory where it "
                  L"has some, instead of the first CPU-visible memory the driver offers (system memory). An experiment "
                  L"for integrated GPUs; on a discrete GPU with resizable BAR the GPU time per frame fell by a fifth.");
+        {
+            const auto vulkan = [](const Form& f) { return own(f) && f.value(L"Render", L"Api") == L"vulkan"; };
+            ui.check(L"Vulkan: wait for the display of the previous frame", {L"Render", L"VkPresentPacing"}, Config::render.vkPresentPacing)
+                .enabledIf(vulkan)
+                .tip(L"Vulkan only, needs VK_KHR_present_wait (or present_wait2), and only with VSync on: before a frame starts, wait "
+                     L"until an earlier one has been shown, so fewer finished frames queue up (about one refresh less delay "
+                     L"between the game and the screen, same frame rate). Does nothing with VSync off, where nothing queues. "
+                     L"Ignored where the driver has no present_wait.");
+            ui.check(L"Vulkan: driver latency reduction", {L"Render", L"VkLowLatency"}, Config::render.vkLowLatency)
+                .enabledIf(vulkan)
+                .tip(L"Vulkan only: AMD Anti-Lag (VK_AMD_anti_lag) or NVIDIA Low Latency 2 (VK_NV_low_latency2), whichever the "
+                     L"driver has: it holds the frame back until the GPU is nearly ready for it. Ignored where there is neither. "
+                     L"The NVIDIA path is not tested.");
+            ui.combo(L"Vulkan: present mode:", {L"Render", L"VkPresentMode"}, {0, 1, 2, 3}, Config::render.vkPresentMode,
+                  [](int n) { return n == 0 ? std::wstring(L"Automatic") : n == 1 ? std::wstring(L"Mailbox") : n == 2 ? std::wstring(L"FIFO relaxed") : std::wstring(L"FIFO latest ready"); })
+                .enabledIf(vulkan)
+                .tip(L"Vulkan only. Automatic: FIFO with VSync, else immediate (tearing) or mailbox. Mailbox: no tearing, the newest "
+                     L"frame wins, whatever VSync says. FIFO relaxed: VSync, but a late frame is shown at once. FIFO latest ready: "
+                     L"VSync, but only the newest finished frame is shown. A mode the GPU lacks falls back to automatic.");
+            ui.check(L"Vulkan: swap chain fences", {L"Render", L"VkSwapchainMaintenance"}, Config::render.vkSwapchainMaintenance)
+                .enabledIf(vulkan)
+                .tip(L"Vulkan only, needs VK_KHR_swapchain_maintenance1 (or the EXT version): each frame's presentation gets a "
+                     L"fence, so the swap chain's semaphores are reused only when the presentation engine is done with them.");
+        }
 
         ui.page(L"Performance");
         ui.group(L"Rendering");

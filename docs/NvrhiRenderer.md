@@ -478,3 +478,16 @@ best effort; a take-over pass whose addresses are not found in ReBorn turns itse
   extension path) in rhitest on an RX 7900 XTX under the 32-bit validation layer: clean, all four screenshots identical.
   Not tried on a real 1.1 or 1.2 driver. Not done: render pass / sync1 / binary-semaphore fallbacks for drivers without
   the extensions (old NVIDIA Kepler, pre-Skylake Intel), see the estimate in the thread: 3 to 5 days.
+- 2026-11-30: Vulkan extras, all optional per device and off by default (`[Render] VkPresentPacing`, `VkLowLatency`, `VkPresentMode`, `VkSwapchainMaintenance`;
+  settings rows under Vulkan; the log's `RHI: Vulkan: optional:` and `pacing ...` lines say what the GPU offered and what is on). Measured on an RX 7900 XTX,
+  1600x900 window, save 1, 70 s runs, PresentMon 2.6 over 30 s of the world (about 575 fps uncapped, +-6 % between identical runs, GPU 0.26 ms a frame, so
+  the frame is CPU-bound). present_id/present_wait (the id2/wait2 versions here): with VSync on and a frame latency of 1, MsUntilDisplayed 66 -> 49 ms at 60 fps
+  (one refresh less queueing); waiting for the immediately preceding frame instead was 3 refreshes a frame (49 fps), and with VSync off in a window
+  the compositor shows a frame 2-3 refreshes after its present (575 -> 49 fps), so the wait only runs for FIFO-type modes and waits `MaxFrameLatency + 1`
+  frames back. AMD Anti-Lag: present-to-display unchanged, -3.5 % fps with VSync off (the game's input is sampled before our acquire, where the
+  driver's delay can only hold the render thread; hardware input latency was not measured). Mailbox, FIFO relaxed, FIFO latest ready: no difference in a window (one
+  FIFO latest ready run showed 50 ms, the repeat 66 ms: noise). Swapchain maintenance 1: no difference, kept as a correctness measure. NV low latency 2: code only, no NVIDIA GPU.
+  Not built, after looking at the numbers: extended dynamic state (the game makes about 24 pipelines, the saved pipeline cache removes their compile cost, and
+  NVRHI's pipelines take the state from their own description, so dynamic state saves no binds), push descriptors (NVRHI's volatile constant buffers are dynamic-offset
+  descriptors, which push descriptor sets cannot hold, and binding sets are cached, so the draw only does a bind), host image copy (only a texture's first write could skip the staging copy
+  safely, and there are no new textures in a steady frame), descriptor buffer (a rewrite of NVRHI's binding sets for no per-frame gain). None of these was prototyped.

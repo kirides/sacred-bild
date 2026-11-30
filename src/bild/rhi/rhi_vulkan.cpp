@@ -9,6 +9,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 // The one definition of Vulkan-Hpp's dynamic dispatcher, which NVRHI's Vulkan backend calls through (third_party/CMakeLists.txt).
@@ -51,6 +52,15 @@ namespace Rhi::Detail
             bool synchronization2Ext = false;
             bool timelineExt = false;
             bool demoteExt = false;
+            // Optional (Settings::VulkanOptions): wanted by a setting, offered by the device and its features, else false.
+            bool presentId = false;         // VK_KHR_present_id and VK_KHR_present_wait
+            bool presentId2 = false;        // VK_KHR_present_id2 and VK_KHR_present_wait2
+            bool antiLag = false;           // VK_AMD_anti_lag
+            bool nvLatency = false;         // VK_NV_low_latency2
+            bool swapMaint = false;         // VK_KHR_swapchain_maintenance1
+            bool swapMaintExt = false;      //   ... its EXT name (same structures and functions)
+            bool fifoLatest = false;        // VK_KHR_present_mode_fifo_latest_ready
+            bool fifoLatestExt = false;     //   ... its EXT name
         };
 
         // The feature structures of a plan chained for vkGetPhysicalDeviceFeatures2 / vkCreateDevice. Not copyable: it points at itself.
@@ -63,6 +73,13 @@ namespace Rhi::Detail
             vk::PhysicalDeviceSynchronization2FeaturesKHR synchronization2;
             vk::PhysicalDeviceTimelineSemaphoreFeaturesKHR timeline;
             vk::PhysicalDeviceShaderDemoteToHelperInvocationFeaturesEXT demote;
+            vk::PhysicalDevicePresentIdFeaturesKHR presentId;
+            vk::PhysicalDevicePresentWaitFeaturesKHR presentWait;
+            vk::PhysicalDevicePresentId2FeaturesKHR presentId2;
+            vk::PhysicalDevicePresentWait2FeaturesKHR presentWait2;
+            vk::PhysicalDeviceAntiLagFeaturesAMD antiLag;
+            vk::PhysicalDeviceSwapchainMaintenance1FeaturesKHR swapMaint;
+            vk::PhysicalDevicePresentModeFifoLatestReadyFeaturesKHR fifoLatest;
 
             explicit FeatureChain(const Plan& plan)
             {
@@ -92,6 +109,28 @@ namespace Rhi::Detail
                 {
                     link(demote);
                 }
+                if (plan.presentId)
+                {
+                    link(presentId);
+                    link(presentWait);
+                }
+                if (plan.presentId2)
+                {
+                    link(presentId2);
+                    link(presentWait2);
+                }
+                if (plan.antiLag)
+                {
+                    link(antiLag);
+                }
+                if (plan.swapMaint)
+                {
+                    link(swapMaint);
+                }
+                if (plan.fifoLatest)
+                {
+                    link(fifoLatest);
+                }
             }
             FeatureChain(const FeatureChain&) = delete;
             FeatureChain& operator=(const FeatureChain&) = delete;
@@ -102,8 +141,20 @@ namespace Rhi::Detail
             bool timelineOn(const Plan& p) const { return p.timelineExt ? timeline.timelineSemaphore : f12.timelineSemaphore; }
             bool demoteOn(const Plan& p) const { return p.demoteExt ? demote.shaderDemoteToHelperInvocation : f13.shaderDemoteToHelperInvocation; }
 
+            // Drops from `p` the optional features the device's features do not include (after vkGetPhysicalDeviceFeatures2).
+            void prune(Plan& p) const
+            {
+                p.presentId = p.presentId && presentId.presentId && presentWait.presentWait;
+                p.presentId2 = p.presentId2 && presentId2.presentId2 && presentWait2.presentWait2;
+                p.antiLag = p.antiLag && antiLag.antiLag;
+                p.swapMaint = p.swapMaint && swapMaint.swapchainMaintenance1;
+                p.fifoLatest = p.fifoLatest && fifoLatest.presentModeFifoLatestReady;
+            }
+
             void enable(const Plan& p)
             {
+                presentId.presentId = presentWait.presentWait = presentId2.presentId2 = presentWait2.presentWait2 = VK_TRUE;
+                antiLag.antiLag = swapMaint.swapchainMaintenance1 = fifoLatest.presentModeFifoLatestReady = VK_TRUE;
                 (p.dynamicRenderingExt ? dynamicRendering.dynamicRendering : f13.dynamicRendering) = VK_TRUE;
                 (p.synchronization2Ext ? synchronization2.synchronization2 : f13.synchronization2) = VK_TRUE;
                 (p.timelineExt ? timeline.timelineSemaphore : f12.timelineSemaphore) = VK_TRUE;
@@ -151,6 +202,8 @@ namespace Rhi::Detail
                 m_usePipelineCache = settings.pipelineCache;
                 m_placedResources = settings.placedResources;
                 m_uploadLocal = settings.vulkanUploadLocal;
+                m_opts = settings.vk;
+                m_maxLatency = std::max(1, settings.maxFrameLatency);
                 HMODULE lib = LoadLibraryW(L"vulkan-1.dll");
                 if (!lib)
                 {
@@ -193,6 +246,7 @@ namespace Rhi::Detail
                 {
                     return false;
                 }
+                paceFrame();
                 m_acquireIndex = (m_acquireIndex + 1) % m_acquire.size();
                 const vk::Semaphore semaphore = m_acquire[m_acquireIndex];
                 const vk::Result res = m_device.acquireNextImageKHR(m_swapchain, UINT64_MAX, semaphore, vk::Fence(), &m_image);
@@ -200,6 +254,13 @@ namespace Rhi::Detail
                 {
                     logOnce("vkAcquireNextImageKHR", res);
                     return false;
+                }
+                if (m_image < m_presentFenceArmed.size() && m_presentFenceArmed[m_image])
+                {
+                    // The presentation engine is done with this image's semaphore once its fence signals.
+                    m_presentFenceArmed[m_image] = false;
+                    (void)m_device.waitForFences(m_presentFences[m_image], VK_TRUE, 1000000000);
+                    m_device.resetFences(m_presentFences[m_image]);
                 }
                 // The frame's first command list waits for the image.
                 vulkanDevice()->queueWaitForSemaphore(nvrhi::CommandQueue::Graphics, VkSemaphore(semaphore), 0);
@@ -215,7 +276,41 @@ namespace Rhi::Detail
                 m_flush->open();
                 m_flush->close();
                 m_nvrhi->executeCommandList(m_flush);
-                const vk::PresentInfoKHR info = vk::PresentInfoKHR().setWaitSemaphores(done).setSwapchains(m_swapchain).setImageIndices(m_image);
+                const void* chain = nullptr;
+                auto link = [&](auto& st) { st.pNext = const_cast<std::remove_const_t<std::remove_pointer_t<decltype(st.pNext)>>*>(chain); chain = &st; };
+                ++m_presentId;
+                VkPresentIdKHR id1 = {VK_STRUCTURE_TYPE_PRESENT_ID_KHR};
+                VkPresentId2KHR id2 = {VK_STRUCTURE_TYPE_PRESENT_ID_2_KHR};
+                const uint64_t id = m_presentId;
+                if (m_pacing == 1)
+                {
+                    id1.swapchainCount = 1;
+                    id1.pPresentIds = &id;
+                    link(id1);
+                }
+                else if (m_pacing == 2)
+                {
+                    id2.swapchainCount = 1;
+                    id2.pPresentIds = &id;
+                    link(id2);
+                }
+                VkAntiLagPresentationInfoAMD lag = {VK_STRUCTURE_TYPE_ANTI_LAG_PRESENTATION_INFO_AMD};
+                if (m_antiLag)
+                {
+                    lag.stage = VK_ANTI_LAG_STAGE_PRESENT_AMD;
+                    lag.frameIndex = m_presentId;
+                    link(lag);
+                }
+                VkSwapchainPresentFenceInfoKHR fenceInfo = {VK_STRUCTURE_TYPE_SWAPCHAIN_PRESENT_FENCE_INFO_KHR};
+                VkFence fence = m_presentFences.empty() ? VkFence() : VkFence(m_presentFences[m_image]);
+                if (!m_presentFences.empty())
+                {
+                    fenceInfo.swapchainCount = 1;
+                    fenceInfo.pFences = &fence;
+                    link(fenceInfo);
+                    m_presentFenceArmed[m_image] = true;
+                }
+                const vk::PresentInfoKHR info = vk::PresentInfoKHR().setPNext(chain).setWaitSemaphores(done).setSwapchains(m_swapchain).setImageIndices(m_image);
                 const vk::Result res = m_queue.presentKHR(&info);
                 if (res != vk::Result::eSuccess && res != vk::Result::eSuboptimalKHR)
                 {
@@ -274,6 +369,28 @@ namespace Rhi::Detail
                 if (debugUtils)
                 {
                     m_instanceExtensions.push_back(VK_EXT_DEBUG_UTILS_EXTENSION_NAME);
+                }
+                if (settings.vk.presentPacing || settings.vk.swapchainMaintenance)
+                {
+                    // Surface queries the present id/wait 2 and swapchain maintenance 1 extensions use.
+                    m_surfaceCaps2 = hasExtension(available, VK_KHR_GET_SURFACE_CAPABILITIES_2_EXTENSION_NAME);
+                    if (m_surfaceCaps2)
+                    {
+                        m_instanceExtensions.push_back(VK_KHR_GET_SURFACE_CAPABILITIES_2_EXTENSION_NAME);
+                    }
+                }
+                if (m_surfaceCaps2 && settings.vk.swapchainMaintenance)
+                {
+                    if (hasExtension(available, VK_KHR_SURFACE_MAINTENANCE_1_EXTENSION_NAME))
+                    {
+                        m_instanceExtensions.push_back(VK_KHR_SURFACE_MAINTENANCE_1_EXTENSION_NAME);
+                        m_surfaceMaint = true;
+                    }
+                    else if (hasExtension(available, VK_EXT_SURFACE_MAINTENANCE_1_EXTENSION_NAME))
+                    {
+                        m_instanceExtensions.push_back(VK_EXT_SURFACE_MAINTENANCE_1_EXTENSION_NAME);
+                        m_surfaceMaint = true;
+                    }
                 }
                 if (settings.validation)
                 {
@@ -369,6 +486,36 @@ namespace Rhi::Detail
                     && (!plan.demoteExt || hasExtension(available, VK_EXT_SHADER_DEMOTE_TO_HELPER_INVOCATION_EXTENSION_NAME));
             }
 
+            // The optional extensions the settings ask for and the device lists (their features are checked by the caller).
+            void planOptional(const vk::PhysicalDevice& gpu, Plan& plan) const
+            {
+                const auto available = gpu.enumerateDeviceExtensionProperties();
+                auto has = [&](const char* name) { return hasExtension(available, name); };
+                if (m_opts.presentPacing)
+                {
+                    plan.presentId = has(VK_KHR_PRESENT_ID_EXTENSION_NAME) && has(VK_KHR_PRESENT_WAIT_EXTENSION_NAME);
+                    plan.presentId2 = !plan.presentId && m_surfaceCaps2 && has(VK_KHR_PRESENT_ID_2_EXTENSION_NAME)
+                        && has(VK_KHR_PRESENT_WAIT_2_EXTENSION_NAME);
+                }
+                if (m_opts.lowLatency)
+                {
+                    plan.antiLag = has(VK_AMD_ANTI_LAG_EXTENSION_NAME);
+                    plan.nvLatency = !plan.antiLag && has(VK_NV_LOW_LATENCY_2_EXTENSION_NAME);
+                }
+                if (m_opts.swapchainMaintenance && m_surfaceMaint)
+                {
+                    plan.swapMaint = has(VK_KHR_SWAPCHAIN_MAINTENANCE_1_EXTENSION_NAME);
+                    plan.swapMaintExt = !plan.swapMaint && has(VK_EXT_SWAPCHAIN_MAINTENANCE_1_EXTENSION_NAME);
+                    plan.swapMaint = plan.swapMaint || plan.swapMaintExt;
+                }
+                if (m_opts.presentMode == 3)
+                {
+                    plan.fifoLatest = has(VK_KHR_PRESENT_MODE_FIFO_LATEST_READY_EXTENSION_NAME);
+                    plan.fifoLatestExt = !plan.fifoLatest && has(VK_EXT_PRESENT_MODE_FIFO_LATEST_READY_EXTENSION_NAME);
+                    plan.fifoLatest = plan.fifoLatest || plan.fifoLatestExt;
+                }
+            }
+
             bool pickDevice()
             {
                 int best = -1;
@@ -380,8 +527,10 @@ namespace Rhi::Detail
                     {
                         continue;
                     }
+                    planOptional(gpu, plan);
                     FeatureChain chain(plan);
                     gpu.getFeatures2(&chain.f2);
+                    chain.prune(plan);
                     if (!chain.dynamicRenderingOn(plan) || !chain.synchronization2On(plan) || !chain.demoteOn(plan) || !chain.timelineOn(plan))
                     {
                         continue;
@@ -441,6 +590,10 @@ namespace Rhi::Detail
                     VK_API_VERSION_MINOR(props.apiVersion), VK_API_VERSION_PATCH(props.apiVersion), props.driverVersion,
                     m_plan.dynamicRenderingExt ? "by extension" : "core", m_plan.synchronization2Ext ? "by extension" : "core",
                     m_plan.timelineExt ? "by extension" : "core", m_plan.demoteExt ? "by extension" : "core");
+                LOG("RHI: Vulkan: optional: present pacing {} (settings {}), latency reduction {} ({}), swap chain maintenance {} (settings {}), FIFO latest ready {}",
+                    m_plan.presentId ? "present_wait" : m_plan.presentId2 ? "present_wait2" : "off", m_opts.presentPacing ? "on" : "off",
+                    m_plan.antiLag ? "AMD anti-lag" : m_plan.nvLatency ? "NV low latency 2" : "off", m_opts.lowLatency ? "on" : "off",
+                    m_plan.swapMaint ? "on" : "off", m_opts.swapchainMaintenance ? "on" : "off", m_plan.fifoLatest ? "on" : "off");
                 return true;
             }
 
@@ -467,6 +620,32 @@ namespace Rhi::Detail
                 if (m_plan.demoteExt)
                 {
                     m_deviceExtensions.push_back(VK_EXT_SHADER_DEMOTE_TO_HELPER_INVOCATION_EXTENSION_NAME);     // HLSL's discard (dxc's SPIR-V)
+                }
+                if (m_plan.presentId)
+                {
+                    m_deviceExtensions.push_back(VK_KHR_PRESENT_ID_EXTENSION_NAME);
+                    m_deviceExtensions.push_back(VK_KHR_PRESENT_WAIT_EXTENSION_NAME);
+                }
+                if (m_plan.presentId2)
+                {
+                    m_deviceExtensions.push_back(VK_KHR_PRESENT_ID_2_EXTENSION_NAME);
+                    m_deviceExtensions.push_back(VK_KHR_PRESENT_WAIT_2_EXTENSION_NAME);
+                }
+                if (m_plan.antiLag)
+                {
+                    m_deviceExtensions.push_back(VK_AMD_ANTI_LAG_EXTENSION_NAME);
+                }
+                if (m_plan.nvLatency)
+                {
+                    m_deviceExtensions.push_back(VK_NV_LOW_LATENCY_2_EXTENSION_NAME);
+                }
+                if (m_plan.swapMaint)
+                {
+                    m_deviceExtensions.push_back(m_plan.swapMaintExt ? VK_EXT_SWAPCHAIN_MAINTENANCE_1_EXTENSION_NAME : VK_KHR_SWAPCHAIN_MAINTENANCE_1_EXTENSION_NAME);
+                }
+                if (m_plan.fifoLatest)
+                {
+                    m_deviceExtensions.push_back(m_plan.fifoLatestExt ? VK_EXT_PRESENT_MODE_FIFO_LATEST_READY_EXTENSION_NAME : VK_KHR_PRESENT_MODE_FIFO_LATEST_READY_EXTENSION_NAME);
                 }
                 FeatureChain chain(m_plan);
                 chain.enable(m_plan);
@@ -551,6 +730,56 @@ namespace Rhi::Detail
                 return true;
             }
 
+            // Start of a frame: the optional pacing (wait for the display of an earlier frame, the driver's latency reduction).
+            void paceFrame()
+            {
+                auto& d = VULKAN_HPP_DEFAULT_DISPATCHER;
+                // Only where presents queue (FIFO modes): with immediate or mailbox there is nothing to hold back, and in a window the
+                // desktop compositor shows a frame two or three refreshes after its present (measured: 575 -> 49 fps with VSync off).
+                const uint64_t depth = m_maxLatency + 1;
+                if (m_pacing && m_queued && m_presentId > depth)
+                {
+                    // Frame N starts when frame N-depth is on the screen: with a frame latency of 1 the frame before the last two.
+                    const uint64_t wait = m_presentId - depth;
+                    VkResult r;
+                    if (m_pacing == 1)
+                    {
+                        r = d.vkWaitForPresentKHR(VkDevice(m_device), VkSwapchainKHR(m_swapchain), wait, 100000000);
+                    }
+                    else
+                    {
+                        const VkPresentWait2InfoKHR info = {VK_STRUCTURE_TYPE_PRESENT_WAIT_2_INFO_KHR, nullptr, wait, 100000000};
+                        r = d.vkWaitForPresent2KHR(VkDevice(m_device), VkSwapchainKHR(m_swapchain), &info);
+                    }
+                    if (r != VK_SUCCESS && r != VK_TIMEOUT && r != VK_SUBOPTIMAL_KHR)
+                    {
+                        LOG("RHI: Vulkan: present wait failed ({}), pacing off", static_cast<int>(r));
+                        m_pacing = 0;
+                    }
+                }
+                if (m_antiLag)
+                {
+                    VkAntiLagPresentationInfoAMD stage = {VK_STRUCTURE_TYPE_ANTI_LAG_PRESENTATION_INFO_AMD};
+                    stage.stage = VK_ANTI_LAG_STAGE_INPUT_AMD;
+                    stage.frameIndex = m_presentId + 1;
+                    VkAntiLagDataAMD data = {VK_STRUCTURE_TYPE_ANTI_LAG_DATA_AMD};
+                    data.mode = VK_ANTI_LAG_MODE_ON_AMD;
+                    data.pPresentationInfo = &stage;
+                    d.vkAntiLagUpdateAMD(VkDevice(m_device), &data);
+                }
+                if (m_nvSemaphore)
+                {
+                    const uint64_t value = ++m_nvValue;
+                    VkLatencySleepInfoNV sleep = {VK_STRUCTURE_TYPE_LATENCY_SLEEP_INFO_NV};
+                    sleep.signalSemaphore = VkSemaphore(m_nvSemaphore);
+                    sleep.value = value;
+                    if (d.vkLatencySleepNV(VkDevice(m_device), VkSwapchainKHR(m_swapchain), &sleep) == VK_SUCCESS)
+                    {
+                        (void)m_device.waitSemaphores(vk::SemaphoreWaitInfo().setSemaphores(m_nvSemaphore).setValues(value), 100000000);
+                    }
+                }
+            }
+
             bool createSwapchain(uint32_t width, uint32_t height)
             {
                 const vk::SurfaceCapabilitiesKHR caps = m_gpu.getSurfaceCapabilitiesKHR(m_surface);
@@ -568,6 +797,24 @@ namespace Rhi::Detail
                 m_mode = m_vsync ? vk::PresentModeKHR::eFifo
                     : has(vk::PresentModeKHR::eImmediate) ? vk::PresentModeKHR::eImmediate
                     : has(vk::PresentModeKHR::eMailbox) ? vk::PresentModeKHR::eMailbox : vk::PresentModeKHR::eFifo;
+                if (m_opts.presentMode == 1 && has(vk::PresentModeKHR::eMailbox))
+                {
+                    m_mode = vk::PresentModeKHR::eMailbox;
+                }
+                else if (m_opts.presentMode == 2 && m_vsync && has(vk::PresentModeKHR::eFifoRelaxed))
+                {
+                    m_mode = vk::PresentModeKHR::eFifoRelaxed;
+                }
+                else if (m_opts.presentMode == 3 && m_vsync && m_plan.fifoLatest && has(vk::PresentModeKHR::eFifoLatestReady))
+                {
+                    m_mode = vk::PresentModeKHR::eFifoLatestReady;
+                }
+                else if (m_opts.presentMode != 0)
+                {
+                    LOG("RHI: Vulkan: present mode setting {} not available here (VSync {}), using the default", m_opts.presentMode, m_vsync ? "on" : "off");
+                }
+                m_queued = m_mode != vk::PresentModeKHR::eImmediate && m_mode != vk::PresentModeKHR::eMailbox;
+                LOG("RHI: Vulkan: present mode {}", vk::to_string(m_mode));
                 uint32_t count = std::max(3u, caps.minImageCount);
                 if (caps.maxImageCount)
                 {
@@ -578,12 +825,63 @@ namespace Rhi::Detail
                 {
                     extent = caps.currentExtent;
                 }
-                m_swapchain = m_device.createSwapchainKHR(vk::SwapchainCreateInfoKHR()
+                // Optional per-swapchain features, probed with the surface: present id/wait 2 want a flag at creation.
+                m_pacing = 0;
+                vk::SwapchainCreateFlagsKHR flags;
+                if (m_plan.presentId)
+                {
+                    m_pacing = 1;
+                }
+                else if (m_plan.presentId2 && m_surfaceCaps2)
+                {
+                    VkPhysicalDeviceSurfaceInfo2KHR surfaceInfo = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SURFACE_INFO_2_KHR};
+                    surfaceInfo.surface = VkSurfaceKHR(m_surface);
+                    VkSurfaceCapabilitiesPresentId2KHR idCaps = {VK_STRUCTURE_TYPE_SURFACE_CAPABILITIES_PRESENT_ID_2_KHR};
+                    VkSurfaceCapabilitiesPresentWait2KHR waitCaps = {VK_STRUCTURE_TYPE_SURFACE_CAPABILITIES_PRESENT_WAIT_2_KHR};
+                    idCaps.pNext = &waitCaps;
+                    VkSurfaceCapabilities2KHR caps2 = {VK_STRUCTURE_TYPE_SURFACE_CAPABILITIES_2_KHR};
+                    caps2.pNext = &idCaps;
+                    if (VULKAN_HPP_DEFAULT_DISPATCHER.vkGetPhysicalDeviceSurfaceCapabilities2KHR(VkPhysicalDevice(m_gpu), &surfaceInfo, &caps2) == VK_SUCCESS
+                        && idCaps.presentId2Supported && waitCaps.presentWait2Supported)
+                    {
+                        m_pacing = 2;
+                        flags = vk::SwapchainCreateFlagsKHR(static_cast<VkFlags>(VK_SWAPCHAIN_CREATE_PRESENT_ID_2_BIT_KHR | VK_SWAPCHAIN_CREATE_PRESENT_WAIT_2_BIT_KHR));
+                    }
+                }
+                if (m_opts.presentPacing && !m_pacing)
+                {
+                    LOG("RHI: Vulkan: present pacing not available (needs present_id and present_wait, or their version 2, on this surface)");
+                }
+                m_antiLag = m_plan.antiLag;
+                const void* chain = nullptr;
+                auto link = [&](auto& st) { st.pNext = const_cast<std::remove_const_t<std::remove_pointer_t<decltype(st.pNext)>>*>(chain); chain = &st; };
+                VkSwapchainLatencyCreateInfoNV latency = {VK_STRUCTURE_TYPE_SWAPCHAIN_LATENCY_CREATE_INFO_NV};
+                if (m_plan.nvLatency)
+                {
+                    latency.latencyModeEnable = VK_TRUE;
+                    link(latency);
+                }
+                m_swapchain = m_device.createSwapchainKHR(vk::SwapchainCreateInfoKHR().setPNext(chain).setFlags(flags)
                     .setSurface(m_surface).setMinImageCount(count).setImageFormat(vk::Format::eB8G8R8A8Unorm)
                     .setImageColorSpace(vk::ColorSpaceKHR::eSrgbNonlinear).setImageExtent(extent).setImageArrayLayers(1)
                     .setImageUsage(vk::ImageUsageFlagBits::eColorAttachment | vk::ImageUsageFlagBits::eTransferDst)
                     .setImageSharingMode(vk::SharingMode::eExclusive).setPreTransform(caps.currentTransform)
                     .setCompositeAlpha(vk::CompositeAlphaFlagBitsKHR::eOpaque).setPresentMode(m_mode).setClipped(true));
+                if (m_plan.nvLatency)
+                {
+                    const vk::SemaphoreTypeCreateInfo timeline = vk::SemaphoreTypeCreateInfo().setSemaphoreType(vk::SemaphoreType::eTimeline);
+                    m_nvSemaphore = m_device.createSemaphore(vk::SemaphoreCreateInfo().setPNext(&timeline));
+                    m_nvValue = 0;
+                    VkLatencySleepModeInfoNV mode = {VK_STRUCTURE_TYPE_LATENCY_SLEEP_MODE_INFO_NV};
+                    mode.lowLatencyMode = VK_TRUE;
+                    if (VULKAN_HPP_DEFAULT_DISPATCHER.vkSetLatencySleepModeNV(VkDevice(m_device), VkSwapchainKHR(m_swapchain), &mode) != VK_SUCCESS)
+                    {
+                        m_device.destroySemaphore(m_nvSemaphore);
+                        m_nvSemaphore = nullptr;
+                    }
+                }
+                LOG("RHI: Vulkan: pacing {}, latency reduction {}, present fences {}", m_pacing == 1 ? "present_wait" : m_pacing == 2 ? "present_wait2" : "off",
+                    m_antiLag ? "AMD anti-lag" : m_nvSemaphore ? "NV low latency 2" : "off", m_plan.swapMaint ? "on" : "off");
                 const auto images = m_device.getSwapchainImagesKHR(m_swapchain);
                 for (const vk::Image& img : images)
                 {
@@ -598,7 +896,12 @@ namespace Rhi::Detail
                     m_images.push_back(m_nvrhi->createHandleForNativeTexture(nvrhi::ObjectTypes::VK_Image,
                         nvrhi::Object(static_cast<uint64_t>(VkImage(img))), desc));
                     m_presentDone.push_back(m_device.createSemaphore(vk::SemaphoreCreateInfo()));
+                    if (m_plan.swapMaint)
+                    {
+                        m_presentFences.push_back(m_device.createFence(vk::FenceCreateInfo()));
+                    }
                 }
+                m_presentFenceArmed.assign(images.size(), false);
                 while (m_acquire.size() < images.size() + 1)
                 {
                     m_acquire.push_back(m_device.createSemaphore(vk::SemaphoreCreateInfo()));
@@ -611,12 +914,27 @@ namespace Rhi::Detail
                 m_images.clear();
                 if (m_device)
                 {
+                    for (size_t i = 0; i < m_presentFences.size(); ++i)
+                    {
+                        if (m_presentFenceArmed[i])
+                        {
+                            (void)m_device.waitForFences(m_presentFences[i], VK_TRUE, 1000000000);
+                        }
+                        m_device.destroyFence(m_presentFences[i]);
+                    }
+                    if (m_nvSemaphore)
+                    {
+                        m_device.destroySemaphore(m_nvSemaphore);
+                    }
                     for (vk::Semaphore s : m_presentDone)
                     {
                         m_device.destroySemaphore(s);
                     }
                 }
                 m_presentDone.clear();
+                m_presentFences.clear();
+                m_presentFenceArmed.clear();
+                m_nvSemaphore = nullptr;
                 if (m_swapchain)
                 {
                     m_device.destroySwapchainKHR(m_swapchain);
@@ -651,6 +969,18 @@ namespace Rhi::Detail
             }
 
         private:
+            Settings::VulkanOptions m_opts;
+            uint64_t m_maxLatency = 1;
+            bool m_surfaceCaps2 = false;        // instance: VK_KHR_get_surface_capabilities2
+            bool m_surfaceMaint = false;        // instance: VK_KHR/EXT_surface_maintenance1
+            int m_pacing = 0;                   // 0 off, 1 present_id + present_wait, 2 their version 2
+            bool m_antiLag = false;
+            bool m_queued = false;              // the present mode queues frames (FIFO family)
+            uint64_t m_presentId = 0;
+            std::vector<vk::Fence> m_presentFences;     // per image, with swapchain maintenance: signaled when its presentation is done with the semaphore
+            std::vector<bool> m_presentFenceArmed;
+            vk::Semaphore m_nvSemaphore;                // VK_NV_low_latency2's timeline semaphore
+            uint64_t m_nvValue = 0;
             bool m_usePipelineCache = false;
             bool m_placedResources = true;
             int m_uploadLocal = 0;
