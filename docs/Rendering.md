@@ -25,7 +25,7 @@ prompts) need the Direct3D 9 backend.
 
 `[DDraw] Backend=nvrhi` runs the game on SacredBild's own renderer on [NVRHI](https://github.com/NVIDIA-RTX/NVRHI)
 (vendored in `third_party/`, with the changes a 32-bit build needs), on Direct3D 12 (Windows 10 or later) or with
-`[Render] Api=vulkan` on Vulkan 1.3. If neither can make a device the Direct3D 9 backend takes over. The plan it follows,
+`[Render] Api=vulkan` on Vulkan 1.1 or newer (with dynamic rendering, synchronization2, timeline semaphores and demote to helper invocation, core in 1.3 or as extensions). If neither can make a device the Direct3D 9 backend takes over. The plan it follows,
 towards a renderer that draws the world from the game's state instead of replaying its Direct3D 7 calls, and the state of
 each stage are in [NvrhiRenderer.md](NvrhiRenderer.md).
 
