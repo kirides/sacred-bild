@@ -53,7 +53,7 @@ namespace
     }
 
     // Granny's bone state (granny.dll, ENG import 0x8904xx; the engine's 0x44CA30 asks it for the position only): `flags` selects what is written, 1 the position (state
-    // floats 8..10, in the 3D world), 2 the orientation as a 3x3 matrix (floats 11..19: the bone's axes in the world, one per row), 4 a quaternion, 8 the scale; 0x100 asks
+    // floats 8..10, in the 3D world), 2 the orientation as a 3x3 matrix (floats 11..19: the bone's axes in the world, one per column), 4 a quaternion, 8 the scale; 0x100 asks
     // for the pose relative to the parent. The bone index comes from GrannyGetBoneIndexFromName (a, b, name, int* out), which returns 0 when the bone exists.
     using GetBoneIndexFn = int(__stdcall*)(uint32_t a, uint32_t b, const char* name, int* out);
     using GetBoneStateFn = int(__stdcall*)(uint32_t a, uint32_t b, int index, int flags, float* out);
@@ -123,9 +123,10 @@ namespace
             }
             // the offset is in the bone's own axes (the rows of its orientation), so it turns with the item through a swing
             const float ox = fx.offset[0], oy = fx.offset[1], oz = fx.offset[2];
-            const float px = b[0] + ox * rot[0] + oy * rot[3] + oz * rot[6];
-            const float py = b[1] + ox * rot[1] + oy * rot[4] + oz * rot[7];
-            const float pz = b[2] + ox * rot[2] + oy * rot[5] + oz * rot[8];
+            // the matrix's columns are the bone's axes in the world (checked on a swinging hammer: read as rows the effect sits on the wrong side of the hand)
+            const float px = b[0] + ox * rot[0] + oy * rot[1] + oz * rot[2];
+            const float py = b[1] + ox * rot[3] + oy * rot[4] + oz * rot[5];
+            const float pz = b[2] + ox * rot[6] + oy * rot[7] + oz * rot[8];
             const float wx = px, wy = py, wz = pz;
             if (g_debug.load() > 0)
             {
