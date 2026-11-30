@@ -120,8 +120,10 @@ name table at `0x8E7200`); only models authored with effects have them, a plain 
 * **Item effects hook that draw.** After the engine's own draw, for an item whose type has an effect Gear asks the same bone function and moves a *pinned emitter* (a carrier object like every
   `gear.pfx.emitter`) to the point. The emitter lives while it is placed (a quarter of a second without a draw ends it): an item that is taken off, out of view or gone has no effect, nothing is kept (no state
   in the savegame, no events, no polling), and every computer that has the mod draws the item, so other players see it without packets. Emitters are made on the engine's tick, never inside the draw.
-* `bone` defaults to `'__Root'` (the model's origin, a weapon's grip); `offset` is added in the world's axes (z up), not turned with the model, because the engine gives only the bone's position, not its
-  orientation. For an effect along the blade an author would add bones to the model; a bone the model lacks shows nothing (`gear.pfx.item_effect_stats().no_bone` counts it).
+* `bone` defaults to `'__Root'` (the model's origin, a weapon's grip). The engine's own bone call (`0x44CA30`) copies only the position, but the Granny call under it (`GrannyGetBoneState`, 5 arguments)
+  takes a flag word that selects what it writes: 1 the position (floats 8 to 10 of the state, in the 3D world), 2 the bone's orientation as a 3x3 matrix (floats 11 to 19, one axis per row), 4 a quaternion, 8 the scale, 0x100 the pose
+  relative to the parent. Gear asks for 3, so `offset` is added in the bone's own axes and the effect turns with the item through a swing (measured on a gladiator's swinging hammer: the bolts follow the head). Which local
+  axis runs along the shaft depends on the model (for the dwarf warhammer +x, towards the head); a bone the model lacks shows nothing (`gear.pfx.item_effect_stats().no_bone` counts it).
 * **Auras** (`attach`, `bind`, a set tier's `pfx`) follow the creature's 3D position, `height` above it. The attachment lives in an effect object, so a savegame load, a map change or the creature's end ends it. A bind
   (and a set tier's `pfx`) is compared with what is attached whenever the engine works a creature's values out anew (`creature.stats`: items on and off, a loaded savegame, a level), so the aura is back after a load and
   gone after the item is taken off, without polling. `gear.pfx.refresh(creature)` looks at a creature that was given gear with `creature:carry` (no event). A dead creature makes no new particles.

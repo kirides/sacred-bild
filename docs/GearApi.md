@@ -2855,7 +2855,7 @@ An effect on an item's own model.
 | `item` | `integer\|integer[]` | The item type, or a list of types, that carry it (the game's own and `gear.inv.define_type` ones). |
 | `emitter` | `integer` | A `gear.pfx.emitter` id. |
 | `bone` | `string` | The bone of the item's model the emitter sits at (default `'__Root'`, which every model has, the origin of the model: a weapon's grip). Models made with effects (the game's fire weapons) also have `'weapon_fx01'` to `'weapon_fx03'`, `'weapon_gl01'` and `'weapon_gm01'`. A bone the model does not have shows nothing (`item_effect_stats().no_bone` counts it). (optional) |
-| `offset` | `{x: number?, y: number?, z: number?}\|number[]` | Added to the bone's position, in the world's axes (z up, not turned with the model). (optional) |
+| `offset` | `{x: number?, y: number?, z: number?}\|number[]` | Added to the bone's position in the bone's own axes, so it turns with the item through a swing (`x` runs along the shaft of a hammer, towards its head; find the axes of your model by placing a coloured emitter on each). (optional) |
 | `scale` | `number` | Multiplies the emitter's sizes and speeds (default 1). (optional) |
 
 #### `gear.pfx.item_effect(def) -> string`

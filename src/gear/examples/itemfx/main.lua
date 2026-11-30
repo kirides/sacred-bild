@@ -47,14 +47,22 @@ gear.task(function()
     check('the gladiator carries the hammer', glad:carry(W.ENUMS.equipment_slot.WEAPON, hammer))
     gear.wait(1.5)
     A.screenshot('hammer-none')
-    for _, bone in ipairs({'__Root'}) do
-        gear.pfx.remove_item_effect('hammer')
-        gear.pfx.item_effect{id = 'hammer', item = 6160, emitter = THUNDER, bone = bone}
-        gear.wait(2)
-        local s2 = gear.pfx.item_effect_stats()
-        print('ITEMFX hammer bone ' .. bone .. ' ' .. gear.json.encode(s2))
-        A.screenshot('hammer-' .. bone)
+    -- the bone's own axes: a dot of its own colour 60 units out along each axis (+ and -)
+    local colors = {0xFF3030, 0x30FF30, 0x3030FF}
+    local axes = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}
+    for a = 1, 3 do
+        gear.pfx.emitter{id = 40 + a, texture = 'PARTICLE_GLOW01.TGA', rate = 30, life = 0.3, size = 5, speed = 0, color_start = colors[a], color_end = colors[a]}
+        gear.pfx.emitter{id = 50 + a, texture = 'PARTICLE_GLOW01.TGA', rate = 30, life = 0.3, size = 3, speed = 0, color_start = 0xFFFFFF, color_end = colors[a]}
+        local v = axes[a]
+        gear.pfx.item_effect{id = 'plus' .. a, item = 6160, emitter = 40 + a, offset = {x = v[1] * 60, y = v[2] * 60, z = v[3] * 60}}
+        gear.pfx.item_effect{id = 'minus' .. a, item = 6160, emitter = 50 + a, offset = {x = -v[1] * 60, y = -v[2] * 60, z = -v[3] * 60}}
     end
+    gear.pfx.item_effect{id = 'root', item = 6160, emitter = THUNDER}
+    gear.wait(1.5)
+    A.screenshot('axes-1')
+    glad:order_move(hx + 100, hy + 160)
+    gear.wait(1.2)
+    A.screenshot('axes-2')
     print(('PASSED %d FAILED %d'):format(res.passed, res.failed))
     A.write('itemfx.json', gear.json.encode(res))
     A.quit(res.failed == 0 and 0 or 1)

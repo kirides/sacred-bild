@@ -9,6 +9,7 @@
 
 #include <atomic>
 #include <memory>
+#include <cstdio>
 #include <mutex>
 #include <string>
 
@@ -51,16 +52,45 @@ namespace
         }
     }
 
-    bool boneState(void* item, const char* bone, float out[3])
+    // Granny's bone state (granny.dll, ENG import 0x8904xx; the engine's 0x44CA30 asks it for the position only): `flags` selects what is written, 1 the position (state
+    // floats 8..10, in the 3D world), 2 the orientation as a 3x3 matrix (floats 11..19: the bone's axes in the world, one per row), 4 a quaternion, 8 the scale; 0x100 asks
+    // for the pose relative to the parent. The bone index comes from GrannyGetBoneIndexFromName (a, b, name, int* out), which returns 0 when the bone exists.
+    using GetBoneIndexFn = int(__stdcall*)(uint32_t a, uint32_t b, const char* name, int* out);
+    using GetBoneStateFn = int(__stdcall*)(uint32_t a, uint32_t b, int index, int flags, float* out);
+
+    bool boneFrame(void* item, const char* bone, float pos[3], float rot[9])
     {
+        static const HMODULE granny = GetModuleHandleA("granny.dll");
+        static const auto findBone = granny ? reinterpret_cast<GetBoneIndexFn>(GetProcAddress(granny, "_GrannyGetBoneIndexFromName@16")) : nullptr;
+        static const auto getState = granny ? reinterpret_cast<GetBoneStateFn>(GetProcAddress(granny, "_GrannyGetBoneState@20")) : nullptr;
+        uint32_t a = 0, b = 0;
+        if (!findBone || !getState || !readAt(item, 0x40, a) || !readAt(item, 0x44, b))
+        {
+            return false;
+        }
+        float state[64] = {};
         __try
         {
-            return Addr::granny_boneState(item, bone, out, 0) != 0;
+            int index = -1;
+            if (findBone(a, b, bone, &index) != 0)
+            {
+                return false;
+            }
+            getState(a, b, index, 3, state);
         }
         __except (EXCEPTION_EXECUTE_HANDLER)
         {
             return false;
         }
+        for (int k = 0; k < 3; ++k)
+        {
+            pos[k] = state[8 + k];
+        }
+        for (int k = 0; k < 9; ++k)
+        {
+            rot[k] = state[11 + k];
+        }
+        return true;
     }
 
     void place(void* item)
@@ -84,15 +114,18 @@ namespace
         for (size_t i = 0; i < effects->second.size(); ++i)
         {
             const Effect& fx = effects->second[i];
-            float raw[64] = {};
-            float* b = raw;
-            if (!boneState(item, fx.bone.c_str(), raw))
+            float b[3] = {0, 0, 0};
+            float rot[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
+            if (!boneFrame(item, fx.bone.c_str(), b, rot))
             {
                 ++g_stats.noBone;
                 continue;
             }
-            const float px = b[0] + fx.offset[0], py = b[1] + fx.offset[1], pz = b[2] + fx.offset[2];
-            // Granny's bone state is already in the 3D world the particles are drawn in (measured: the glow lines the engine draws take the camera matrix, not a model matrix)
+            // the offset is in the bone's own axes (the rows of its orientation), so it turns with the item through a swing
+            const float ox = fx.offset[0], oy = fx.offset[1], oz = fx.offset[2];
+            const float px = b[0] + ox * rot[0] + oy * rot[3] + oz * rot[6];
+            const float py = b[1] + ox * rot[1] + oy * rot[4] + oz * rot[7];
+            const float pz = b[2] + ox * rot[2] + oy * rot[5] + oz * rot[8];
             const float wx = px, wy = py, wz = pz;
             if (g_debug.load() > 0)
             {
@@ -135,7 +168,7 @@ namespace
 
 bool ItemFx::install()
 {
-    if (!Addr::itemDraw || !Addr::granny_boneState || !Addr::g_pApp)
+    if (!Addr::itemDraw)
     {
         LOG("ItemFx: addresses missing, gear.pfx.item_effect shows nothing");
         return false;
