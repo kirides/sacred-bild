@@ -77,8 +77,9 @@
 
 -- path gear.world
 --- Positions are world units (`TILE`, about 53.7, is one tile; the screen shows about 534 x 400 around the hero) and a
---- layer (0 outdoors; dungeons have their own). The functions that change the world work only in single player
---- (`can_change()`); in a network game they return nil and a message.
+--- layer (0 outdoors; dungeons have their own). The functions that change the world work in single player and in LAN and open net games
+--- (`can_change()`). In a network game a change is a packet (channel `gear.world`): the call applies it here, the host relays it to the other players, so every
+--- computer's copy of the creature changes; the mod has to run on every computer. In Closed Net they return nil and a message.
 ---@class GearWorld
 ---@field TILE number World units per tile.
 ---@field CLASSES GearClassInfo[] The hero classes.
@@ -110,7 +111,7 @@ function GearWorld.object(id) end
 ---@return integer? minute
 function GearWorld.clock() end
 
---- Whether the world may be changed now (a single player game runs).
+--- Whether the world may be changed now: a single player game, or a LAN or open net game (changes then go to the other players as packets).
 ---@return boolean
 function GearWorld.can_change() end
 
@@ -529,7 +530,7 @@ function Creature:copy_stats(source) end
 ---@return string? error
 function Creature:copy_allegiance(source) end
 
---- Sets the level of a creature (not a hero) through the game's own level function, the one its sector fill uses: the experience the level starts at, the derived stats and the maximum health come from the creature's type and that level (a creature made by `gear.world.spawn` is level 1). It keeps its share of the health. Level 1 to 250. Single player.
+--- Sets the level of a creature (not a hero) through the game's own level function, the one its sector fill uses: the experience the level starts at, the derived stats and the maximum health come from the creature's type and that level (a creature made by `gear.world.spawn` is level 1). It keeps its share of the health. Level 1 to 250. Single player and network games (a packet).
 ---@param level integer
 ---@return boolean? ok
 ---@return string? error
@@ -539,7 +540,15 @@ function Creature:set_level(level) end
 ---@field scale? number The model is drawn this many times as large (0.1 to 4, default 1), about the creature's own origin.
 ---@field untargetable? boolean The creature is left out of the world pick: no click, hover cursor or controller aim reaches it (default false).
 
---- Makes the creature a pet: drawn larger and/or not targetable (SacredBild; the hitbox and the creature's own logic are unchanged). `nil` or `{}` clears it. Forgotten when the game ends or another savegame loads (object ids then mean other creatures). Single player.
+--- The player slot of the computer that simulates the creature (the heroes' ids 1 to 16 are the slots), nil if there is no such creature.
+---@return integer? slot
+function Creature:owner() end
+
+--- Whether this computer simulates the creature: always true in single player. A mod that gives orders (one per creature) checks it, so that in a network game one computer acts for each creature.
+---@return boolean
+function Creature:owned_here() end
+
+--- Makes the creature a pet: drawn larger and/or not targetable (SacredBild; the hitbox and the creature's own logic are unchanged). `nil` or `{}` clears it. Forgotten when the game ends or another savegame loads (object ids then mean other creatures). Single player and network games (a packet).
 ---@param opts GearPetOpts?
 ---@return boolean? ok
 ---@return string? error

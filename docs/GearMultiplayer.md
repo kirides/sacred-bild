@@ -52,6 +52,21 @@ copied code) has a tested catalog of the ids and layouts (`Sacred.Network.Tests/
 local inventory insert `0x145`, trade `0x198`, the counter HUD message `0x19E`, quest progress and insert
 `0x1B8` / `0x1B9`, game settings `0x00C` and the session notice `0x002`.
 
+## Creatures in network games (gear.world)
+
+`gear.world.spawn` and the creature methods that change a creature (`set_level`, `set_pet`, `set_modifiers`, `copy_allegiance`, `copy_stats`,
+`set_allegiance`, `set_flags`, `set_name_text`, `set_tint`, `set_texture`, `set_talk`, `set_hp`, `carry`, `teleport`, `remove`) work in LAN and
+open net games too, by the rule of [gear.zones](GearZones.md#multiplayer-every-change-is-a-packet): the call builds a packet on the channel
+`gear.world`, the local handler applies it, a client sends it to the host and the host relays it to everyone but the sender. A creature is made with
+the engine's own create, announced to the other players (message 0x16F), so it has the same id everywhere; a packet for a creature that has not
+arrived yet waits up to 6 seconds. `gear.world.can_change()` is true in such a game. Needs the mod on every computer.
+
+Orders (`order_move`, `order_stop`, `order_attack`) are no packets: the computer that simulates a creature (`creature:owned_here()`, the engine's
+owner byte) drives it and the engine sends the rest; in a network game they work on creatures this computer owns that are no heroes. Buffs
+(`gear.buffs`) on a creature another computer simulates are sent to that computer, which applies them to its stats.
+
+Test: `src/gear/examples/mpcreatures` (the same set-up as mpzones: two games on one computer; both then count as host, because the engine finds the game server by its window class).
+
 ## The mod channel (gear.mp)
 
 A mod runs in every player's `sacred.exe`; a mod meant for network games has to be installed on every client. A

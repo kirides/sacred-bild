@@ -11,6 +11,7 @@
 //   frame starts with the marker unit kFrameMarker; any other private chat goes on to the chat as before.
 #include <cstdint>
 #include <string>
+#include <array>
 #include <vector>
 
 namespace NetMsg
@@ -86,6 +87,8 @@ namespace NetMsg
         uint32_t localSlot = 0;
     };
     Host host();
+    // Debug: the first 16 bytes of each roster record, slot 1 to 16 (empty without a game).
+    std::vector<std::array<uint8_t, 16>> rosterBytes();
     // The hero's name in `slot` (1 to 16) as UTF-16; empty if the game has none.
     std::wstring heroName(uint32_t slot);
 

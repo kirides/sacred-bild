@@ -251,6 +251,10 @@ function GearAuto.network_flag(on) end
 ---@return boolean ok
 function GearAuto.network_mode(mode) end
 
+--- Debug: the first 16 bytes of the game's roster record of each slot 1 to 16 (which one the game marks as the host).
+---@return integer[][]
+function GearAuto.mp_roster() end
+
 --- Sets or clears "the game server delivered the hero" (message 0x132), the proof of Closed Net that `gear.mp.mode()` reads;
 --- set, an `'open'` game reads as `'closed'`.
 ---@param on boolean

@@ -367,6 +367,8 @@ local function make_auto()
             "mode must be 'single', 'lan', 'open', 'closed' or 'internet'")
         return native.auto_network_mode(mode)
     end
+    -- auto.mp_roster() -> {{b1..b16}, ...}: the first bytes of the game's roster record of each slot 1..16 (debug, for the host-slot question)
+    function auto.mp_roster() return native.mp_roster() end
     -- auto.hero_from_server(on): the game server delivered the hero (message 0x132) or not; 'open' reads as closed while it is set
     function auto.hero_from_server(on) native.auto_hero_from_server(on and true or false) end
     -- auto.chat_add(text, channel, color) -> bool: a line on the game's message list, as the game adds one (gear.chat self tests).

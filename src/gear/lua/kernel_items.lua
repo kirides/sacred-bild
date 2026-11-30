@@ -459,14 +459,15 @@ local function spawn(mod, kind, x, y, opts)
         local o = h and native.object(h)
         layer = o and o.layer or 0
     end
-    local oid, err = native.spawn(id, math.floor(x), math.floor(y), layer)
+    local oid, err = kernel.creatures.spawn_native(id, math.floor(x), math.floor(y), layer)
     if not oid then return nil, err end
     if opts.like ~= nil then
         local like = type(opts.like) == 'table' and opts.like.id or opts.like
-        local ok, why = native.copy_allegiance(oid, like)
-        if ok then ok, why = native.copy_stats(oid, like) end
+        local made = wrap(oid)
+        local ok, why = made:copy_allegiance(like)
+        if ok then ok, why = made:copy_stats(like) end
         if not ok then
-            native.remove(oid)
+            made:remove()
             return nil, why
         end
     end

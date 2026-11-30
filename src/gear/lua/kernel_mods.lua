@@ -3206,6 +3206,7 @@ end
 function kernel.tick(dt)
     local pr = kernel.prof
     kernel.zones.pump()
+    kernel.creatures.pump()
     if pr then pr.begin() end
     if apply_pending then apply(false) end
     if pr then pr.mark('apply') end
