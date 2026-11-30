@@ -2855,7 +2855,7 @@ An effect on an item's own model.
 | `item` | `integer\|integer[]` | The item type, or a list of types, that carry it (the game's own and `gear.inv.define_type` ones). |
 | `emitter` | `integer` | A `gear.pfx.emitter` id. |
 | `bone` | `string` | The bone of the item's model the emitter sits at (default `'__Root'`, which every model has, the origin of the model: a weapon's grip). Models made with effects (the game's fire weapons) also have `'weapon_fx01'` to `'weapon_fx03'`, `'weapon_gl01'` and `'weapon_gm01'`. A bone the model does not have shows nothing (`item_effect_stats().no_bone` counts it). (optional) |
-| `offset` | `{x: number?, y: number?, z: number?}\|number[]` | Added to the bone's position in the world's axes (z up). It does not turn with the item: the engine gives a bone's position but not the direction a weapon is held in, so an effect cannot be spread along a blade unless the model has bones there. (optional) |
+| `offset` | `{x: number?, y: number?, z: number?}\|number[]` | Added to the bone's position in the frame of the weapon bone the item is held by, so it turns with the item through a swing. Which axis runs along the blade depends on the model (the dwarf warhammer: +z from the grip to the end of the head, about 46 units): put a coloured emitter on each axis to find it. (optional) |
 | `scale` | `number` | Multiplies the emitter's sizes and speeds (default 1). (optional) |
 
 #### `gear.pfx.item_effect(def) -> string`

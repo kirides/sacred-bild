@@ -4,6 +4,7 @@
 #include "log.h"
 #include "patch.h"
 #include "pfx_emit.h"
+#include "world.h"
 
 #include <windows.h>
 
@@ -12,6 +13,7 @@
 #include <cstdio>
 #include <mutex>
 #include <string>
+#include <unordered_map>
 
 namespace
 {
@@ -58,8 +60,8 @@ namespace
     using GetBoneIndexFn = int(__stdcall*)(uint32_t a, uint32_t b, const char* name, int* out);
     using GetBoneStateFn = int(__stdcall*)(uint32_t a, uint32_t b, int index, int flags, float* out);
 
-    // Note on the orientation (flag 2, floats 11..19): it is a real, changing rotation, but it is not the way the item is held (tried against a gladiator's swinging hammer, read by rows and by columns,
-    // from the item's own bone and from the carrier's Bone_weapon_01: none stays on the hammer through a swing). Models with authored bones (weapon_fx01..03) need no direction.
+    // Orientation (flag 2, floats 11..19): the bone's own matrix is not how a held weapon is oriented (it stays yaw-like through a swing), so the direction comes from the carrier's weapon bone
+    // (heldOrientation below). Models with authored bones (weapon_fx01..03) need no direction.
     bool boneFrame(void* item, const char* bone, float pos[3], float rot[9])
     {
         static const HMODULE granny = GetModuleHandleA("granny.dll");
@@ -95,6 +97,85 @@ namespace
         return true;
     }
 
+    // The creature that carries an item. The engine attaches the item's model to a bone of the carrier's skeleton (GrannyAttachSequence, ENG 0x44C670, called from 0x555300: the
+    // creature's weapon bone `Bone_weapon_01`, or `Bone_weapon_02` in the carrying state), and the item's own Granny state does not follow that attachment in its orientation, so
+    // the direction a weapon is held in is the orientation of that bone of the carrier. The carrier is searched among the creatures near the item's 3D position (the inverse of the fit
+    // in pfx_emit.cpp) and remembered; the creature's equipment words (+0x1A4, 19 item ids) name the item.
+    std::unordered_map<uint32_t, uint32_t> g_carrier;
+    bool carries(uint32_t creature, uint32_t itemId)
+    {
+        uint32_t slots[19];
+        if (!World::carried(creature, slots))
+        {
+            return false;
+        }
+        for (uint32_t s : slots)
+        {
+            if (s == itemId)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+    uint32_t carrierOf(uint32_t itemId, float x3, float y3)
+    {
+        if (const auto known = g_carrier.find(itemId); known != g_carrier.end())
+        {
+            if (carries(known->second, itemId))
+            {
+                return known->second;
+            }
+            g_carrier.erase(known);
+        }
+        const double sum = (static_cast<double>(y3) - 10.32) / 0.52081;
+        const double diff = (static_cast<double>(x3) + 16.29) / 0.46680;
+        World::Position at;
+        at.x = static_cast<int32_t>((sum + diff) / 2);
+        at.y = static_cast<int32_t>((sum - diff) / 2);
+        for (uint32_t c : World::creaturesNear(at, 400, 48))
+        {
+            if (carries(c, itemId))
+            {
+                g_carrier[itemId] = c;
+                return c;
+            }
+        }
+        return 0;
+    }
+
+    // The orientation the item is held in: the matrix of the carrier's weapon bone that is nearest to the item's grip. False when the item has no carrier (lying on the ground: its own matrix stays).
+    bool heldOrientation(uint32_t itemId, const float grip[3], float rot[9])
+    {
+        const uint32_t carrier = carrierOf(itemId, grip[0], grip[1]);
+        const uintptr_t creature = carrier ? World::objectAddress(carrier) : 0;
+        if (!creature)
+        {
+            return false;
+        }
+        float best = 1e30f;
+        bool found = false;
+        for (const char* name : {"Bone_weapon_01", "Bone_weapon_02"})
+        {
+            float p[3], r[9];
+            if (!boneFrame(reinterpret_cast<void*>(creature), name, p, r))
+            {
+                continue;
+            }
+            const float d = (p[0] - grip[0]) * (p[0] - grip[0]) + (p[1] - grip[1]) * (p[1] - grip[1]) + (p[2] - grip[2]) * (p[2] - grip[2]);
+            if (d < best)
+            {
+                best = d;
+                found = true;
+                for (int k = 0; k < 9; ++k)
+                {
+                    rot[k] = r[k];
+                }
+            }
+        }
+        return found && best < 25 * 25;
+    }
+
     void place(void* item)
     {
         uint32_t type = 0, id = 0;
@@ -123,10 +204,13 @@ namespace
                 ++g_stats.noBone;
                 continue;
             }
-            // `offset` is added in the world's axes (z up): the engine gives the position of a bone, but not the direction the item is held in (see the note at boneFrame)
-            const float px = b[0] + fx.offset[0];
-            const float py = b[1] + fx.offset[1];
-            const float pz = b[2] + fx.offset[2];
+            // `offset` is in the frame of the weapon bone the item is held by: the matrix's rows are that bone's axes in the world, so the offset is a sum of rows. It turns with the item through a swing
+            // (checked on a gladiator's swinging hammer). An item with no carrier (lying on the ground) uses its own bone's matrix.
+            heldOrientation(id, b, rot);
+            const float ox = fx.offset[0], oy = fx.offset[1], oz = fx.offset[2];
+            const float px = b[0] + ox * rot[0] + oy * rot[3] + oz * rot[6];
+            const float py = b[1] + ox * rot[1] + oy * rot[4] + oz * rot[7];
+            const float pz = b[2] + ox * rot[2] + oy * rot[5] + oz * rot[8];
             const float wx = px, wy = py, wz = pz;
             if (g_debug.load() > 0)
             {
