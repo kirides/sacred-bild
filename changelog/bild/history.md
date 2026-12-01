@@ -1,3 +1,9 @@
+## v0.8.1 (2026-12-01)
+
+- Fixed: on the NVRHI renderer with Direct3D 12 (`Api=d3d12`), a box outline the game draws as a line strip (such as around some labels) was missing, and the log showed `RHI error: PrimitiveType unsupported by this device` and `pipeline ... could not be created`. Line strips now draw.
+- Fixed: on the NVRHI renderer with Direct3D 12, a long game could fill the 2048-slot sampler heap (`Failed to grow a descriptor heap!`), after which draws with new texture combinations broke or went missing. The cache of texture bindings now starts over at 512 entries, well before that.
+- Under the hood: the log names the primitive type when a pipeline cannot be created and the heap size, use and error when a descriptor heap cannot grow.
+
 ## v0.8.0 (2026-12-01)
 
 - New: HD Fonts (`[UI] NativeFonts`) now work on the Direct3D 9 renderer too, not only on NVRHI: the game's text is drawn again at the UI's scale, so it is sharp instead of stretched from 1024 x 768. Same picture as on NVRHI.
