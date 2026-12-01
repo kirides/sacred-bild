@@ -1079,7 +1079,7 @@ namespace DDrawRhi
         nvrhi::GraphicsPipelineHandle pipeline = Context::device()->createGraphicsPipeline(desc, info);
         if (!pipeline)
         {
-            LOG("NVRHI backend: pipeline for FVF {:x}, blend {:x}, depth {:x} could not be created", fvf, key.blend, key.depth);
+            LOG("NVRHI backend: pipeline for FVF {:x}, primitive type {}, blend {:x}, depth {:x} could not be created", fvf, static_cast<int>(type), key.blend, key.depth);
         }
         g_shared->pipelines.emplace(key, pipeline);
         g_shared->lastPipelineKey = key;
