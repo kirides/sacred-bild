@@ -6,6 +6,7 @@
 #   pwsh tools/reborn-compat.ps1                      # ReBorn copy, current DLLs of that copy
 #   pwsh tools/reborn-compat.ps1 -DllDir <build dir>  # copies ddraw.dll and SacredGear.dll from there first
 #   pwsh tools/reborn-compat.ps1 -Baseline            # also runs the plain GOG game and marks what fails only on ReBorn
+#   pwsh tools/reborn-compat.ps1 -Game <GOG test copy> -Exe Sacred.exe -WithMods reborn   # the plain game with the ReBorn mod (mods/reborn installed in the copy)
 #   pwsh tools/reborn-compat.ps1 -Only win:,art:10    # only the steps whose id starts with one of these (win: crt: itm: art: spl: game)
 #
 # Test copies only (the folders below are copies of the installs, never the installed games). Exit code 0: no crash, hang or failed step.
@@ -19,6 +20,7 @@ param(
     [string]$WorkRoot = 'B:\DevDrive\sacred-work\reborn-compat',
     [string]$Window = '1600x900',
     [string[]]$Only = @(),
+    [string[]]$WithMods = @(),
     [switch]$Baseline,
     [int]$MaxRestarts = 60,
     [int]$HangSeconds = 300
@@ -93,7 +95,7 @@ function Invoke-Suite([string]$game, [string]$exe, [string]$tag) {
             $out = Join-Path $game "GearAutomation\$inst"
             if (Test-Path $out) { Remove-Item -Recurse -Force $out }
             Write-Host ("[{0}] run {1}: starting {2} ({3} steps answered so far)" -f $tag, $runs, $exe, $skip.Count)
-            $gameArgs = @('-gear-auto', '-gear-load=1', "-gear-mods=$mod", "-gear-instance=$inst", '-gear-timeout=10800', "-gear-window=$Window")
+            $gameArgs = @('-gear-auto', '-gear-load=1', ("-gear-mods=" + ((@($mod) + @($WithMods)) -join ',')), "-gear-instance=$inst", '-gear-timeout=10800', "-gear-window=$Window")
             $p = Start-Process (Join-Path $game $exe) -WorkingDirectory $game -PassThru -ArgumentList $gameArgs
             $log = Join-Path $out 'SacredGear.log'
             $hung = $false; $lastSize = -1; $lastChange = Get-Date
