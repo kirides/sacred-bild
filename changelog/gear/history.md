@@ -1,3 +1,7 @@
+## v0.21.1 (2026-12-01)
+
+- Fixed: a savegame written while a companion was played (Companions mod) no longer loads with only the main hero. The game keeps everything owned by the played companion; after the load the other heroes belonged to nobody who runs them, so the party looked as if the companions had been deleted. Gear now gives them back to the hero you play.
+
 ## v0.21.0 (2026-11-30)
 
 - New: `gear.zones`: ground zones that hurt creatures and sentries that pick and hit targets, driven by the engine's own creature update and death events (no timers). In network games zone, sentry, hit and emitter changes are sent as packets, so every player sees them.
