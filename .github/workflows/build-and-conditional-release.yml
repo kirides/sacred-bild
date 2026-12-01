@@ -206,6 +206,12 @@ jobs:
       contents: write
 
     steps:
+      # The whole history: the release notes are the changelog files added since the previous release's commit.
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
       - name: Download build artifacts
         id: download-artifact
         uses: actions/download-artifact@v8
@@ -227,6 +233,25 @@ jobs:
             Write-Host "Created $zipName"
           }
 
+      # The release body: the changelog/bild and changelog/gear version files added since the previous release (a nightly: the previous
+      # nightly; a tag: the previous regular release). GitHub adds its generated "Full Changelog" link below it.
+      - name: Collect the release notes
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IS_TAG: ${{ github.ref_type == 'tag' }}
+        run: |
+          set -e
+          if [ "$IS_TAG" = "true" ]; then filter='.prerelease == false'; else filter='true'; fi
+          since=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq "[.[] | select($filter) | select(.tag_name != \"$GITHUB_REF_NAME\")][0].target_commitish // empty")
+          : > release-notes.md
+          if [ -n "$since" ] && git cat-file -e "${since}^{commit}" 2>/dev/null; then
+            python3 tools/release_notes.py --since "$since" --until "$GITHUB_SHA" --out release-notes.md
+          else
+            echo "No previous release commit found ('$since'); the body is the generated notes only."
+          fi
+          cat release-notes.md
+
       - name: Calculate nightly release info
         if: github.ref_type != 'tag'
         id: nightly-info
@@ -244,6 +269,7 @@ jobs:
           allowUpdates: true
           artifactErrorsFailBuild: true
           artifacts: "${{ steps.download-artifact.outputs.download-path }}/*.zip"
+          bodyFile: release-notes.md
           commit: ${{ github.sha }}
           generateReleaseNotes: true
           name: ${{ steps.nightly-info.outputs.name }}
@@ -259,5 +285,6 @@ jobs:
           allowUpdates: true
           artifactErrorsFailBuild: true
           artifacts: "${{ steps.download-artifact.outputs.download-path }}/*.zip"
+          bodyFile: release-notes.md
           generateReleaseNotes: true
           token: ${{ secrets.GITHUB_TOKEN }}
