@@ -1079,7 +1079,7 @@ namespace DDrawRhi
         nvrhi::GraphicsPipelineHandle pipeline = Context::device()->createGraphicsPipeline(desc, info);
         if (!pipeline)
         {
-            LOG("NVRHI backend: pipeline for FVF {:x}, blend {:x}, depth {:x} could not be created", fvf, key.blend, key.depth);
+            LOG("NVRHI backend: pipeline for FVF {:x}, primitive type {}, blend {:x}, depth {:x} could not be created", fvf, static_cast<int>(type), key.blend, key.depth);
         }
         g_shared->pipelines.emplace(key, pipeline);
         g_shared->lastPipelineKey = key;
@@ -1092,6 +1092,8 @@ namespace DDrawRhi
         }
         return pipeline;
     }
+
+    namespace { void flushPendingDevice(); }
 
     nvrhi::IBindingSet* Device::bindings()
     {
@@ -1117,6 +1119,18 @@ namespace DDrawRhi
             g_shared->lastBindingsGeneration = g_shared->bindingGeneration;
             g_shared->lastBindings = it->second;
             return g_shared->lastBindings;
+        }
+        // Every set takes two slots of Direct3D 12's shader-visible sampler heap, which cannot hold more than 2048: with
+        // about a thousand sets (a long game's many textures) the heap is full, NVRHI fails to allocate and the draws
+        // of every new texture combination are broken or lost (text and other late textures vanish). Start the cache
+        // over well before that; the sets are made again as drawn (commands recorded hold their own references).
+        constexpr size_t kMaxBindingSets = 512;
+        if (g_shared->bindingSets.size() >= kMaxBindingSets)
+        {
+            flushPendingDevice();
+            LOG("NVRHI backend: {} binding sets, starting the cache over (the sampler heap holds 2048 slots)", g_shared->bindingSets.size());
+            g_shared->bindingSets.clear();
+            ++g_shared->bindingGeneration;
         }
         nvrhi::BindingSetDesc desc;
         desc.bindings = {

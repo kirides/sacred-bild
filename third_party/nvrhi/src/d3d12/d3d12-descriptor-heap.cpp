@@ -21,6 +21,7 @@
 */
 
 #include "d3d12-backend.h"
+#include <cstdio>
 
 namespace nvrhi::d3d12
 {
@@ -147,9 +148,13 @@ namespace nvrhi::d3d12
         {
             foundIndex = m_NumDescriptors;
 
-            if (FAILED(Grow(m_NumDescriptors + count)))
+            const HRESULT growHr = Grow(m_NumDescriptors + count);
+            if (FAILED(growHr))
             {
-                m_Context.error("Failed to grow a descriptor heap!");
+                char diag[160];
+                snprintf(diag, sizeof(diag), "Failed to grow a descriptor heap! (type %d, %u slots, %u in use, wanted %u more, hr %08x)",
+                    int(m_HeapType), m_NumDescriptors, m_NumAllocatedDescriptors, count, unsigned(growHr));
+                m_Context.error(diag);
                 return c_InvalidDescriptorIndex;
             }
         }
