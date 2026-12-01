@@ -329,7 +329,7 @@ namespace
                  L"out smooth instead of in stair steps when zoomed in. Needs the NVRHI renderer.");
         ui.group(L"Interface");
         ui.check(L"HD Font", {L"UI", L"NativeFonts"}, Config::ui.nativeFonts)
-            .tip(L"NVRHI renderer: every character the game puts into its font textures is drawn again with the "
+            .tip(L"Direct3D 9 and NVRHI renderers: every character the game puts into its font textures is drawn again with the "
                  L"same font at the UI size, so text is sharp instead of stretched from 1024 x 768. The layout and "
                  L"line breaks stay the game's.");
         ui.group(L"Diagnostics");

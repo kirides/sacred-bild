@@ -97,6 +97,17 @@ namespace DDraw9
         // The texture to draw with; uploads changes made through the CPU first.
         d9::IDirect3DBaseTexture9* texture();
         bool uploadPending() const { return m_dirty.load(std::memory_order_relaxed); }
+        // [UI] NativeFonts (render/font_shadow.h): a font page the game draws its text from. texture() hands out what
+        // the override gives for it (a sharper copy at the UI's scale) instead of the surface's own texture; the
+        // override hears of the page going away.
+        using TextureOverride = d9::IDirect3DBaseTexture9* (*)(Surface& page);
+        using PageGone = void (*)(Surface* page);
+        static void setFontPageHooks(TextureOverride override, PageGone gone);
+        void setFontPage(bool on) { m_fontPage = on; }
+        bool fontPage() const { return m_fontPage; }
+        // The surface the calling thread locked last and the bits Lock handed out for it (the game's glyph copy
+        // only has the lock's description).
+        static Surface* lastLocked(const void* bits);
 
         // IUnknown
         STDMETHOD(QueryInterface)(REFIID riid, LPVOID* out) override;
@@ -213,6 +224,7 @@ namespace DDraw9
         d9::IDirect3DTexture9* m_sysTexture = nullptr;
         d9::IDirect3DSurface9* m_sysLevel = nullptr;
         std::atomic<bool> m_dirty{false};
+        bool m_fontPage = false;
 
         // Memory
         HBITMAP m_dib = nullptr;
