@@ -1,3 +1,8 @@
+## v0.8.0 (2026-12-01)
+
+- New: HD Fonts (`[UI] NativeFonts`) now work on the Direct3D 9 renderer too, not only on NVRHI: the game's text is drawn again at the UI's scale, so it is sharp instead of stretched from 1024 x 768. Same picture as on NVRHI.
+- Changed: the HD Font setting moved from the NVRHI page of the settings window to the General page, next to the other interface settings. The ini key stays `[UI] NativeFonts`.
+
 ## v0.7.0 (2026-11-30)
 
 - New: Vulkan renderer runs on Vulkan 1.1 and up (dynamic rendering, synchronization2, timeline semaphores and demote-to-helper from their extensions on drivers below the version that made them core).
