@@ -234,6 +234,8 @@ the patch was made for is served unpatched and logged.
 
 - **Bytes:** `return {size = n, crc32 = 0x..., ops = {{offset, 'hex'[, replaced]}, ...}}`: offsets in the original,
   ascending; the hex bytes replace `replaced` bytes (default: as many as there are).
+  The data of an op may also be a table of pieces, each a hex string or a fill `{byte, count}` (run-length encoding of long runs of one value):
+  `{4096, {'0a0b', {0, 4096}, 'ff'}}` is `0a0b`, 4096 zero bytes, `ff`. Needs a Sacred Gear with run-length ops; a plain hex string works everywhere.
 - **`kind = 'words'`**, for tables of 32-bit words like `balance.bin`: `ops = {{first word index, {value, ...}}, ...}`
   (a value is an unsigned integer or `{f = float}`), and for tables of records `records = {first = word index of
   record 0, words = words per record, fields = {name = word in the record}}` with `edits = {{record = n | records =
