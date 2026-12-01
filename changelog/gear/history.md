@@ -1,3 +1,7 @@
+## v0.22.0 (2026-12-01)
+
+- New: a mod's file patches can write long runs of one byte compactly: the data of a byte patch op may be a list of pieces, hex text and `{byte, count}` fills. Sacred ReBorn uses it to patch the 434 MB model file with a 13 MB patch instead of 20 MB.
+
 ## v0.21.1 (2026-12-01)
 
 - Fixed: a savegame written while a companion was played (Companions mod) no longer loads with only the main hero. The game keeps everything owned by the played companion; after the load the other heroes belonged to nobody who runs them, so the party looked as if the companions had been deleted. Gear now gives them back to the hero you play.
