@@ -1,6 +1,8 @@
 #include "font_shadow.h"
 #include "ddrawrhi/context.h"
 #include "ddrawrhi/surface.h"
+#include "ddraw9/gpu.h"
+#include "ddraw9/surface.h"
 #include "engine/sacred_addr.h"
 #include "settings/config/ddraw.h"
 #include "settings/config/debug.h"
@@ -18,6 +20,7 @@
 #include <unordered_map>
 #include <vector>
 #include <string>
+#include <memory>
 
 namespace
 {
@@ -32,6 +35,18 @@ namespace
         int dstX, dstY;             // in the page
     };
 
+    struct Release9
+    {
+        void operator()(d9::IDirect3DTexture9* t) const { if (t) t->Release(); }
+    };
+
+    // The surface a page belongs to, on either backend: its identity and the size of the game's page.
+    struct Host
+    {
+        const void* key;
+        int width, height;
+    };
+
     struct Page
     {
         float scale = 0.0f;
@@ -39,7 +54,9 @@ namespace
         int pageW = 0, pageH = 0;   // the game's page
         std::vector<uint32_t> pixels;
         std::vector<Glyph> glyphs;
-        nvrhi::TextureHandle texture;
+        nvrhi::TextureHandle texture;       // NVRHI
+        // Direct3D 9: the copy in video memory and the system memory texture its pixels go through.
+        std::unique_ptr<d9::IDirect3DTexture9, Release9> gpu9, sys9;
         bool dirty = false;
     };
 
@@ -84,16 +101,16 @@ namespace
     std::atomic<uint32_t> g_generation{1};
     struct CacheLine
     {
-        const DDrawRhi::Surface* surface = nullptr;
+        const void* surface = nullptr;
         uint32_t generation = 0;
         float scale = 0.0f;
-        nvrhi::ITexture* texture = nullptr;     // nullptr: the page's own texture
+        void* texture = nullptr;     // nullptr: the page's own texture (nvrhi::ITexture* or d9::IDirect3DTexture9*)
     };
     constexpr size_t kCacheLines = 16;
     thread_local CacheLine t_cache[kCacheLines];
 
     std::mutex g_lock;
-    std::unordered_map<DDrawRhi::Surface*, Page> g_pages;
+    std::unordered_map<const void*, Page> g_pages;
 
     // The glyph the game is rasterizing right now (between the rasterizer's start and its copy).
     struct Current
@@ -231,7 +248,7 @@ namespace
     }
 
     // The page at the current UI scale: made (again) when the scale changed, every glyph drawn anew. g_lock held.
-    void fit(Page& page, DDrawRhi::Surface& surface)
+    void fit(Page& page, const Host& host)
     {
         const float s = uiScale();
         if (page.scale == s && !page.pixels.empty())
@@ -239,11 +256,13 @@ namespace
             return;
         }
         page.scale = s;
-        page.pageW = static_cast<int>(surface.width());
-        page.pageH = static_cast<int>(surface.height());
+        page.pageW = host.width;
+        page.pageH = host.height;
         page.size = static_cast<int>(std::lround(std::max(page.pageW, page.pageH) * s));
         page.pixels.assign(size_t(page.size) * page.size, 0x00FFFFFF);
         page.texture = nullptr;
+        page.gpu9.reset();
+        page.sys9.reset();
         for (const Glyph& g : page.glyphs)
         {
             render(page, g);
@@ -251,21 +270,73 @@ namespace
         page.dirty = true;
     }
 
+    // Direct3D 9: the copy made when missing and uploaded when it changed. g_lock held (and the device's state lock).
+    void* uploadPage9(Page& page)
+    {
+        d9::IDirect3DDevice9Ex* dev = DDraw9::Gpu::existingDevice();
+        if (!dev)
+        {
+            return nullptr;
+        }
+        if (!page.gpu9)
+        {
+            d9::IDirect3DTexture9* gpu = nullptr;
+            d9::IDirect3DTexture9* sys = nullptr;
+            if (FAILED(dev->CreateTexture(page.size, page.size, 1, 0, d9::D3DFMT_A8R8G8B8, d9::D3DPOOL_DEFAULT, &gpu, nullptr)) ||
+                FAILED(dev->CreateTexture(page.size, page.size, 1, 0, d9::D3DFMT_A8R8G8B8, d9::D3DPOOL_SYSTEMMEM, &sys, nullptr)))
+            {
+                if (gpu) gpu->Release();
+                if (sys) sys->Release();
+                return nullptr;
+            }
+            page.gpu9.reset(gpu);
+            page.sys9.reset(sys);
+            page.dirty = true;
+        }
+        if (page.dirty)
+        {
+            const double u0 = nowMs();
+            d9::D3DLOCKED_RECT locked = {};
+            if (FAILED(page.sys9->LockRect(0, &locked, nullptr, 0)))
+            {
+                return page.gpu9.get();
+            }
+            for (int y = 0; y < page.size; ++y)
+            {
+                std::memcpy(static_cast<uint8_t*>(locked.pBits) + size_t(y) * locked.Pitch,
+                    page.pixels.data() + size_t(y) * page.size, size_t(page.size) * 4);
+            }
+            page.sys9->UnlockRect(0);
+            if (SUCCEEDED(dev->UpdateTexture(page.sys9.get(), page.gpu9.get())))
+            {
+                page.dirty = false;
+            }
+            g_stats.uploads++;
+            g_stats.uploadBytes += size_t(page.size) * page.size * 4;
+            g_stats.uploadMs += nowMs() - u0;
+        }
+        return page.gpu9.get();
+    }
+
     // The sharper copy of a page, made and uploaded when it changed. g_lock held.
-    nvrhi::ITexture* pageTextureLocked(DDrawRhi::Surface& surface)
+    void* pageTextureLocked(const Host& host)
     {
         const double t0 = nowMs();
         struct Done { double t0; ~Done() { g_stats.slowCalls++; g_stats.texMs += nowMs() - t0; report(); } } done{t0};
-        const auto it = g_pages.find(&surface);
-        if (it == g_pages.end() || it->second.glyphs.empty() || surface.width() != surface.height())
+        const auto it = g_pages.find(host.key);
+        if (it == g_pages.end() || it->second.glyphs.empty() || host.width != host.height)
         {
             return nullptr;
         }
         Page& page = it->second;
-        fit(page, surface);
+        fit(page, host);
         if (page.scale <= 1.0f)
         {
             return nullptr;
+        }
+        if (!Config::ddraw.nvrhi)
+        {
+            return uploadPage9(page);
         }
         if (!page.texture)
         {
@@ -283,13 +354,14 @@ namespace
             g_stats.uploadMs += nowMs() - u0;
             page.dirty = false;
         }
-        return page.texture;
+        return page.texture.Get();
     }
 
-    // Surface::texture() for a font page: the sharper copy, uploaded when it changed (Context lock held there).
-    // Called for every draw that binds a page (over a thousand a frame with text windows open): the common case,
-    // nothing changed since this thread last asked, is answered from a small per-thread cache without a lock.
-    nvrhi::ITexture* pageTexture(DDrawRhi::Surface& surface)
+    // Surface::texture() for a font page: the sharper copy, uploaded when it changed (Context lock held there; on
+    // Direct3D 9 the device's state lock). Called for every draw that binds a page (over a thousand a frame with text
+    // windows open): the common case, nothing changed since this thread last asked, is answered from a small
+    // per-thread cache without a lock.
+    void* pageTexture(const Host& host)
     {
         if (!Config::ui.nativeFonts)
         {
@@ -301,24 +373,37 @@ namespace
         }
         const float scale = uiScale();
         const uint32_t generation = g_generation.load(std::memory_order_acquire);
-        CacheLine& line = t_cache[(reinterpret_cast<uintptr_t>(&surface) >> 4) % kCacheLines];
-        if (line.surface == &surface && line.generation == generation && line.scale == scale)
+        CacheLine& line = t_cache[(reinterpret_cast<uintptr_t>(host.key) >> 4) % kCacheLines];
+        if (line.surface == host.key && line.generation == generation && line.scale == scale)
         {
             return line.texture;
         }
         std::scoped_lock lock(g_lock);
-        nvrhi::ITexture* result = pageTextureLocked(surface);
+        void* result = pageTextureLocked(host);
         // Page state is only ever changed with g_lock held, with the generation bumped: this answer is the one for it.
-        line = {&surface, g_generation.load(std::memory_order_relaxed), scale, result};
+        line = {host.key, g_generation.load(std::memory_order_relaxed), scale, result};
         return result;
     }
 
-    void pageGone(DDrawRhi::Surface* surface)
+    nvrhi::ITexture* pageTextureRhi(DDrawRhi::Surface& surface)
+    {
+        return static_cast<nvrhi::ITexture*>(pageTexture({&surface, int(surface.width()), int(surface.height())}));
+    }
+
+    d9::IDirect3DBaseTexture9* pageTexture9(DDraw9::Surface& surface)
+    {
+        return static_cast<d9::IDirect3DBaseTexture9*>(
+            pageTexture({&surface, int(surface.width()), int(surface.height())}));
+    }
+
+    void pageGone(const void* surface)
     {
         std::scoped_lock lock(g_lock);
         g_generation.fetch_add(1, std::memory_order_release);
         g_pages.erase(surface);
     }
+    void pageGoneRhi(DDrawRhi::Surface* surface) { pageGone(surface); }
+    void pageGone9(DDraw9::Surface* surface) { pageGone(surface); }
 
     // thiscall (the caller sets ECX, the copy does not read it) with four stack arguments it pops itself.
     using CopyFn = void(__fastcall*)(void* ecx, void* edx, const DDSURFACEDESC2* dst, const DDSURFACEDESC2* src, const int* dstPos,
@@ -374,7 +459,9 @@ namespace
         {
             return;
         }
-        DDrawRhi::Surface* page = DDrawRhi::Surface::lastLocked(dst->lpSurface);
+        DDrawRhi::Surface* pageRhi = Config::ddraw.nvrhi ? DDrawRhi::Surface::lastLocked(dst->lpSurface) : nullptr;
+        DDraw9::Surface* page9 = Config::ddraw.nvrhi ? nullptr : DDraw9::Surface::lastLocked(dst->lpSurface);
+        const void* page = pageRhi ? static_cast<const void*>(pageRhi) : static_cast<const void*>(page9);
         if (!page)
         {
             return;
@@ -395,7 +482,14 @@ namespace
         g_stats.glyphs++;
         g_generation.fetch_add(1, std::memory_order_release);
         Page& p = g_pages[page];
-        page->setFontPage(true);
+        if (pageRhi)
+        {
+            pageRhi->setFontPage(true);
+        }
+        else
+        {
+            page9->setFontPage(true);
+        }
         // A cell used again replaces its old glyph.
         std::erase_if(p.glyphs, [&](const Glyph& o) { return o.dstX == g.dstX && o.dstY == g.dstY; });
         p.glyphs.push_back(g);
@@ -424,7 +518,7 @@ namespace
 
 void FontShadow::install()
 {
-    if (!Config::ddraw.nvrhi || !Config::ui.nativeFonts || !Addr::fontDrawTextW || !Addr::fontCopyGlyph)
+    if ((!Config::ddraw.nvrhi && !Config::ddraw.d3d9) || !Config::ui.nativeFonts || !Addr::fontDrawTextW || !Addr::fontCopyGlyph)
     {
         return;
     }
@@ -436,7 +530,14 @@ void FontShadow::install()
         return;
     }
     *g_drawTextWSlot = &hookDrawTextW;
-    DDrawRhi::Surface::setFontPageHooks(&pageTexture, &pageGone);
+    if (Config::ddraw.nvrhi)
+    {
+        DDrawRhi::Surface::setFontPageHooks(&pageTextureRhi, &pageGoneRhi);
+    }
+    else
+    {
+        DDraw9::Surface::setFontPageHooks(&pageTexture9, &pageGone9);
+    }
     Patch::hook(g_origCopy, static_cast<uintptr_t>(Addr::fontCopyGlyph), &hookCopy, "glyph copy into a font page");
     if (Addr::fontCopyGlyphTtf)
     {
