@@ -555,6 +555,40 @@ namespace
     uint32_t freeCompanionId();
 }
 
+namespace
+{
+    // A savegame written while a companion is played keeps the owner byte of everything at that companion's id, but a load
+    // makes hero 1 the local hero again: the other heroes (and what they own) then belong to nobody who runs them, and the
+    // party shows only hero 1. Gives everything owned by another hero id to the local hero.
+    void adoptStrayOwners(uint32_t local)
+    {
+        bool stray[Party::kLastHeroId + 1] = {};
+        bool any = false;
+        for (uint32_t h = 1; h <= Party::kLastHeroId; ++h)
+        {
+            uint8_t owner = 0;
+            const uintptr_t o = heroObject(h);
+            if (o && readAt(o, kOwner, owner) && owner != local && owner >= 1 && owner <= Party::kLastHeroId)
+            {
+                stray[owner] = true;
+                any = true;
+            }
+        }
+        if (!any)
+        {
+            return;
+        }
+        for (uint32_t h = 1; h <= Party::kLastHeroId; ++h)
+        {
+            if (stray[h])
+            {
+                LOG("Party: {} objects of hero {} given to hero {} (a savegame of a played companion)",
+                    reown(static_cast<uint8_t>(h), static_cast<uint8_t>(local)), h, local);
+            }
+        }
+    }
+}
+
 void Party::install()
 {
     if (!Addr::cStats_addExperience)
@@ -578,6 +612,7 @@ void Party::frame()
     if (localNow && GetTickCount64() >= nextTab)
     {
         nextTab = GetTickCount64() + 2000;
+        adoptStrayOwners(localNow);
         retargetInventory(localNow);
         retargetTaskbar(localNow);
         // only the hero the player plays keeps the game's own reactions off (a savegame of a played companion, or a load)
