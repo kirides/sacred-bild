@@ -123,7 +123,7 @@ namespace
 
     // --- delta patches: `game\path = patch:file.lua` ------------------------------------------------------------------------
     // The mod ships only what differs from the game's own file: a Lua data file `return {size = n, crc32 = c, ops = {{offset, 'hex'[, replaced]}, ...}}`
-    // (offsets in the original, ascending; `hex` replaces `replaced` bytes, default as many as it has). The first open of the file builds the patched
+    // (offsets in the original, ascending; `hex` replaces `replaced` bytes, default as many as it has; `hex` may be a table of pieces, hex strings and `{byte, count}` fills). The first open of the file builds the patched
     // copy in the mod's `cache\` folder (rebuilt when the patch file or the original changed) and serves that; an original of another size or crc32
     // than the patch was made for is served unpatched (logged once).
 
@@ -1072,6 +1072,72 @@ namespace
         return ok;
     }
 
+    // The bytes of a byte patch op: a hex string, or a table of pieces, each a hex string or a fill `{byte, count}` (run-length encoding of long runs
+    // of one value: `{'0a0b', {0, 4096}, 'ff'}`). Appends to `out`; false on anything else (odd hex, bad digit, byte above 255, count above 1 GiB).
+    bool appendOpBytes(lua_State* L, int idx, std::vector<unsigned char>& out)
+    {
+        const auto hexPiece = [&](const char* hex, size_t len)
+        {
+            if (len & 1)
+            {
+                return false;
+            }
+            for (size_t k = 0; k < len; k += 2)
+            {
+                const int hi = hexValue(hex[k]), lo = hexValue(hex[k + 1]);
+                if (hi < 0 || lo < 0)
+                {
+                    return false;
+                }
+                out.push_back(static_cast<unsigned char>(hi * 16 + lo));
+            }
+            return true;
+        };
+        if (lua_type(L, idx) == LUA_TSTRING)
+        {
+            size_t len = 0;
+            const char* hex = lua_tolstring(L, idx, &len);
+            return hexPiece(hex, len);
+        }
+        if (lua_type(L, idx) != LUA_TTABLE)
+        {
+            return false;
+        }
+        const int n = static_cast<int>(lua_objlen(L, idx));
+        for (int j = 1; j <= n; ++j)
+        {
+            lua_rawgeti(L, idx, j);
+            bool ok = false;
+            if (lua_type(L, -1) == LUA_TSTRING)
+            {
+                size_t len = 0;
+                const char* hex = lua_tolstring(L, -1, &len);
+                ok = hexPiece(hex, len);
+            }
+            else if (lua_type(L, -1) == LUA_TTABLE)
+            {
+                lua_rawgeti(L, -1, 1);
+                lua_rawgeti(L, -2, 2);
+                if (lua_isnumber(L, -2) && lua_isnumber(L, -1))
+                {
+                    const double value = lua_tonumber(L, -2), count = lua_tonumber(L, -1);
+                    if (value >= 0 && value <= 255 && count >= 0 && count <= 1073741824.0)
+                    {
+                        out.insert(out.end(), static_cast<size_t>(count), static_cast<unsigned char>(value));
+                        ok = true;
+                    }
+                }
+                lua_pop(L, 2);
+            }
+            lua_pop(L, 1);
+            if (!ok)
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
     // Applies the patch file to `original` in memory; false (and a message) if it does not fit.
     bool applyPatch(const std::string& patchFile, const std::string& originalPath, const std::string& modDir, const std::vector<unsigned char>& original,
                     std::vector<unsigned char>& out, std::string& why)
@@ -1135,33 +1201,29 @@ namespace
         out.clear();
         out.reserve(original.size() + 4096);
         size_t at = 0;
+        std::vector<unsigned char> piece;
         const int count = static_cast<int>(lua_objlen(L, -1));
         for (int i = 1; i <= count; ++i)
         {
             lua_rawgeti(L, -1, i);
             lua_rawgeti(L, -1, 1);
-            lua_rawgeti(L, -1 - 1, 2);
+            lua_rawgeti(L, -2, 2);
             lua_rawgeti(L, -3, 3);
             const double off = lua_isnumber(L, -3) ? lua_tonumber(L, -3) : -1;
-            size_t hexLen = 0;
-            const char* hex = lua_isstring(L, -2) ? lua_tolstring(L, -2, &hexLen) : nullptr;
-            const size_t replaced = lua_isnumber(L, -1) ? static_cast<size_t>(lua_tonumber(L, -1)) : hexLen / 2;
-            if (off < 0 || !hex || (hexLen & 1) || static_cast<size_t>(off) < at || static_cast<size_t>(off) + replaced > original.size())
+            piece.clear();
+            if (!appendOpBytes(L, lua_gettop(L) - 1, piece))
+            {
+                why = "bad data in op " + std::to_string(i);
+                return false;
+            }
+            const size_t replaced = lua_isnumber(L, -1) ? static_cast<size_t>(lua_tonumber(L, -1)) : piece.size();
+            if (off < 0 || static_cast<size_t>(off) < at || static_cast<size_t>(off) + replaced > original.size())
             {
                 why = "bad op " + std::to_string(i);
                 return false;
             }
             out.insert(out.end(), original.begin() + at, original.begin() + static_cast<size_t>(off));
-            for (size_t k = 0; k + 1 < hexLen + 1 && k < hexLen; k += 2)
-            {
-                const int hi = hexValue(hex[k]), lo = hexValue(hex[k + 1]);
-                if (hi < 0 || lo < 0)
-                {
-                    why = "bad hex in op " + std::to_string(i);
-                    return false;
-                }
-                out.push_back(static_cast<unsigned char>(hi * 16 + lo));
-            }
+            out.insert(out.end(), piece.begin(), piece.end());
             at = static_cast<size_t>(off) + replaced;
             lua_pop(L, 4);
         }
