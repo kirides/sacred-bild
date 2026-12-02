@@ -1,3 +1,7 @@
+## v0.22.1 (2026-12-02)
+
+- Fixed: a companion you play who dies no longer comes back at the place it was recruited or brought from (another campaign's start), with the party following it there. Companions now share your hero's respawn point.
+
 ## v0.22.0 (2026-12-01)
 
 - New: a mod's file patches can write long runs of one byte compactly: the data of a byte patch op may be a list of pieces, hex text and `{byte, count}` fills. Sacred ReBorn uses it to patch the 434 MB model file with a 13 MB patch instead of 20 MB.

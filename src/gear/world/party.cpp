@@ -589,6 +589,21 @@ namespace
     }
 }
 
+namespace
+{
+    // A hero that dies in single player comes back at its own respawn point (+0x2B9), which the game moves on only for the
+    // hero being played: a companion would still have the place it was recruited or brought from (another campaign's
+    // start), and the party follows it there. The respawn point is the party's: it goes from the played hero to the others.
+    void shareRespawnPoint(uintptr_t from, uintptr_t to)
+    {
+        uint8_t home[13] = {};
+        if (from && to && from != to && safeCopy(home, reinterpret_cast<const void*>(from + kHome), sizeof(home)))
+        {
+            safeCopy(reinterpret_cast<void*>(to + kHome), home, sizeof(home));
+        }
+    }
+}
+
 void Party::install()
 {
     if (!Addr::cStats_addExperience)
@@ -613,6 +628,15 @@ void Party::frame()
     {
         nextTab = GetTickCount64() + 2000;
         adoptStrayOwners(localNow);
+        const uintptr_t played = heroObject(localNow);
+        for (uint32_t h = 1; h <= Party::kLastHeroId; ++h)
+        {
+            const uintptr_t o = heroObject(h);
+            if (o && sameOwnerAsLocal(o))
+            {
+                shareRespawnPoint(played, o);
+            }
+        }
         retargetInventory(localNow);
         retargetTaskbar(localNow);
         // only the hero the player plays keeps the game's own reactions off (a savegame of a played companion, or a load)
@@ -1045,6 +1069,7 @@ bool Party::control(uint32_t id, const char*& error)
     }
     const uintptr_t p = players();
     const uintptr_t e = engine();
+    shareRespawnPoint(from, to);
     // The gold is the party's: it goes with control (unless the heroes keep their own).
     uint32_t goldFrom = 0, goldTo = 0;
     if (g_sharedPurse && readAt(from, kGold, goldFrom) && readAt(to, kGold, goldTo))
