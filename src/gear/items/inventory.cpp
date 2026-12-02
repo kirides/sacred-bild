@@ -2,6 +2,7 @@
 #include "inventory.h"
 #include "engine/gear_addr.h"
 #include "log.h"
+#include "patch.h"
 #include "world/world.h"
 
 #include <windows.h>
@@ -498,6 +499,63 @@ bool Inventory::destroy(uint32_t id, const char*& error)
         error = "the game faulted while destroying the item";
         return false;
     }
+    return true;
+}
+
+bool Inventory::replaceSocketable(uint32_t oldType, uint32_t newType, const char*& error)
+{
+    struct List
+    {
+        uintptr_t address;
+        uintptr_t step;
+    };
+    const List lists[] = {{Addr::socketTypeList, 7}, {Addr::socketTypeListInline, 11}};
+    uintptr_t targets[2] = {};
+    for (int n = 0; n < 2; ++n)
+    {
+        if (!lists[n].address)
+        {
+            error = "the game's list of socket item types was not found";
+            return false;
+        }
+        for (int i = 0; i < 6; ++i)
+        {
+            const uintptr_t at = lists[n].address + i * lists[n].step;
+            uint32_t type = 0;
+            std::memcpy(&type, reinterpret_cast<const void*>(at + 1), sizeof(type));
+            if (*reinterpret_cast<const uint8_t*>(at) != 0x3D)
+            {
+                error = "the game's list of socket item types looks different";
+                return false;
+            }
+            if (type == newType)
+            {
+                error = "the new type is in the list already";
+                return false;
+            }
+            if (type == oldType)
+            {
+                targets[n] = at + 1;
+            }
+        }
+        if (!targets[n])
+        {
+            error = "the old type is not in the list";
+            return false;
+        }
+    }
+    if (!Patch::value(targets[0], newType))
+    {
+        error = "the game's code could not be written";
+        return false;
+    }
+    if (!Patch::value(targets[1], newType))
+    {
+        Patch::value(targets[0], oldType);
+        error = "the game's code could not be written";
+        return false;
+    }
+    LOG("Inventory: socket item type {} replaced by {}", oldType, newType);
     return true;
 }
 

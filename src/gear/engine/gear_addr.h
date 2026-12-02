@@ -421,6 +421,10 @@ namespace Gear::Addr
     inline Sacred::Thiscall<uint32_t(void* stats, int id)> cStats_abilityIndex{};
     inline Sacred::Thiscall<uint32_t(void* stats, uint32_t index, uint32_t amount, int byLevel, int flag)> cStats_raiseAbility{};
     inline Sacred::Thiscall<uint32_t(void* typeManager, int type)> typeAbilityOfRune{};
+    // ENG 004287B8 / 004411A5: six `cmp eax, imm32` (+0, then every 7 / 11 bytes): item types that go into a socket whatever their category is
+    // (the categories 8, 0x14, 0x1A, 0x1C always do). ENG 00428780 is the test itself, 00440BD0 has it inlined.
+    inline uintptr_t socketTypeList{};
+    inline uintptr_t socketTypeListInline{};
     // ENG 004D2020 / 004D27B0: the text of an art / a spell record at a level (thiscall (record, STLport wstring* out, level, format), ret 0xC); format 1 is
     // "<name> - <Level> <n>" (the text 0x42E is the word Level). ENG 00732350: a control's rect in screen pixels (thiscall (control, int[3] out), ret 4:
     // x, y, then the width word and the height word), the sum of its own and its parents' positions.

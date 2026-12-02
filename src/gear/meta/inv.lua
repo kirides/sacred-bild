@@ -124,6 +124,14 @@ function GearInv.size(item_id) end
 ---@return string? error
 function GearInv.socket(item_id, upgrade_id) end
 
+--- Besides runes and jewellery (by their category) the engine lets six item types into a socket by their number. Puts
+--- `new_type` where `old_type` stands in that list, for as long as the mod is on.
+---@param old_type integer A type in the list: 6112, 6113, 6075, 6076, 6089 or 5100 in the original game.
+---@param new_type integer
+---@return boolean? ok
+---@return string? error
+function GearInv.replace_socketable(old_type, new_type) end
+
 --- Copies an item to a binary string: its type and its own data, not where it is. `hex` makes it text for JSON.
 ---@param item_id integer
 ---@return string? bytes

@@ -238,6 +238,7 @@ local function call(mod, what, fn, ...)
         if mod.errors >= MAX_ERRORS and not mod.disabled then
             mod.disabled = true
             if restore_abilities then restore_abilities(mod) end
+            if kernel.restore_socketables then kernel.restore_socketables(mod) end
             if kernel.release_aliases then kernel.release_aliases(mod) end
             log('[%s] %d errors: the mod is switched off until the game restarts', mod.id, mod.errors)
         end

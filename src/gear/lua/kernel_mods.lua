@@ -2035,6 +2035,7 @@ end
 local function unload_mod(e)
     local m = e.m
     kernel.dispatch_to(m, 'unload')
+    kernel.restore_socketables(m)
     for _, list in pairs(handlers) do
         for i = #list, 1, -1 do
             if list[i].mod == m then table.remove(list, i) end
