@@ -2,12 +2,15 @@
 """Write mod-index.json: the index the Gear Mod Manager reads to install and update Sacred-Bild (ddraw.dll) and Sacred Gear (SacredGear.dll).
 
 The index (schema 1, kinds, install rules and GitHub release assets are described in the mod manager's docs/ModIndex.md) is generated from
-ITEMS below and the version files, so a version is never copied by hand:
+ITEMS below and the version files, so a version is never copied by hand.
+The versions and download addresses in the committed file describe one published release. Only the release workflow changes them (--release-tag, after
+the assets are up); other runs keep them and refresh the rest from ITEMS.
 
     python tools/make_mod_index.py            # rewrite mod-index.json
+    python tools/make_mod_index.py --release-tag TAG --release-sha SHA --assets DIR   # the release workflow, after publishing
     python tools/make_mod_index.py --check    # CI: exit 1 with a diff when the file is out of date
 """
-import argparse, difflib, json, os, sys
+import argparse, difflib, hashlib, json, os, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import bump_versions as bv
@@ -48,7 +51,12 @@ ITEMS = {
 ORDER = ['id', 'kind', 'path', 'platforms', 'name', 'version', 'author', 'description', 'tags', 'thumbnail', 'changelog', 'install', 'download']
 
 
-def build(repo):
+RELEASED = ('version', 'download', 'thumbnail', 'changelog')  # what only a release changes
+
+
+def build(repo, old=None, release=None):
+    """release: (tag, commit, folder with the release's zips). Without it, entries of `old` that name an exact asset keep their RELEASED fields."""
+    released = {m.get('id'): m for m in (old or {}).get('mods', []) if m.get('download', {}).get('url')}
     mods = []
     for comp in bv.COMPONENTS:
         with open(os.path.join(repo, comp.version_file), encoding='utf-8-sig') as fh:
@@ -56,6 +64,16 @@ def build(repo):
         if version is None:
             sys.exit('%s does not hold a version (a.b.c)' % comp.version_file)
         item = dict(ITEMS[comp.id], id=comp.id, version=version)
+        if release:
+            tag, commit, assets = release
+            name = '%s-v%s.zip' % (item['download']['asset'].split('-')[0], version)
+            with open(os.path.join(assets, name), 'rb') as fh:
+                digest = hashlib.sha256(fh.read()).hexdigest()
+            item['download'] = {'url': 'https://github.com/%s/releases/download/%s/%s' % (REPOSITORY, tag, name), 'version': tag, 'sha256': digest}
+            for k in ('thumbnail', 'changelog'):
+                item[k] = item[k].replace('/%s/main/' % REPOSITORY, '/%s/%s/' % (REPOSITORY, commit))
+        elif comp.id in released:
+            item.update({k: released[comp.id][k] for k in RELEASED if k in released[comp.id]})
         mods.append({k: item[k] for k in ORDER if k in item})
     return {
         'schema': 1,
@@ -75,13 +93,23 @@ def main(argv=None):
     a = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     a.add_argument('--repo', default=os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
     a.add_argument('--check', action='store_true', help='write nothing; exit 1 when the file differs')
+    a.add_argument('--release-tag', help='the published release the index moves to (with --release-sha and --assets)')
+    a.add_argument('--release-sha', help='the released commit')
+    a.add_argument('--assets', help="folder with the release's zips")
     o = a.parse_args(argv)
+    if o.release_tag and not (o.release_sha and o.assets):
+        a.error('--release-tag needs --release-sha and --assets')
     out = os.path.join(o.repo, 'mod-index.json')
-    text = json.dumps(build(o.repo), indent=2, ensure_ascii=False) + '\n'
     old = ''
     if os.path.exists(out):
         with open(out, encoding='utf-8-sig', newline='') as fh:
             old = fh.read().replace('\r\n', '\n')
+    try:
+        previous = json.loads(old or '{}')
+    except ValueError:
+        previous = {}
+    release = (o.release_tag, o.release_sha, o.assets) if o.release_tag else None
+    text = json.dumps(build(o.repo, previous, release), indent=2, ensure_ascii=False) + '\n'
     if o.check:
         if text == old:
             return 0

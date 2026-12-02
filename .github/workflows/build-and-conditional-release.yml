@@ -202,6 +202,10 @@ jobs:
     needs: [build]
     runs-on: ubuntu-latest
 
+    # one publish-and-index at a time per ref
+    concurrency:
+      group: release-${{ github.ref }}
+
     permissions:
       contents: write
 
@@ -288,3 +292,33 @@ jobs:
           bodyFile: release-notes.md
           generateReleaseNotes: true
           token: ${{ secrets.GITHUB_TOKEN }}
+
+      # Only now that the zips can be downloaded: mod-index.json on main, which the mod manager reads, moves to this nightly.
+      - name: Point mod-index.json at the release
+        if: github.ref == 'refs/heads/main'
+        shell: bash
+        env:
+          TAG: ${{ steps.nightly-info.outputs.tag }}
+          ASSETS: ${{ steps.download-artifact.outputs.download-path }}
+        run: |
+          set -e
+          # written from the released commit (this checkout); main may have moved on
+          python3 tools/make_mod_index.py --release-tag "$TAG" --release-sha "$GITHUB_SHA" --assets "$ASSETS"
+          cp mod-index.json "$RUNNER_TEMP/released.json"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          for try in 1 2 3 4 5; do
+            git fetch origin main
+            git checkout -q -f --detach origin/main
+            newest=$(grep -oE 'releases/download/nightly-[0-9]+' mod-index.json | grep -oE '[0-9]+$' | sort -n | tail -1 || true)
+            if [ -n "$newest" ] && [ "$newest" -ge "$GITHUB_RUN_ID" ]; then
+              echo "The index already names this or a newer nightly."
+              exit 0
+            fi
+            cp "$RUNNER_TEMP/released.json" mod-index.json
+            git diff --quiet -- mod-index.json && exit 0
+            git commit -m "chore: mod-index.json -> $TAG [skip ci]" -- mod-index.json
+            if git push origin HEAD:main; then exit 0; fi
+          done
+          echo "::error::could not push mod-index.json"
+          exit 1
