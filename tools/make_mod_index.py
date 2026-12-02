@@ -48,15 +48,16 @@ ITEMS = {
         'download': {'github': REPOSITORY, 'asset': 'SacredGear-v*.zip', 'prerelease': True},
     },
 }
-ORDER = ['id', 'kind', 'path', 'platforms', 'name', 'version', 'author', 'description', 'tags', 'thumbnail', 'changelog', 'install', 'download']
+ORDER = ['id', 'kind', 'path', 'platforms', 'name', 'version', 'author', 'description', 'tags', 'thumbnail', 'changelog', 'install', 'download', 'versions']
 
 
-RELEASED = ('version', 'download', 'thumbnail', 'changelog')  # what only a release changes
+RELEASED = ('version', 'download', 'thumbnail', 'changelog', 'versions')  # what only a release changes
 
 
 def build(repo, old=None, release=None):
     """release: (tag, commit, folder with the release's zips). Without it, entries of `old` that name an exact asset keep their RELEASED fields."""
     released = {m.get('id'): m for m in (old or {}).get('mods', []) if m.get('download', {}).get('url')}
+    previous = {m.get('id'): m for m in (old or {}).get('mods', [])}
     mods = []
     for comp in bv.COMPONENTS:
         with open(os.path.join(repo, comp.version_file), encoding='utf-8-sig') as fh:
@@ -72,6 +73,13 @@ def build(repo, old=None, release=None):
             item['download'] = {'url': 'https://github.com/%s/releases/download/%s/%s' % (REPOSITORY, tag, name), 'version': tag, 'sha256': digest}
             for k in ('thumbnail', 'changelog'):
                 item[k] = item[k].replace('/%s/main/' % REPOSITORY, '/%s/%s/' % (REPOSITORY, commit))
+            was = released.get(comp.id) or previous.get(comp.id) or {}
+            history = list(was.get('versions') or [])
+            if was.get('version') != version and '/releases/download/' in was.get('download', {}).get('url', ''):
+                history.insert(0, {'version': was['version'], 'download': was['download']})
+            history = [r for r in history if r.get('version') != version][:20]
+            if history:
+                item['versions'] = history
         elif comp.id in released:
             item.update({k: released[comp.id][k] for k in RELEASED if k in released[comp.id]})
         mods.append({k: item[k] for k in ORDER if k in item})
