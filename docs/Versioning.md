@@ -44,7 +44,9 @@ on every commit would make every feature branch conflict on the version file.
 
 ## Mod index
 
-`mod-index.json` (schema 1, see the Gear Mod Manager's `docs/ModIndex.md`) lists both DLLs as `kind: plugin` items for the manager and
-points it at the release assets (`download.github` plus an asset pattern, nightlies included as pre-releases). It also follows the index of
+`mod-index.json` (schema 1, see the Gear Mod Manager's `docs/ModIndex.md`) lists both DLLs as `kind: plugin` items for the manager. After a push to `main` has published its nightly, the release
+workflow commits the index for it: each item's `download.url` is that tag's zip with its `sha256`, and the version, thumbnail and
+changelog belong to the same commit. Local runs of the tool keep those fields, so a version bump alone does not offer an update before
+the files exist. The index also follows the index of
 the Gear mods. `tools/make_mod_index.py` generates it from the version files; edit the item table in that script for descriptions, tags
 or install rules.
