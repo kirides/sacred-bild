@@ -331,6 +331,19 @@ namespace LuaNative
         return pushFailure(L, error);
     }
 
+    // native.inv_replace_socketable(old type, new type) -> true | nil, message
+    int nativeInvReplaceSocketable(lua_State* L)
+    {
+        const uint32_t oldType = checkId(L, 1), newType = checkId(L, 2);
+        const char* error = "bad arguments";
+        if (oldType && newType && Inventory::replaceSocketable(oldType, newType, error))
+        {
+            lua_pushboolean(L, 1);
+            return 1;
+        }
+        return pushFailure(L, error);
+    }
+
     // native.inv_socket(item id, upgrade id) -> true | nil, message
     int nativeInvSocket(lua_State* L)
     {
@@ -677,6 +690,7 @@ namespace LuaNative
             {"inv_remove", nativeInvRemove},
             {"inv_destroy", nativeInvDestroy},
             {"inv_socket", nativeInvSocket},
+            {"inv_replace_socketable", nativeInvReplaceSocketable},
             {"item_tooltip", nativeItemTooltip},
             {"item_tooltip_text", nativeItemTooltipText},
             {"item_hover", nativeItemHover},

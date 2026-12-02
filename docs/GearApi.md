@@ -4461,6 +4461,15 @@ Puts an upgrade item (a rune lying in the world, e.g. made with `create`, or in 
 - returns `ok` `boolean?`
 - returns `error` `string?`
 
+#### `gear.inv.replace_socketable(old_type, new_type) -> boolean?, string?`
+
+Besides runes and jewellery (by their category) the engine lets six item types into a socket by their number. Puts `new_type` where `old_type` stands in that list, for as long as the mod is on.
+
+- `old_type`: `integer` - A type in the list: 6112, 6113, 6075, 6076, 6089 or 5100 in the original game.
+- `new_type`: `integer`
+- returns `ok` `boolean?`
+- returns `error` `string?`
+
 #### `gear.inv.export(item_id) -> string?, string?`
 
 Copies an item to a binary string: its type and its own data, not where it is. `hex` makes it text for JSON.

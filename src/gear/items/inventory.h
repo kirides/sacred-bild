@@ -75,6 +75,10 @@ namespace Inventory
     // `itemId`, as the blacksmith does: the item gains its bonuses and an entry, the upgrade item is consumed.
     bool socket(uint32_t itemId, uint32_t upgradeId, const char*& error);
 
+    // The engine lets a fixed list of six item types into sockets besides runes and jewellery. Puts `newType` where
+    // `oldType` stands in that list, in both places the engine has it.
+    bool replaceSocketable(uint32_t oldType, uint32_t newType, const char*& error);
+
     // Copies item `id` to bytes: its type and its own data (the 0x82-byte entries and record the engine's network
     // code sends), not where it is. Format: u32 type, u16 entry count, the entries, the record.
     bool exportItem(uint32_t id, std::string& bytes, const char*& error);

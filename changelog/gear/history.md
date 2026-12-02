@@ -1,3 +1,7 @@
+## v0.23.0 (2026-12-02)
+
+- New: mods can change which item types besides runes and jewellery go into a socket (`gear.inv.replace_socketable`); the ReBorn mod uses it for the Glyph of Life.
+
 ## v0.22.1 (2026-12-02)
 
 - Fixed: a companion you play who dies no longer comes back at the place it was recruited or brought from (another campaign's start), with the party following it there. Companions now share your hero's respawn point.

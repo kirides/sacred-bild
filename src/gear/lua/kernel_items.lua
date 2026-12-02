@@ -238,6 +238,28 @@ function inv.socket(item_id, upgrade_id)
     return native.inv_socket(item_id, upgrade_id)
 end
 
+-- inv.replace_socketable(old_type, new_type) -> true | nil, message: of the item types the engine lets into sockets by
+-- number, puts new_type where old_type stands. Undone when the mod is unloaded or switched off.
+do
+local socket_swaps = {}     -- {mod, old, new}, oldest first
+
+function inv.replace_socketable(old_type, new_type)
+    local ok, err = native.inv_replace_socketable(old_type, new_type)
+    if ok then socket_swaps[#socket_swaps + 1] = {current or 'kernel', old_type, new_type} end
+    return ok, err
+end
+
+function kernel.restore_socketables(mod)
+    for i = #socket_swaps, 1, -1 do
+        local s = socket_swaps[i]
+        if s[1] == mod then
+            native.inv_replace_socketable(s[3], s[2])
+            table.remove(socket_swaps, i)
+        end
+    end
+end
+end
+
 -- inv.export(item_id) -> bytes | nil, message: the item's type and own data as a binary string (not where it is).
 function inv.export(item_id)
     return native.inv_export(item_id)

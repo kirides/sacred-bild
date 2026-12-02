@@ -147,6 +147,8 @@ static const Sig::Entry kGearSigs[] = {
     {"cStats_abilityIndex", "8B 91 06 01 00 00 53 56 8B B1 02 01 00 00 2B D6 B8 E9 A2 8B 2E F7 EA C1 FA 02 8B C2 33 DB", 0, Sig::Take::Match, &Gear::Addr::cStats_abilityIndex}, // 00581D40, 00581C00
     {"cStats_raiseAbility", "53 55 56 8B F1 8B 4C 24 10 57 8B 96 06 01 00 00", 0, Sig::Take::Match, &Gear::Addr::cStats_raiseAbility}, // 00581F80, 00581E40
     {"typeAbilityOfRune", "8B 44 24 04 85 C0 7E 12 3D 60 7E 00 00 7D 0B C1 E0 07 66 8B 44 08 6A", 0, Sig::Take::Match, &Gear::Addr::typeAbilityOfRune}, // 0043AF10, 0043ADE0
+    {"socketTypeList", "3D E0 17 00 00 74 28 3D E1 17 00 00", 0, Sig::Take::Match, &Gear::Addr::socketTypeList}, // 004287B8, 00428688
+    {"socketTypeListInline", "3D E0 17 00 00 0F 84 ?? ?? ?? ?? 3D E1 17 00 00", 0, Sig::Take::Match, &Gear::Addr::socketTypeListInline}, // 004411A5, 00441075
     {"abilityDescribe1", "56 57 8B F9 E8 ?? ?? ?? ?? 66 8B 3F 8B F0 B9 01 00 00 00", 0, Sig::Take::Match, &Gear::Addr::abilityDescribe1}, // 004D2020, 004D1E60
     {"abilityDescribe2", "81 EC 04 08 00 00 53 56 57 8B F1 E8 ?? ?? ?? ??", 0, Sig::Take::Match, &Gear::Addr::abilityDescribe2}, // 004D27B0, 004D25F0
     {"cUI_Control_getRect", "83 EC 30 66 8B 41 2C 66 8B 51 2E 53", 0, Sig::Take::Match, &Gear::Addr::cUI_Control_getRect}, // 00732350, 00731C70
