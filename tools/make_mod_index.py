@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Write mod-index.json: the index the Gear Mod Manager reads to install and update Sacred-Bild (ddraw.dll) and Sacred Gear (SacredGear.dll).
 
-The index (schema 1, kinds, install rules and GitHub release assets are described in the mod manager's docs/ModIndex.md) is generated from
+The index (schema 1, kinds, install rules and downloads are described in the mod manager's docs/ModIndex.md) is generated from
 ITEMS below and the version files, so a version is never copied by hand.
 The versions and download addresses in the committed file describe one published release. Only the release workflow changes them (--release-tag, after
 the assets are up); other runs keep them and refresh the rest from ITEMS.
@@ -32,7 +32,7 @@ ITEMS = {
         'thumbnail': IMAGES + 'mod-index-sacred-bild.png',
         'changelog': CHANGELOGS + 'bild/history.md',
         'install': {'files': ['ddraw.dll']},
-        'download': {'github': REPOSITORY, 'asset': 'SacredBild-v*.zip', 'prerelease': True},
+        'zip': 'SacredBild',  # the release asset is <zip>-v<version>.zip
     },
     'sacred-gear': {
         'kind': 'plugin',
@@ -45,7 +45,7 @@ ITEMS = {
         'thumbnail': IMAGES + 'mod-index-sacred-gear.png',
         'changelog': CHANGELOGS + 'gear/history.md',
         'install': {'files': ['SacredGear.dll']},
-        'download': {'github': REPOSITORY, 'asset': 'SacredGear-v*.zip', 'prerelease': True},
+        'zip': 'SacredGear',  # the release asset is <zip>-v<version>.zip
     },
 }
 ORDER = ['id', 'kind', 'path', 'platforms', 'name', 'version', 'author', 'description', 'tags', 'thumbnail', 'changelog', 'install', 'download', 'versions']
@@ -67,7 +67,7 @@ def build(repo, old=None, release=None):
         item = dict(ITEMS[comp.id], id=comp.id, version=version)
         if release:
             tag, commit, assets = release
-            name = '%s-v%s.zip' % (item['download']['asset'].split('-')[0], version)
+            name = '%s-v%s.zip' % (item['zip'], version)
             with open(os.path.join(assets, name), 'rb') as fh:
                 digest = hashlib.sha256(fh.read()).hexdigest()
             item['download'] = {'url': 'https://github.com/%s/releases/download/%s/%s' % (REPOSITORY, tag, name), 'version': tag, 'sha256': digest}
