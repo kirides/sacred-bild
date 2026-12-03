@@ -728,6 +728,26 @@ std::vector<uint32_t> Party::mercenaries()
     return out;
 }
 
+bool Party::creditsKill(uintptr_t killer)
+{
+    if (!killer || World::networkGame())
+    {
+        return false;
+    }
+    uint32_t ids[2] = {};
+    readAt(killer, kId, ids[0]);
+    readAt(killer, kMaster, ids[1]);
+    for (const uint32_t id : ids)
+    {
+        const uintptr_t o = heroObject(id);
+        if (o && sameOwnerAsLocal(o))
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
 bool Party::isHero(uint32_t id)
 {
     return heroObject(id) != 0;
