@@ -3130,8 +3130,8 @@ function kernel.effect_add(e)
 end
 
 -- `damage`: the final damage of a hit, as the engine is about to apply it (a hook inside its damage resolution). A handler gets
--- `hit = {damage, victim_type, attacker_type, site, victim, attacker}` (creature types, -1 for none; object ids, 0 for none) and may return another damage; the engine keeps 16 bit
--- (0 .. 65534). The first handler that returns a number answers.
+-- `hit = {damage, victim_type, attacker_type, site, victim, attacker}` (creature types, -1 for none; object ids, 0 for none) and may return another damage
+-- (0 .. 20000000). The first handler that returns a number answers.
 function kernel.damage(damage, victim_type, attacker_type, index, victim, attacker)
     local list = handlers['damage']
     local answer = nil

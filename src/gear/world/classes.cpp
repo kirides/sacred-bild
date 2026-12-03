@@ -123,6 +123,13 @@ namespace
                range.end - range.begin <= kAbilitySize * 1024 && (range.end - range.begin) % kAbilitySize == 0;
     }
 
+    // The group of an ability's entry, the engine's own numbers: its cooldown is shared by the entries of the same group.
+    constexpr uint32_t kKindSpell = 1, kKindArt = 2;
+    uint32_t kindOf(uint32_t ability)
+    {
+        return ability >= 1000 ? kKindArt : kKindSpell;
+    }
+
     // The engine's learn function takes the 0x16-byte entry by value (six dwords on the stack).
     using Entry = Gear::Addr::LearnEntry;
 
@@ -224,7 +231,7 @@ bool Classes::learn(uint32_t id, uint32_t ability, uint32_t level, const char*& 
         }
     }
     Entry entry = {};
-    const uint32_t kind = ability >= 1000 ? 1 : 2;
+    const uint32_t kind = kindOf(ability);
     std::memcpy(entry.bytes + kAbilityKind, &kind, 4);
     const uint16_t shortId = static_cast<uint16_t>(ability);
     std::memcpy(entry.bytes + kAbilityId, &shortId, 2);
@@ -239,6 +246,46 @@ bool Classes::learn(uint32_t id, uint32_t ability, uint32_t level, const char*& 
         return false;
     }
     return true;
+}
+
+void Classes::repairKinds()
+{
+    for (uint32_t id = 1; id <= 16; ++id)
+    {
+        const uintptr_t hero = heroObject(id);
+        Range range;
+        if (!hero || !abilityRange(hero, range))
+        {
+            continue;
+        }
+        unsigned repaired = 0;
+        for (uintptr_t e = range.begin; e + kAbilitySize <= range.end; e += kAbilitySize)
+        {
+            uint16_t ability = 0;
+            uint32_t kind = 0;
+            if (!readAt(e, kAbilityId, ability) || !ability || !readAt(e, kAbilityKind, kind))
+            {
+                continue;
+            }
+            // only the exact swap the old learn() wrote; any other number is left alone
+            const uint32_t right = kindOf(ability);
+            if (kind == (right == kKindArt ? kKindSpell : kKindArt))
+            {
+                __try
+                {
+                    std::memcpy(reinterpret_cast<void*>(e + kAbilityKind), &right, 4);
+                    ++repaired;
+                }
+                __except (EXCEPTION_EXECUTE_HANDLER)
+                {
+                }
+            }
+        }
+        if (repaired)
+        {
+            LOG("Classes: hero {}: {} learned arts and spells moved to their own group", id, repaired);
+        }
+    }
 }
 
 bool Classes::raise(uint32_t id, uint32_t ability, uint32_t levels, const char*& error)

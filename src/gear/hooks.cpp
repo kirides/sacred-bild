@@ -46,6 +46,12 @@ namespace
         { GearProf::Scope s(GearProf::Drops); Drops::frame(); }
         { GearProf::Scope s(GearProf::Party); Party::frame(); }
         { GearProf::Scope s(GearProf::Buffs); Buffs::frame(); }
+
+        static unsigned frames = 0;
+        if (++frames % 32 == 0)
+        {
+            Classes::repairKinds();     // a savegame or hero file may bring entries an older learn() misfiled
+        }
         {
             GearProf::Scope s(GearProf::LuaFrame);
             LuaHost::frame(dt);

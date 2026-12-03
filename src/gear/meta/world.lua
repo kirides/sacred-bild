@@ -246,7 +246,7 @@ function GearWorld.pickup_refused() end
 ---@class GearModifiers
 ---@field health? number Maximum health as a multiple of the creature's own (0.01 to 100000); the creature starts at full health.
 ---@field max_hp? integer Maximum health as an absolute number (wins over `health`).
----@field damage? number Multiplier of the damage the creature deals (0 to 1000; the engine keeps 16 bit: at most 65534 per hit).
+---@field damage? number Multiplier of the damage the creature deals (0 to 1000; a hit is at most 20,000,000).
 ---@field taken? number Multiplier of the damage the creature takes (0 to 1000; 0.5 is a deflecting armour, 0 immunity).
 ---@field deflect? number Chance 0 to 1 that a hit does no damage at all.
 ---@field reflect? number Fraction (0 to 10) of the damage the creature takes that the attacker takes back. The attacker keeps at least 1 hit point (reflection never kills); nothing is reflected onto the creature itself.

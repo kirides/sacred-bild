@@ -21,10 +21,14 @@ namespace Classes
     void setRouteActive(bool active);
     void setMotionActive(bool active);
 
-    // Adds the art or spell `ability` (kind 1: combat art / skill, 2: spell; by the id: from 1000 an art) at `level` to hero
+    // Adds the art or spell `ability` (group 1: spell, 2: combat art; by the id: from 1000 an art) at `level` to hero
     // object `id`'s abilities with the engine's own function; false (and `error`) when it is not a live hero or the id is
     // known already (then nothing changes).
     bool learn(uint32_t id, uint32_t ability, uint32_t level, const char*& error);
+
+    // Puts the entries of the heroes 1..16 that an older learn() filed in the other group (savegames keep it) into their own. Cheap:
+    // call it now and then.
+    void repairKinds();
 
     // Raises the level of the art or spell `ability` hero `id` knows by `levels` (1..255) with the engine's own function (the level byte
     // of the entry, which it marks changed); false (and `error`) when the hero does not know it or the level would pass 255.

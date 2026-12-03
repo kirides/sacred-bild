@@ -1206,9 +1206,9 @@ LuaHost::Answer LuaHost::damage(int damage, int victimType, int attackerType, in
     else if (lua_isnumber(L, -1))
     {
         const lua_Number v = lua_tonumber(L, -1);
-        if (v == v)     // not NaN; anything outside 0 .. 65534 saturates in the stub (no wrap around)
+        if (v == v)     // not NaN; anything outside 0 .. SiteHook::kMaxDamage saturates
         {
-            out = v >= 65535 ? 65534 : v <= 0 ? 0 : static_cast<int>(v);
+            out = v >= SiteHook::kMaxDamage ? SiteHook::kMaxDamage : v <= 0 ? 0 : static_cast<int>(v);
             answer = Answer::Value;
         }
     }

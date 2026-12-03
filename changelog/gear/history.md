@@ -1,3 +1,14 @@
+## v0.23.3 (2026-12-03)
+
+- Fixed: combat arts and spells taught by a mod (`hero:learn`, used by Custom Classes among others) were filed in each other's group, so using one put the wrong ones on cooldown and an art could get no cooldown at all.
+- Fixed: heroes already saved this way are repaired automatically when they are loaded.
+
+## v0.23.2 (2026-12-03)
+
+- Fixed: with Sacred Gear a single hit was cut to 65,534 damage, so strong heroes (for example with Sacred ReBorn) stopped growing there. A hit can now do up to 20,000,000.
+- Fixed: the `damage` event and the `damage` boss modifier can now go above 65,534 too, up to the same 20,000,000. Boosted monsters and bosses can therefore hit harder than before.
+- In network games, the computer that works out a hit needs this version for the higher numbers.
+
 ## v0.23.1 (2026-12-03)
 
 - Fixed: kills by party companions and their summons now count for the region's boss and the kill statistics, and raise `kill.recorded` (single player)
