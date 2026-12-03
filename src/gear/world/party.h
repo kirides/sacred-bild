@@ -26,6 +26,10 @@ namespace Party
     // Makes weapon slot `slot` (0-based) the active one, as the keys 1-5 do for the controlled hero.
     bool useWeaponSlot(uint32_t id, uint32_t slot, const char*& error);
 
+    // Whether a kill by `killer` (a creature object) belongs to the local player through the party: single player, and the killer or its leader (+0x251) is
+    // one of the local player's heroes, the controlled one or a companion.
+    bool creditsKill(uintptr_t killer);
+
     // The experience a hero has, the experience its level started at and the experience the next level starts at
     // (the game's getLevelOnExp searched). False for other creatures.
     bool experienceRange(uint32_t id, uint32_t& now, uint32_t& from, uint32_t& to);

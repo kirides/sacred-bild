@@ -1,3 +1,7 @@
+## v0.23.1 (2026-12-03)
+
+- Fixed: kills by party companions and their summons now count for the region's boss and the kill statistics, and raise `kill.recorded` (single player)
+
 ## v0.23.0 (2026-12-02)
 
 - New: mods can change which item types besides runes and jewellery go into a socket (`gear.inv.replace_socketable`); the ReBorn mod uses it for the Glyph of Life.
