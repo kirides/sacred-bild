@@ -25,6 +25,7 @@ namespace
     };
     std::atomic<int> g_mode{PickGame};
     std::atomic<uint32_t> g_target{0};
+    std::atomic<uint64_t> g_selected{0};    // state << 32 | id
 
     constexpr size_t kMaxEntries = 4096;
     constexpr float kNotInCone = 1e6f;
@@ -221,6 +222,42 @@ bool AimAssist::locate(uint32_t id, Kind kind, Target& out)
     }
     out = {id, e.centerX(), e.centerY()};
     return true;
+}
+
+void AimAssist::list(Kind kind, float range, std::vector<Target>& out)
+{
+    out.clear();
+    cWorldView* view = worldView();
+    cCreature* hero = heroCreature();
+    float hx, hy;
+    if (!view || !hero || !AimAssist::hero(hx, hy))
+    {
+        return;
+    }
+    const uint32_t heroId = hero->id;
+    scan(view, [&](const PickEntry& e) {
+        if (e.id == 0 || e.id == heroId || (e.id & 0x80000000u))
+        {
+            return true;
+        }
+        const float vx = e.centerX() - hx, vy = e.centerY() - hy;
+        if (vx * vx + vy * vy <= range * range && isEnemy(hero, creatureOf(e.id)) == (kind == Kind::Enemy))
+        {
+            out.push_back({e.id, e.centerX(), e.centerY()});
+        }
+        return true;
+    });
+}
+
+AimAssist::Selected AimAssist::selected()
+{
+    const uint64_t v = g_selected.load(std::memory_order_relaxed);
+    return {static_cast<uint32_t>(v), static_cast<TargetState>(v >> 32)};
+}
+
+void AimAssist::select(Selected s)
+{
+    g_selected = static_cast<uint64_t>(s.state) << 32 | s.id;
 }
 
 void AimAssist::pickGame()

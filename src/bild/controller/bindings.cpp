@@ -61,6 +61,9 @@ namespace
         {"ModMenu", "Mod menu (Sacred Gear)", "Game", 0, Press::Tap, layer(LB)},
         {"PartyNext", "Next party hero (PageDown, mods)", "Game", VK_NEXT, Press::Tap, none},
         {"PartyPrevious", "Previous party hero (PageUp, mods)", "Game", VK_PRIOR, Press::Tap, none},
+        {"TargetLock", "Lock / unlock target", "Combat", 0, Press::Tap, plain(R3)},
+        {"InteractNext", "Next usable thing", "Combat", 0, Press::Tap, plain(Right)},
+        {"InteractPrevious", "Previous usable thing", "Combat", 0, Press::Tap, plain(Left)},
     };
     static_assert(std::size(kInfo) == Bindings::actionCount);
 
@@ -144,6 +147,19 @@ bool Bindings::parse(std::string_view text, Binding& binding)
     }
     binding = {button, modifier};
     return true;
+}
+
+bool Bindings::shared(Action action)
+{
+    const Binding b = get(action);
+    for (int i = 0; i < actionCount; ++i)
+    {
+        if (i != static_cast<int>(action) && b.button && g_bindings[i] == b)
+        {
+            return true;
+        }
+    }
+    return false;
 }
 
 uint32_t Bindings::modifiers()

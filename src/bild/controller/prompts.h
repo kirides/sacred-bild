@@ -32,6 +32,12 @@ namespace Prompts
     // A binding stacked upright (modifier on top, "+", button), centered on x with its bottom at y; for slots too
     // close together for side by side.
     void addStacked(Bindings::Binding binding, float x, float bottom, float size, float alpha = 1.0f);
+    // Plain shapes in the same draw call (aim reticle, radial menu); `color` is straight 0xAARRGGBB.
+    void triangle(float x0, float y0, float x1, float y1, float x2, float y2, uint32_t color);
+    // An elliptic ring around (x, y): radii rx, ry at the middle of the `thickness` wide line.
+    void ring(float x, float y, float rx, float ry, float thickness, uint32_t color);
+    // A line of text (printable ASCII), centered on (x, y), `size` pixels high.
+    void text(const char* line, float x, float y, float size, uint32_t color);
     // How wide add would draw `binding`.
     float width(Bindings::Binding binding, float size);
     // Hands the frame's prompts to the next present.

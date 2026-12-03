@@ -159,7 +159,8 @@ namespace
     struct ControllerOptions
     {
         int deadzone, cursorSpeed, moveRadius, aimRange, aimCone;
-        bool artClick, walk, prompts, targetGlow;
+        bool artClick, walk, prompts, targetGlow, autoAim, keepLock, radial;
+        int switchSensitivity;
         std::array<Binding, Bindings::actionCount> bindings;
 
         bool operator==(const ControllerOptions&) const = default;
@@ -243,7 +244,8 @@ namespace
     ControllerOptions readController()
     {
         const Config::Controller& c = Config::controller;
-        ControllerOptions o{c.deadzone, c.cursorSpeed, c.moveRadius, c.aimRange, c.aimCone, c.artClick, c.walk, c.prompts, c.targetGlow, {}};
+        ControllerOptions o{c.deadzone, c.cursorSpeed, c.moveRadius, c.aimRange, c.aimCone, c.artClick, c.walk, c.prompts, c.targetGlow, c.autoAim, c.keepLock, c.radial,
+            c.targetSwitchSensitivity, {}};
         for (int i = 0; i < Bindings::actionCount; ++i)
         {
             o.bindings[i] = Bindings::get(static_cast<Action>(i));
@@ -254,7 +256,8 @@ namespace
     ControllerOptions defaultController()
     {
         const Config::Controller d;
-        ControllerOptions o{d.deadzone, d.cursorSpeed, d.moveRadius, d.aimRange, d.aimCone, d.artClick, d.walk, d.prompts, d.targetGlow, {}};
+        ControllerOptions o{d.deadzone, d.cursorSpeed, d.moveRadius, d.aimRange, d.aimCone, d.artClick, d.walk, d.prompts, d.targetGlow, d.autoAim, d.keepLock, d.radial,
+            d.targetSwitchSensitivity, {}};
         for (int i = 0; i < Bindings::actionCount; ++i)
         {
             o.bindings[i] = Bindings::info(static_cast<Action>(i)).defaults;
@@ -274,6 +277,10 @@ namespace
         Config::controller.walk = o.walk;
         Config::controller.prompts = o.prompts;
         Config::controller.targetGlow = o.targetGlow;
+        Config::controller.autoAim = o.autoAim;
+        Config::controller.keepLock = o.keepLock;
+        Config::controller.radial = o.radial;
+        Config::controller.targetSwitchSensitivity = o.switchSensitivity;
         for (int i = 0; i < Bindings::actionCount; ++i)
         {
             Bindings::set(static_cast<Action>(i), o.bindings[i]);
@@ -286,6 +293,8 @@ namespace
             put(L"MoveRadius", o.moveRadius) & put(L"AimRange", o.aimRange) & put(L"AimCone", o.aimCone) &
             put(L"ArtClick", o.artClick) & put(L"Walk", o.walk) & put(L"Prompts", o.prompts) &
             put(L"TargetGlow", o.targetGlow) &
+            put(L"AutoAim", o.autoAim) & put(L"KeepLock", o.keepLock) & put(L"Radial", o.radial) &
+            put(L"TargetSwitchSensitivity", o.switchSensitivity) &
             Bindings::save(ConfigFile::path());
         LOG("Controller: settings and bindings {} SacredBild.ini", ok ? "saved to" : "could not all be written to");
     }
@@ -478,6 +487,15 @@ namespace
         slider("Walk distance", o.moveRadius, 60, 400, "%d px", "How far ahead of the hero the left stick walks to.");
         slider("Aim range", o.aimRange, 100, 1200, "%d px", "Enemies within this distance are targeted.");
         slider("Aim cone", o.aimCone, 20, 180, "%d deg", "Enemies within this angle around the stick come first.");
+        ImGui::Checkbox("Aim assist", &o.autoAim);
+        ImGui::SetItemTooltip("Off: no enemy is targeted by itself, only one chosen with the right stick.");
+        ImGui::Checkbox("Keep the target lock after a kill", &o.keepLock);
+        ImGui::SetItemTooltip("The lock moves on to the nearest enemy.");
+        slider("Target switching", o.switchSensitivity, 1, 100, "%d %%",
+            "Higher: a lighter push of the right stick switches to another target.");
+        ImGui::Checkbox("Radial menu on LT", &o.radial);
+        ImGui::SetItemTooltip("Hold LT for a wheel of potions, weapon slots, combat arts and menus.\n"
+            "Off: only the LT + button combinations.");
         ImGui::Checkbox("Combat art slots also cast at the target", &o.artClick);
         ImGui::SetItemTooltip("On: the slot button selects the combat art and right-clicks the target.\nOff: it only selects it.");
         ImGui::Checkbox("Walk when the stick is pushed less than halfway", &o.walk);

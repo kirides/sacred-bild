@@ -1,5 +1,6 @@
 #pragma once
 #include <cstdint>
+#include <vector>
 
 // Targets for the controller, from the game's own list of what can be picked on the screen (built by the world
 // renderer every frame, scanned by the cursor's world pick): the enemy nearest the hero in a direction, or the
@@ -33,6 +34,20 @@ namespace AimAssist
 
     // Where target `id` is now; false once it is gone (or, for an enemy, dead or no longer hostile).
     bool locate(uint32_t id, Kind kind, Target& out);
+
+    // All things of `kind` within `range` pixels of the hero.
+    void list(Kind kind, float range, std::vector<Target>& out);
+
+    // The enemy the controller targets, for highlights: the soft one (what the buttons would attack) or the locked one.
+    // Set by Targeting on the presenting thread, readable from any thread.
+    enum class TargetState : uint8_t { None, Soft, Locked };
+    struct Selected
+    {
+        uint32_t id = 0;
+        TargetState state = TargetState::None;
+    };
+    Selected selected();
+    void select(Selected s);
 
     // What the world pick returns: the game's own choice, nothing (clicks walk), or `id` while it is on the screen.
     void pickGame();

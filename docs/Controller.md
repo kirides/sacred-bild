@@ -21,14 +21,30 @@ input from it takes over from the keyboard and mouse, moving the mouse a few pix
   opens or picks up what is nearest; with nothing there it attacks in place (Ctrl).
 - **Combat art** (X): right click at the nearest enemy (the active combat art). The **art slot** buttons select
   slot 1-5 (keys 6-0) and do the same (`ArtClick`).
-- **Target highlight**: the enemy being attacked, or the one A would attack while the hero stands, pulses brighter
+- **Target**: outside of attacks too there is a targeted enemy: the best one in the left stick's direction (the
+  nearest while standing). A flick of the right stick (while no attack is held) switches to the next enemy that way;
+  that choice holds until the enemy is gone or you walk the opposite way. **R3** locks it: attacks then go to it
+  whatever the sticks say, until R3 again, it dies or it is far off screen (`KeepLock=1`: after a kill the lock moves
+  to the next enemy). R3 is shared with the overview map: it locks while there is a target (and the map is shut), else
+  it shows the map.
+- **Ground aim**: hold the right stick and then press a combat art button (X or an art slot): a reticle appears at
+  the target, the right stick moves it (within `AimRange`), and letting go of the button casts there; A cancels.
+  Without the stick the art goes at the target as before. The reticle shows no radius: SacredBild does not know the
+  arts' areas of effect. (Direct3D 9 and NVRHI backends draw it.)
+- **Target highlight**: the target (during an attack: the enemy attacked) pulses brighter
   (`[Controller] TargetGlow=1`, also a check box in the Options). The game itself only shows its health bar.
+- **Usable things**: D-pad right / left go clockwise / back through what can be used around the hero (items, chests,
+  doors, people), the nearest first, each hovered with the game's highlight and name; **A** then uses that one even
+  with enemies around. Walking or pushing the right stick forgets it. The two buttons are shared with the antidote and
+  concentration potions: they cycle while the radial menu is on and something is near, else they drink (the potions
+  are on the radial menu too).
 - **Standing still**: what Attack would hit or use is hovered as with the mouse: the game highlights it (an enemy's
   name and health, a chest, door or item lit up) and shows its cursor at it for someone to talk to, trade with or
   something to use (the talk bubble, ...).
 - Everything else presses the game's key: weapon slots 1-5, the potions, windows, quick save / load, zoom.
 
-Default layout ("LT+" = with LT held):
+Default layout ("LT+" = with LT held; D-pad left / right also cycle usable things, see above, and holding LT opens
+the radial menu, see below):
 
 | Button | Action | With LT |
 |---|---|---|
@@ -38,11 +54,23 @@ Default layout ("LT+" = with LT held):
 | LB | Stand still (Ctrl) | |
 | D-pad up / down / left / right | Healing potion / heal hirelings / antidote / concentration | Undead Death / Mentor / zoom out / zoom in |
 | Start / Back | Game menu (Esc) / inventory | Options / world map |
-| L3 / R3 | Show names (Alt) / overview map (Tab) | Collect all / cursor mode on and off |
+| L3 / R3 | Show names (Alt) / lock target, overview map (Tab) | Collect all / cursor mode on and off |
 | LB | Stand still (Ctrl) | Mod menu (Sacred Gear) |
 
 Unbound by default (give them a button on the Options' Controller page): *Next party hero* / *Previous party hero*
 (PageDown / PageUp: the Companions mod switches the hero you play), and a few window keys.
+
+## Radial menu
+
+`[Controller] Radial=1` (the default): hold **LT** and a wheel shows in the middle of the screen; the hero stops. The
+right stick (or the left) picks a slice, letting go of LT does it, **B** closes the wheel without doing anything and
+**LB** / **RB** turn its pages (it remembers the last): potions; weapon slots; combat art slots (selects the art);
+menus (mod menu, world map, options, overview map, cursor mode, collect all, inventory, log book).
+
+The LT + button combinations of the table still work: press the button right after LT (the wheel shows after about a
+fifth of a second), or while the wheel is open for every button but B, LB and RB (their combinations, the mod menu on
+LT + LB among them, are on the wheel's pages then). `Radial=0` leaves LT as the combinations' modifier only; so does
+binding an action to LT alone. The wheel is drawn by SacredBild's Direct3D 9 and NVRHI backends.
 
 ## Menus and windows
 
@@ -117,5 +145,9 @@ Start accepts (the game saves and applies its settings as from its own window; t
 | Controller | ArtClick | 1 | Combat art slot buttons select the art (keys 6-0) and right-click the target; 0 = select only. |
 | Controller | Walk | 1 | The left stick pushed less than halfway walks (Shift) instead of running. |
 | Controller | TargetGlow | 1 | The targeted enemy pulses brighter. |
+| Controller | AutoAim | 1 | Aim assist: enemies are targeted by themselves. 0: only an enemy chosen with the right stick is; attacks otherwise go ahead of the hero. |
+| Controller | KeepLock | 0 | A target lock moves on to the nearest enemy after a kill. |
+| Controller | TargetSwitchSensitivity | 50 | 1-100: higher, a lighter push of the right stick switches targets. |
+| Controller | Radial | 1 | Holding LT opens the radial menu (see above). |
 | Controller | Prompts | 1 | Button prompts (see above). |
 | Controller.Bindings | *action* | see above | Button for each action: `A B X Y LB RB LT RT Back Start L3 R3 Up Down Left Right`, or `Modifier+Button` (e.g. `LT+A`); empty = none. |

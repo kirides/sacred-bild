@@ -86,6 +86,72 @@ namespace
         }
     }
 
+    // A solid texel of our own in the atlas's unused last row, for plain shapes.
+    constexpr int kWhiteX = 4, kWhiteY = kAtlasHeight - 4;
+
+    // Printable ASCII in the rows above it, drawn with GDI when the atlas is decoded.
+    constexpr int kFontTop = 448, kGlyphWidth = 16, kGlyphHeight = 20, kGlyphColumns = 32, kFontHeight = 60;
+    int g_advance[96] = {};
+
+    void addFont(std::vector<uint32_t>& atlas)
+    {
+        BITMAPINFO info = {};
+        info.bmiHeader = {sizeof(BITMAPINFOHEADER), kAtlasWidth, -kFontHeight, 1, 32, BI_RGB};
+        void* bits = nullptr;
+        HDC dc = CreateCompatibleDC(nullptr);
+        HBITMAP bitmap = dc ? CreateDIBSection(dc, &info, DIB_RGB_COLORS, &bits, nullptr, 0) : nullptr;
+        HFONT font = CreateFontW(-15, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
+            CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, DEFAULT_PITCH, L"Segoe UI");
+        if (bitmap && font && bits)
+        {
+            const HGDIOBJ oldBitmap = SelectObject(dc, bitmap);
+            const HGDIOBJ oldFont = SelectObject(dc, font);
+            std::memset(bits, 0, size_t(kAtlasWidth) * kFontHeight * 4);
+            SetBkMode(dc, TRANSPARENT);
+            SetTextColor(dc, RGB(255, 255, 255));
+            for (int i = 0; i < 95; ++i)
+            {
+                const wchar_t c = static_cast<wchar_t>(32 + i);
+                TextOutW(dc, (i % kGlyphColumns) * kGlyphWidth, (i / kGlyphColumns) * kGlyphHeight, &c, 1);
+                INT advance = 0;
+                GetCharWidth32W(dc, c, c, &advance);
+                g_advance[i] = std::min<int>(advance, kGlyphWidth);
+            }
+            GdiFlush();
+            const auto* source = static_cast<const uint32_t*>(bits);
+            for (int i = 0; i < kAtlasWidth * kFontHeight; ++i)
+            {
+                atlas[size_t(kFontTop) * kAtlasWidth + i] = ((source[i] >> 8) & 0xFFu) * 0x01010101u;
+            }
+            SelectObject(dc, oldFont);
+            SelectObject(dc, oldBitmap);
+        }
+        if (font)
+        {
+            DeleteObject(font);
+        }
+        if (bitmap)
+        {
+            DeleteObject(bitmap);
+        }
+        if (dc)
+        {
+            DeleteDC(dc);
+        }
+    }
+
+    void addShapeCells(std::vector<uint32_t>& atlas)
+    {
+        addFont(atlas);
+        for (int y = kAtlasHeight - 8; y < kAtlasHeight; ++y)
+        {
+            for (int x = 0; x < 8; ++x)
+            {
+                atlas[size_t(y) * kAtlasWidth + x] = 0xFFFFFFFFu;
+            }
+        }
+    }
+
     // The atlas decoded on the CPU, for glyph() (premultiplied ARGB); empty until first asked for.
     std::mutex g_cpuLock;
     std::vector<uint32_t> g_cpuAtlas;
@@ -121,44 +187,34 @@ namespace
             }
         }
         SDL_DestroySurface(argb);
+        if (!g_cpuAtlas.empty())
+        {
+            addShapeCells(g_cpuAtlas);
+        }
         return !g_cpuAtlas.empty();
     }
 
-    // The atlas PNG from the DLL's resources, as a texture of the device.
+    // The CPU atlas as a texture of the device.
     bool createTexture(d9::IDirect3DDevice9Ex* device)
     {
-        HMODULE module = nullptr;
-        GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-            reinterpret_cast<LPCWSTR>(&createTexture), &module);
-        HRSRC resource = FindResourceW(module, MAKEINTRESOURCEW(kAtlasResource), MAKEINTRESOURCEW(10));   // RT_RCDATA
-        HGLOBAL loaded = resource ? LoadResource(module, resource) : nullptr;
-        const void* png = loaded ? LockResource(loaded) : nullptr;
-        if (!png)
+        std::scoped_lock lock(g_cpuLock);
+        if (!loadCpuAtlas())
         {
-            LOG("Prompts: atlas resource missing");
-            return false;
-        }
-        SDL_Surface* decoded = SDL_LoadPNG_IO(SDL_IOFromConstMem(png, SizeofResource(module, resource)), true);
-        SDL_Surface* bgra = decoded ? SDL_ConvertSurface(decoded, SDL_PIXELFORMAT_ARGB8888) : nullptr;
-        SDL_DestroySurface(decoded);
-        if (!bgra || bgra->w != kAtlasWidth || bgra->h != kAtlasHeight)
-        {
-            LOG("Prompts: atlas not decoded ({})", bgra ? "unexpected size" : SDL_GetError());
-            SDL_DestroySurface(bgra);
+            LOG("Prompts: atlas not decoded");
             return false;
         }
         d9::IDirect3DTexture9* staging = nullptr;
-        bool ok = SUCCEEDED(device->CreateTexture(bgra->w, bgra->h, 1, 0, d9::D3DFMT_A8R8G8B8, d9::D3DPOOL_SYSTEMMEM,
+        bool ok = SUCCEEDED(device->CreateTexture(kAtlasWidth, kAtlasHeight, 1, 0, d9::D3DFMT_A8R8G8B8, d9::D3DPOOL_SYSTEMMEM,
                       &staging, nullptr)) &&
-            SUCCEEDED(device->CreateTexture(bgra->w, bgra->h, 1, 0, d9::D3DFMT_A8R8G8B8, d9::D3DPOOL_DEFAULT,
+            SUCCEEDED(device->CreateTexture(kAtlasWidth, kAtlasHeight, 1, 0, d9::D3DFMT_A8R8G8B8, d9::D3DPOOL_DEFAULT,
                 &g_texture, nullptr));
         d9::D3DLOCKED_RECT locked = {};
         if (ok && SUCCEEDED(staging->LockRect(0, &locked, nullptr, 0)))
         {
-            for (int y = 0; y < bgra->h; ++y)
+            for (int y = 0; y < kAtlasHeight; ++y)
             {
-                memcpy(static_cast<uint8_t*>(locked.pBits) + y * locked.Pitch,
-                    static_cast<const uint8_t*>(bgra->pixels) + y * bgra->pitch, bgra->w * 4);
+                memcpy(static_cast<uint8_t*>(locked.pBits) + y * locked.Pitch, &g_cpuAtlas[size_t(y) * kAtlasWidth],
+                    size_t(kAtlasWidth) * 4);
             }
             staging->UnlockRect(0);
             ok = SUCCEEDED(device->UpdateTexture(staging, g_texture));
@@ -167,7 +223,6 @@ namespace
         {
             ok = false;
         }
-        SDL_DestroySurface(bgra);
         if (staging)
         {
             staging->Release();
@@ -191,6 +246,78 @@ void Prompts::begin(Gamepad::Style style)
 {
     g_building.clear();
     g_style = style;
+}
+
+void Prompts::triangle(float x0, float y0, float x1, float y1, float x2, float y2, uint32_t color)
+{
+    // Premultiplied, as the atlas blends.
+    const uint32_t alpha = color >> 24;
+    const auto scaled = [&](int shift) { return (((color >> shift) & 0xFFu) * alpha / 255u) << shift; };
+    const DWORD c = (alpha << 24) | scaled(16) | scaled(8) | scaled(0);
+    constexpr float u = static_cast<float>(kWhiteX) / kAtlasWidth, v = static_cast<float>(kWhiteY) / kAtlasHeight;
+    g_building.push_back({x0 - 0.5f, y0 - 0.5f, 0.0f, 1.0f, c, u, v});
+    g_building.push_back({x1 - 0.5f, y1 - 0.5f, 0.0f, 1.0f, c, u, v});
+    g_building.push_back({x2 - 0.5f, y2 - 0.5f, 0.0f, 1.0f, c, u, v});
+}
+
+void Prompts::ring(float x, float y, float rx, float ry, float thickness, uint32_t color)
+{
+    constexpr int kSegments = 48;
+    const float half = thickness * 0.5f;
+    float px = 1.0f, py = 0.0f;
+    for (int i = 1; i <= kSegments; ++i)
+    {
+        const float angle = 6.2831853f * i / kSegments;
+        const float qx = std::cos(angle), qy = std::sin(angle);
+        const float ax = x + px * (rx - half), ay = y + py * (ry - half), bx = x + px * (rx + half), by = y + py * (ry + half);
+        const float cx = x + qx * (rx - half), cy = y + qy * (ry - half), dx = x + qx * (rx + half), dy = y + qy * (ry + half);
+        triangle(ax, ay, bx, by, cx, cy, color);
+        triangle(cx, cy, bx, by, dx, dy, color);
+        px = qx;
+        py = qy;
+    }
+}
+
+void Prompts::text(const char* line, float x, float y, float size, uint32_t color)
+{
+    {
+        std::scoped_lock lock(g_cpuLock);
+        if (!loadCpuAtlas())
+        {
+            return;
+        }
+    }
+    const uint32_t alpha = color >> 24;
+    const auto scaled = [&](int shift) { return (((color >> shift) & 0xFFu) * alpha / 255u) << shift; };
+    const DWORD c = (alpha << 24) | scaled(16) | scaled(8) | scaled(0);
+    const float scale = size / kGlyphHeight;
+    float width = 0.0f;
+    for (const char* p = line; *p; ++p)
+    {
+        width += (*p >= 32 && *p < 127 ? g_advance[*p - 32] : 0) * scale;
+    }
+    float left = std::round(x - width * 0.5f);
+    const float top = std::round(y - size * 0.5f);
+    for (const char* p = line; *p; ++p)
+    {
+        if (*p < 32 || *p >= 127)
+        {
+            continue;
+        }
+        const int i = *p - 32;
+        const float u0 = static_cast<float>((i % kGlyphColumns) * kGlyphWidth);
+        const float v0 = static_cast<float>(kFontTop + (i / kGlyphColumns) * kGlyphHeight);
+        const float u1 = u0 + g_advance[i], v1 = v0 + kGlyphHeight;
+        const float l = left - 0.5f, t = top - 0.5f, r = l + g_advance[i] * scale, b = t + size;
+        constexpr float su = 1.0f / kAtlasWidth, sv = 1.0f / kAtlasHeight;
+        const Vertex v[4] = {{l, t, 0.0f, 1.0f, c, u0 * su, v0 * sv}, {r, t, 0.0f, 1.0f, c, u1 * su, v0 * sv},
+            {l, b, 0.0f, 1.0f, c, u0 * su, v1 * sv}, {r, b, 0.0f, 1.0f, c, u1 * su, v1 * sv}};
+        for (int k : {0, 1, 2, 2, 1, 3})
+        {
+            g_building.push_back(v[k]);
+        }
+        left += g_advance[i] * scale;
+    }
 }
 
 float Prompts::width(Bindings::Binding binding, float size)

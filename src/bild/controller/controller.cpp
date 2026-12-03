@@ -11,11 +11,13 @@
 #include "ui_nav.h"
 #include "ui/ui_state.h"
 #include "bindings.h"
+#include "targeting.h"
 #include "gamepad.h"
 #include "inject.h"
 #include "input_mode.h"
 #include "overlay/overlay.h"
 #include "prompts.h"
+#include "radial.h"
 #include "settings/config.h"
 #include "settings/config/controller.h"
 #include "log.h"
@@ -67,6 +69,7 @@ namespace
     // Buttons held when the context changed (or SacredBild's screen closed): they act again only once released, so
     // the A that answered a message box doesn't click the next screen too.
     uint32_t g_suppressed = 0;
+    uint32_t g_radialMasked = 0;    // buttons the radial menu has
 
     Bindings::Resolver g_resolver;
     Bindings::Set g_held;                       // actions held in the last frame
@@ -94,6 +97,17 @@ namespace
         bool done = false;      // a click on something to use went out; nothing more until released
     };
     Attack g_attack;
+    // Ground aim: a combat art button pressed with the right stick pushed places a reticle (from the target) that the
+    // stick moves; letting go of the button casts there.
+    struct GroundAim
+    {
+        bool active = false;
+        Action action = Action::Secondary;
+        float x = 0.0f, y = 0.0f;   // the reticle, screen pixels
+        int cast = 0;               // frames of the click still to go (2: button down, 1: up)
+    };
+    GroundAim g_ground;
+    uint32_t g_use = 0;         // the usable thing InteractNext / InteractPrevious chose; 0: none
 
     // Menus and windows
     uint32_t g_repeatButton = 0;
@@ -220,6 +234,8 @@ namespace
         Inject::releaseAll();
         g_tapUp.clear();
         g_attack = {};
+        g_ground = {};
+        g_use = 0;
         if (g_moving)
         {
             HeroMove::stop();
@@ -230,6 +246,7 @@ namespace
         g_bookSection = g_bookLeftPage = g_bookEntry = g_bookRightPage = {};
         g_focusCursor = false;
         AimAssist::pickGame();
+        Radial::close();
     }
 
     // The savegame window the controller saw open last (snapToNewestSavegame).
@@ -697,6 +714,12 @@ namespace
         windowKeys(pressed, kBookButtons);
     }
 
+    // Screen pixels per 1024x768 pixel.
+    float canvasScale()
+    {
+        return (UiCanvas::toPhysicalY(768) - UiCanvas::toPhysicalY(0)) / 768.0f;
+    }
+
     // ---- Walking and fighting ----
 
     // A hit at or below the low-health mark (the portrait pulses below a quarter) rumbles, the stronger the less
@@ -798,18 +821,18 @@ namespace
         AimAssist::pickGame();
     }
 
-    // The best enemy, else (`interact`) the best thing to use nearby; toward `ax, ay` if `directed`, else the nearest.
+    // The targeted enemy (Targeting), else (`interact`) the best thing to use nearby, toward `ax, ay` if `directed`.
     bool findTarget(bool interact, float ax, float ay, bool directed, AimAssist::Kind& kind, AimAssist::Target& t)
     {
-        const float range = static_cast<float>(Config::controller.aimRange);
-        const float cone = static_cast<float>(Config::controller.aimCone);
-        const float dx = directed ? ax : 0.0f, dy = directed ? ay : 0.0f;
-        if (AimAssist::find(AimAssist::Kind::Enemy, dx, dy, range, cone, t))
+        if (Targeting::current(t))
         {
             kind = AimAssist::Kind::Enemy;
             return true;
         }
-        if (interact && AimAssist::find(AimAssist::Kind::Interact, dx, dy, range * 0.5f, cone, t))
+        const float range = static_cast<float>(Config::controller.aimRange);
+        const float cone = static_cast<float>(Config::controller.aimCone);
+        if (interact && AimAssist::find(AimAssist::Kind::Interact, directed ? ax : 0.0f, directed ? ay : 0.0f,
+                range * 0.5f, cone, t))
         {
             kind = AimAssist::Kind::Interact;
             return true;
@@ -817,11 +840,66 @@ namespace
         return false;
     }
 
+    float useRange()
+    {
+        return Config::controller.aimRange * 0.75f;
+    }
+
+    // The next (step 1: clockwise) or previous usable thing around the hero, the nearest one first.
+    void cycleUse(int step, float hx, float hy)
+    {
+        std::vector<AimAssist::Target> all;
+        AimAssist::list(AimAssist::Kind::Interact, useRange(), all);
+        if (all.empty())
+        {
+            g_use = 0;
+            return;
+        }
+        std::sort(all.begin(), all.end(), [&](const AimAssist::Target& a, const AimAssist::Target& b) {
+            const float aa = std::atan2(a.y - hy, a.x - hx), ab = std::atan2(b.y - hy, b.x - hx);
+            return aa != ab ? aa < ab : a.id < b.id;
+        });
+        const int count = static_cast<int>(all.size());
+        const auto at = std::find_if(all.begin(), all.end(), [](const AimAssist::Target& t) { return t.id == g_use; });
+        int index;
+        if (at != all.end())
+        {
+            index = (static_cast<int>(at - all.begin()) + step + count) % count;
+        }
+        else
+        {
+            const auto distance = [&](const AimAssist::Target& t) { return std::hypot(t.x - hx, t.y - hy); };
+            index = static_cast<int>(std::min_element(all.begin(), all.end(),
+                [&](const AimAssist::Target& a, const AimAssist::Target& b) { return distance(a) < distance(b); }) -
+                all.begin());
+        }
+        g_use = all[index].id;
+    }
+
+    // The chosen usable thing while it is there and near.
+    bool chosenUse(AimAssist::Target& t)
+    {
+        float hx, hy;
+        AimAssist::hero(hx, hy);
+        if (g_use && AimAssist::locate(g_use, AimAssist::Kind::Interact, t) && std::hypot(t.x - hx, t.y - hy) <= useRange())
+        {
+            return true;
+        }
+        g_use = 0;
+        return false;
+    }
+
     // Aims the attack: the best enemy (for Primary, else something to use nearby), or in place toward `ax, ay`.
     void acquire(float ax, float ay, bool directed, float hx, float hy)
     {
         AimAssist::Target t;
-        if (!findTarget(g_attack.action == Action::Primary && !g_attack.target, ax, ay, directed, g_attack.kind, t))
+        const bool first = g_attack.action == Action::Primary && !g_attack.target;
+        if (first && chosenUse(t))
+        {
+            g_attack.kind = AimAssist::Kind::Interact;
+            g_use = 0;
+        }
+        else if (!findTarget(first, ax, ay, directed, g_attack.kind, t))
         {
             g_attack.target = 0;
             g_attack.ctrl = g_attack.action == Action::Primary;
@@ -879,6 +957,7 @@ namespace
                     Inject::button(g_attack.button, false);
                     g_attack.down = false;
                 }
+                // Targeting dropped it this frame already and holds the next one.
                 acquire(ax, ay, directed, hx, hy);
                 return;
             }
@@ -908,7 +987,11 @@ namespace
     {
         AimAssist::Kind kind;
         AimAssist::Target t;
-        if (!findTarget(true, ax, ay, directed, kind, t))
+        if (chosenUse(t))
+        {
+            kind = AimAssist::Kind::Interact;
+        }
+        else if (!findTarget(true, ax, ay, directed, kind, t))
         {
             g_focusCursor = false;
             AimAssist::pickNothing();
@@ -917,7 +1000,6 @@ namespace
         AimAssist::pickTarget(t.id);
         setCursor(t.x, t.y);
         g_focusCursor = kind == AimAssist::Kind::Interact;
-        g_glowTarget = kind == AimAssist::Kind::Enemy ? t.id : 0;
     }
 
     // At 1024x768 UiCanvas is off and leaves the cursor alone; then the controller hooks it itself.
@@ -943,12 +1025,135 @@ namespace
         }
     }
 
+    constexpr float kReticleSpeed = 600.0f;     // at full deflection, 1024x768 pixels per second
+
+    // Runs the ground aim; true while it has the controls.
+    bool groundAim(const Bindings::Set& held, const Bindings::Set& pressed, float hx, float hy, float dt)
+    {
+        const Gamepad::State& s = Gamepad::state();
+        if (g_ground.cast > 0)
+        {
+            setCursor(g_ground.x, g_ground.y);
+            Inject::button(VK_RBUTTON, g_ground.cast == 2);
+            if (--g_ground.cast == 0)
+            {
+                AimAssist::pickGame();
+            }
+            return true;
+        }
+        if (!g_ground.active)
+        {
+            return false;
+        }
+        if (pressed[static_cast<int>(Action::Primary)])
+        {
+            g_ground.active = false;    // cancelled
+            AimAssist::pickGame();
+            return true;
+        }
+        const float speed = kReticleSpeed * uiScale() * dt;
+        float x = g_ground.x + s.rx * speed - hx, y = g_ground.y - s.ry * speed - hy;
+        const float range = static_cast<float>(Config::controller.aimRange);
+        if (const float distance = std::hypot(x, y); distance > range)
+        {
+            x *= range / distance;
+            y *= range / distance;
+        }
+        g_ground.x = hx + x;
+        g_ground.y = hy + y;
+        AimAssist::pickNothing();   // the click goes to the ground under the reticle
+        setCursor(g_ground.x, g_ground.y);
+        if (!held[static_cast<int>(g_ground.action)])
+        {
+            g_ground.active = false;
+            g_ground.cast = 2;
+        }
+        return true;
+    }
+
+    bool isArt(Action a)
+    {
+        return a == Action::Secondary || (a >= Action::Art1 && a <= Action::Art5);
+    }
+
+    void beginGroundAim(Action action, float hx, float hy)
+    {
+        stopMoving(true);
+        endAttack();
+        AimAssist::Target t;
+        g_ground = {true, action, hx, hy, 0};
+        if (Targeting::current(t))
+        {
+            g_ground.x = t.x;
+            g_ground.y = t.y;
+        }
+    }
+
+    void groundReticle()
+    {
+        if (!g_ground.active)
+        {
+            return;
+        }
+        const float scale = canvasScale();
+        // Flattened as the ground is seen. No radius: the arts' areas of effect are not known to SacredBild.
+        Prompts::ring(g_ground.x, g_ground.y, 26.0f * scale, 14.0f * scale, 3.0f * scale, 0xE0FFD060u);
+        Prompts::ring(g_ground.x, g_ground.y, 5.0f * scale, 3.0f * scale, 3.0f * scale, 0xF0FFFFFFu);
+    }
+
+    // The radial menu holds the pad: the hero stops, nothing attacks.
+    void radialOpened()
+    {
+        stopMoving(true);
+        endAttack();
+        g_ground = {};
+        g_use = 0;
+        g_focusCursor = false;
+        AimAssist::pickNothing();
+        Inject::key(VK_CONTROL, false);
+    }
+
+    // What a slice of the radial menu does: as the action's button, except that an art is only selected.
+    void radialChosen(Action action)
+    {
+        if (action == Action::Cursor)
+        {
+            g_cursorMode = !g_cursorMode;
+        }
+        else if (action == Action::ModMenu)
+        {
+            GearNav::postMenu();
+        }
+        else if (const Bindings::Info& info = Bindings::info(action); info.vk)
+        {
+            pressKey(info, false, true);
+        }
+    }
+
+    // LT opens the radial menu unless the player gave it an action of its own.
+    bool radialAvailable()
+    {
+        if (!Config::controller.radial)
+        {
+            return false;
+        }
+        for (int i = 0; i < Bindings::actionCount; ++i)
+        {
+            const Bindings::Binding b = Bindings::get(static_cast<Action>(i));
+            if (b.button == Gamepad::LT && !b.modifier)
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
     bool isAttack(Action a)
     {
         return a == Action::Primary || a == Action::Secondary || (a >= Action::Art1 && a <= Action::Art5);
     }
 
-    void gameFrame(const Bindings::Set& held, const Bindings::Set& pressed)
+    void gameFrame(const Bindings::Set& held, const Bindings::Set& pressed, float dt)
     {
         const Gamepad::State& s = Gamepad::state();
         float hx, hy;
@@ -970,17 +1175,62 @@ namespace
         }
         const bool directed = magnitude > 0.0f || rightMagnitude > 0.3f;
 
+        // Targets: the right stick switches them while no attack uses it for aiming.
+        Targeting::update(ax, ay, directed, s.rx, -s.ry, !g_attack.active && !g_ground.active, mx, my);
+        // TargetLock shares R3 with the overview map: it has the button while there is a target (and the map is shut).
+        Bindings::Set taken;
+        const auto claim = [&](Action action, bool applicable) {
+            const int i = static_cast<int>(action);
+            const bool both = Bindings::shared(action);
+            if (!held[i] || (both && !applicable))
+            {
+                taken[i] = true;
+                return false;
+            }
+            for (int other = 0; both && other < Bindings::actionCount; ++other)
+            {
+                if (other != i && Bindings::get(static_cast<Action>(other)) == Bindings::get(action))
+                {
+                    taken[other] = true;
+                }
+            }
+            return pressed[i];
+        };
+        AimAssist::Target current;
+        if (claim(Action::TargetLock, Targeting::current(current) && !Inject::held(VK_TAB)))
+        {
+            Targeting::toggleLock();
+        }
+
+        // Usable things: walking or aiming forgets the chosen one. By default on the D-pad's left / right, shared with
+        // potions: they have the buttons while the radial menu holds those too and something is there.
+        if (magnitude > 0.0f || rightMagnitude > 0.5f)
+        {
+            g_use = 0;
+        }
+        std::vector<AimAssist::Target> usable;
+        AimAssist::list(AimAssist::Kind::Interact, useRange(), usable);
+        for (const auto& [action, way] : {std::pair{Action::InteractNext, 1}, std::pair{Action::InteractPrevious, -1}})
+        {
+            if (claim(action, Config::controller.radial && !usable.empty()) && !g_attack.active)
+            {
+                cycleUse(way, hx, hy);
+            }
+        }
+
         // Keys: held ones follow their button, the others are tapped. Combat art slots select the art (6-0).
         for (int i = 0; i < Bindings::actionCount; ++i)
         {
             const auto action = static_cast<Action>(i);
             const Bindings::Info& info = Bindings::info(action);
-            if (!info.vk || action == Action::StandStill)
+            if (!info.vk || action == Action::StandStill || taken[i])
             {
                 continue;
             }
             pressKey(info, held[i], pressed[i]);
         }
+
+        const bool aiming = groundAim(held, pressed, hx, hy, dt);
 
         // Attacks: the newest button pressed wins; the attack lasts while its button is held.
         if (g_attack.active && !held[static_cast<int>(g_attack.action)])
@@ -991,16 +1241,25 @@ namespace
         {
             const auto action = static_cast<Action>(i);
             const bool art = action >= Action::Art1 && action <= Action::Art5;
-            if (pressed[i] && isAttack(action) && (!art || Config::controller.artClick))
+            if (!aiming && !g_ground.active && pressed[i] && isArt(action) && rightMagnitude > 0.5f &&
+                (!art || Config::controller.artClick))
+            {
+                beginGroundAim(action, hx, hy);
+                continue;
+            }
+            if (!aiming && !g_ground.active && pressed[i] && isAttack(action) && (!art || Config::controller.artClick))
             {
                 beginAttack(action, ax, ay, directed, hx, hy);
             }
         }
-        if (g_attack.active)
+        if (aiming || g_ground.active)
+        {
+            g_focusCursor = false;
+        }
+        else if (g_attack.active)
         {
             g_focusCursor = false;
             updateAttack(ax, ay, directed, hx, hy);
-            g_glowTarget = !g_attack.done && g_attack.kind == AimAssist::Kind::Enemy ? g_attack.target : 0;
         }
         else
         {
@@ -1014,6 +1273,15 @@ namespace
                 focus(ax, ay, directed);
             }
         }
+        // The highlight: what is being attacked, else the target.
+        if (g_attack.active && g_attack.target && g_attack.kind == AimAssist::Kind::Enemy && !g_attack.done)
+        {
+            g_glowTarget = g_attack.target;
+        }
+        else if (Targeting::current(current) && !g_attack.active)
+        {
+            g_glowTarget = current.id;
+        }
         Inject::key(VK_CONTROL, held[static_cast<int>(Action::StandStill)] || (g_attack.active && g_attack.ctrl));
     }
 }
@@ -1024,12 +1292,6 @@ namespace
 
     constexpr float kPromptSize = 20.0f;        // 1024x768 pixels, scaled like the UI
     constexpr float kPromptMargin = 4.0f;
-
-    // Screen pixels per 1024x768 pixel.
-    float canvasScale()
-    {
-        return (UiCanvas::toPhysicalY(768) - UiCanvas::toPhysicalY(0)) / 768.0f;
-    }
 
     Bindings::Binding single(uint32_t button)
     {
@@ -1268,7 +1530,30 @@ void Controller::onFrame()
 
     g_suppressed &= Gamepad::state().buttons;
     const uint32_t buttons = Focus::foreground() ? Gamepad::state().buttons & ~g_suppressed : 0;
-    const Bindings::Set held = g_resolver.update(buttons);
+    // The radial menu comes first: while it is open, B, LB and RB are its own, not combinations with LT.
+    Radial::Result radial;
+    if (g_context == Context::Game && !Overlay::isOpen() && InputMode::controller() && radialAvailable())
+    {
+        const Gamepad::State& s = Gamepad::state();
+        bool chorded = false;
+        for (int i = 0; i < Bindings::actionCount; ++i)
+        {
+            const Bindings::Binding b = Bindings::get(static_cast<Action>(i));
+            if (b.modifier == Gamepad::LT && (buttons & b.button) && !(g_radialMasked & b.button))
+            {
+                chorded = true;
+            }
+        }
+        radial = Radial::update(buttons, Gamepad::pressed(), chorded, s.lx, s.ly, s.rx, s.ry);
+    }
+    else
+    {
+        Radial::close();
+    }
+    // What the wheel had stays its own until released.
+    g_suppressed |= g_radialMasked & ~radial.masked & Gamepad::state().buttons;
+    g_radialMasked = radial.masked;
+    const Bindings::Set held = g_resolver.update(buttons & ~radial.masked & ~g_suppressed);
     const Bindings::Set pressed = held & ~g_held;
     g_held = held;
 
@@ -1330,6 +1615,10 @@ void Controller::onFrame()
             UiState::cursorWindowShown(), g_cursorMode, UiNav::modal() != nullptr);
         // Nothing acts in this frame: what is held now is the last context's.
         releaseAll();
+        if (context == Context::None)
+        {
+            Targeting::reset();
+        }
         g_context = context;
         return;
     }
@@ -1339,6 +1628,10 @@ void Controller::onFrame()
         lowHealthRumble();
     }
     snapToNewestSavegame();
+    if (context != Context::Game)
+    {
+        AimAssist::select({});     // kept (a lock lasts through a window), but not highlighted
+    }
     if (context == Context::Ui)
     {
         snapToModal();
@@ -1362,9 +1655,25 @@ void Controller::onFrame()
     }
     else if (context == Context::Game)
     {
-        gameFrame(held, pressed);
+        if (radial.opened)
+        {
+            radialOpened();
+        }
+        if (radial.chosen)
+        {
+            radialChosen(radial.action);
+        }
+        if (!radial.open)
+        {
+            gameFrame(held, pressed, dt);
+        }
     }
-    if (Config::controller.prompts)
+    if (context == Context::Game)
+    {
+        groundReticle();
+        Radial::draw(Resolution::width() * 0.5f, Resolution::height() * 0.5f, canvasScale());
+    }
+    if (Config::controller.prompts && !radial.open)
     {
         showPrompts(context, held);
     }
