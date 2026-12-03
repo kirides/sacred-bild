@@ -414,6 +414,42 @@ namespace
 
     bool callAddExperience(uintptr_t stats, uint32_t amount);
 
+    constexpr uintptr_t kDeathStage = 0xFE, kDeathTime = 0x104, kHirelingFlags = 0x2B7;
+    constexpr uint8_t kFlagGetsUp = 0x08;    // a hireling that gets up again by itself
+
+    decltype(Addr::cCreature_die)::Ptr g_origDie = nullptr;
+
+    // The engine's death. Under a Soul Catcher it sets the corpse's time back, so that the corpse is taken after about 2
+    // seconds: a fallen companion would be gone, with what it carries, before anything could revive it. A party member's
+    // corpse keeps the usual time.
+    void __fastcall hookDie(void* creature, void* edx)
+    {
+        const uintptr_t c = reinterpret_cast<uintptr_t>(creature);
+        uint16_t before = 0;
+        const bool first = readAt(c, kDeathStage, before) && before == 0;
+        g_origDie(creature, edx);
+
+        uint16_t stage = 0;
+        uint32_t id = 0;
+        float stamp = 0;
+        double now = 0;
+        if (!first || World::networkGame() || !readAt(c, kDeathStage, stage) || stage != 1 || !readAt(c, kId, id) ||
+            memberObject(id) != c || !readAt(c, kDeathTime, stamp) ||
+            !safeCopy(&now, Addr::g_simTime.get(), sizeof(now)) || static_cast<float>(now) - stamp < 0.5f)    // 1 s or more: set back
+        {
+            return;
+        }
+        uint8_t flags = 0;
+        if (id > Party::kLastHeroId && !(readAt(c, kHirelingFlags, flags) && (flags & kFlagGetsUp)))
+        {
+            return;    // a summoned creature: its corpse is free to take
+        }
+        if (writeAt(c, kDeathTime, static_cast<float>(now)))
+        {
+            LOG("Party: the corpse of member {} was kept from a Soul Catcher", id);
+        }
+    }
+
     decltype(Addr::cStats_addExperience)::Ptr g_origAddExperience = nullptr;
     double g_share = 0;
     double g_expScale = 1;       // gear.party.experience_scale
@@ -606,6 +642,14 @@ namespace
 
 void Party::install()
 {
+    if (Addr::cCreature_die && Addr::g_simTime)
+    {
+        Patch::hook(g_origDie, Addr::cCreature_die, hookDie, "cCreature_die");
+    }
+    else
+    {
+        LOG("Party: the death function was not found: a Soul Catcher can take companions' corpses");
+    }
     if (!Addr::cStats_addExperience)
     {
         LOG("Party: the experience function was not found: no shared experience");

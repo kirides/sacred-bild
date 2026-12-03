@@ -339,6 +339,9 @@ namespace Gear::Addr
     // stdcall (type), ret 4. ENG 0089095C: the vtable of the 0x44-byte creature events (orders) a creature's vtable
     // +0x18 takes. ENG 0182EE5C / 0182EE60: the two anti-cheat shadow pages of the local hero (see party.cpp).
     inline Sacred::Thiscall<void(void* stats, uint32_t amount)> cStats_addExperience{};
+    // ENG 0053E7C0: a creature's death, thiscall; ENG 00CD7A58: the simulation time its corpse timer (+0x104) counts from.
+    inline Sacred::Thiscall<void(void* creature)> cCreature_die{};
+    inline Sacred::Global<double> g_simTime{};
     // ENG 00564D60: sets a creature's level and recalculates its stats (see tools/sigs/gen_gear_sigs.py), thiscall, ret 0xC.
     inline Sacred::Thiscall<void(void* stats, uint32_t level, uint32_t noWorldLevel, uint32_t noSectorCap)> cStats_setLevel{};
     // ENG 0057F8D0: the level an amount of experience gives, thiscall (stats, experience) -> level, ret 4.

@@ -276,6 +276,11 @@ GEAR = [
     ('g_creatureEventVtable', 0x0089095C, 'data'),
     ('g_antiCheatShadow1', 0x0182EE5C, 'data'),
     ('g_antiCheatShadow2', 0x0182EE60, 'data'),
+    # A creature's death (thiscall (creature), no arguments): at stage 0 (+0xFE) it sets stage 1 and stamps +0x104 with the
+    # simulation time (a double, ENG 00CD7A58). Under a Soul Catcher (an object of type 0x365 nearby) the stamp is set back,
+    # so the corpse goes after about 2 seconds (party.cpp keeps party members out of that).
+    ('cCreature_die', 0x0053E7C0, 'func'),
+    ('g_simTime', 0x00CD7A58, 'data', 0x0053E880),
     # Custom classes (src/gear/world/classes.cpp). classOf (fastcall (creature) -> hero class 1..9) picks the action handler of a hero's
     # combat arts; the motion player (thiscall (creature, slot, three floats), ret 0x10) starts a motion slot; the learn function
     # (thiscall (stats, 0x16-byte entry by value), ret 0x18) appends an ability; the model manager (global pointer) holds the
