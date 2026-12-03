@@ -62,6 +62,8 @@ namespace
         {"PartyNext", "Next party hero (PageDown, mods)", "Game", VK_NEXT, Press::Tap, none},
         {"PartyPrevious", "Previous party hero (PageUp, mods)", "Game", VK_PRIOR, Press::Tap, none},
         {"TargetLock", "Lock / unlock target", "Combat", 0, Press::Tap, plain(R3)},
+        {"InteractNext", "Next usable thing", "Combat", 0, Press::Tap, plain(Right)},
+        {"InteractPrevious", "Previous usable thing", "Combat", 0, Press::Tap, plain(Left)},
     };
     static_assert(std::size(kInfo) == Bindings::actionCount);
 

@@ -29,6 +29,11 @@ input from it takes over from the keyboard and mouse, moving the mouse a few pix
   it shows the map.
 - **Target highlight**: the target (during an attack: the enemy attacked) pulses brighter
   (`[Controller] TargetGlow=1`, also a check box in the Options). The game itself only shows its health bar.
+- **Usable things**: D-pad right / left go clockwise / back through what can be used around the hero (items, chests,
+  doors, people), the nearest first, each hovered with the game's highlight and name; **A** then uses that one even
+  with enemies around. Walking or pushing the right stick forgets it. The two buttons are shared with the antidote and
+  concentration potions: they cycle while the radial menu is on and something is near, else they drink (the potions
+  are on the radial menu too).
 - **Standing still**: what Attack would hit or use is hovered as with the mouse: the game highlights it (an enemy's
   name and health, a chest, door or item lit up) and shows its cursor at it for someone to talk to, trade with or
   something to use (the talk bubble, ...).

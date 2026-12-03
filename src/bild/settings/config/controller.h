@@ -17,6 +17,7 @@ namespace Config
         bool autoAim = true;        // enemies are targeted by themselves; off: only ones chosen with the right stick
         bool keepLock = false;      // a target lock moves on to the next enemy after a kill
         int targetSwitchSensitivity = 50;   // 1..100: how little the right stick has to be pushed to switch targets
+        bool radial = true;         // holding LT opens a radial menu; the D-pad's left / right then cycle usable things
         bool prompts = true;        // button icons beside what a button does (Direct3D 9 backend)
     };
     inline Controller controller;

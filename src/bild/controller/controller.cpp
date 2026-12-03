@@ -95,6 +95,7 @@ namespace
         bool done = false;      // a click on something to use went out; nothing more until released
     };
     Attack g_attack;
+    uint32_t g_use = 0;         // the usable thing InteractNext / InteractPrevious chose; 0: none
 
     // Menus and windows
     uint32_t g_repeatButton = 0;
@@ -221,6 +222,7 @@ namespace
         Inject::releaseAll();
         g_tapUp.clear();
         g_attack = {};
+        g_use = 0;
         if (g_moving)
         {
             HeroMove::stop();
@@ -818,11 +820,66 @@ namespace
         return false;
     }
 
+    float useRange()
+    {
+        return Config::controller.aimRange * 0.75f;
+    }
+
+    // The next (step 1: clockwise) or previous usable thing around the hero, the nearest one first.
+    void cycleUse(int step, float hx, float hy)
+    {
+        std::vector<AimAssist::Target> all;
+        AimAssist::list(AimAssist::Kind::Interact, useRange(), all);
+        if (all.empty())
+        {
+            g_use = 0;
+            return;
+        }
+        std::sort(all.begin(), all.end(), [&](const AimAssist::Target& a, const AimAssist::Target& b) {
+            const float aa = std::atan2(a.y - hy, a.x - hx), ab = std::atan2(b.y - hy, b.x - hx);
+            return aa != ab ? aa < ab : a.id < b.id;
+        });
+        const int count = static_cast<int>(all.size());
+        const auto at = std::find_if(all.begin(), all.end(), [](const AimAssist::Target& t) { return t.id == g_use; });
+        int index;
+        if (at != all.end())
+        {
+            index = (static_cast<int>(at - all.begin()) + step + count) % count;
+        }
+        else
+        {
+            const auto distance = [&](const AimAssist::Target& t) { return std::hypot(t.x - hx, t.y - hy); };
+            index = static_cast<int>(std::min_element(all.begin(), all.end(),
+                [&](const AimAssist::Target& a, const AimAssist::Target& b) { return distance(a) < distance(b); }) -
+                all.begin());
+        }
+        g_use = all[index].id;
+    }
+
+    // The chosen usable thing while it is there and near.
+    bool chosenUse(AimAssist::Target& t)
+    {
+        float hx, hy;
+        AimAssist::hero(hx, hy);
+        if (g_use && AimAssist::locate(g_use, AimAssist::Kind::Interact, t) && std::hypot(t.x - hx, t.y - hy) <= useRange())
+        {
+            return true;
+        }
+        g_use = 0;
+        return false;
+    }
+
     // Aims the attack: the best enemy (for Primary, else something to use nearby), or in place toward `ax, ay`.
     void acquire(float ax, float ay, bool directed, float hx, float hy)
     {
         AimAssist::Target t;
-        if (!findTarget(g_attack.action == Action::Primary && !g_attack.target, ax, ay, directed, g_attack.kind, t))
+        const bool first = g_attack.action == Action::Primary && !g_attack.target;
+        if (first && chosenUse(t))
+        {
+            g_attack.kind = AimAssist::Kind::Interact;
+            g_use = 0;
+        }
+        else if (!findTarget(first, ax, ay, directed, g_attack.kind, t))
         {
             g_attack.target = 0;
             g_attack.ctrl = g_attack.action == Action::Primary;
@@ -910,7 +967,11 @@ namespace
     {
         AimAssist::Kind kind;
         AimAssist::Target t;
-        if (!findTarget(true, ax, ay, directed, kind, t))
+        if (chosenUse(t))
+        {
+            kind = AimAssist::Kind::Interact;
+        }
+        else if (!findTarget(true, ax, ay, directed, kind, t))
         {
             g_focusCursor = false;
             AimAssist::pickNothing();
@@ -996,6 +1057,22 @@ namespace
         if (claim(Action::TargetLock, Targeting::current(current) && !Inject::held(VK_TAB)))
         {
             Targeting::toggleLock();
+        }
+
+        // Usable things: walking or aiming forgets the chosen one. By default on the D-pad's left / right, shared with
+        // potions: they have the buttons while the radial menu holds those too and something is there.
+        if (magnitude > 0.0f || rightMagnitude > 0.5f)
+        {
+            g_use = 0;
+        }
+        std::vector<AimAssist::Target> usable;
+        AimAssist::list(AimAssist::Kind::Interact, useRange(), usable);
+        for (const auto& [action, way] : {std::pair{Action::InteractNext, 1}, std::pair{Action::InteractPrevious, -1}})
+        {
+            if (claim(action, Config::controller.radial && !usable.empty()) && !g_attack.active)
+            {
+                cycleUse(way, hx, hy);
+            }
         }
 
         // Keys: held ones follow their button, the others are tapped. Combat art slots select the art (6-0).

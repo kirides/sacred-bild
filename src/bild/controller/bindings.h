@@ -26,6 +26,7 @@ namespace Bindings
         ModMenu,        // Sacred Gear's mod menu: the mods' hotkeys and tools as buttons the pad can press
         PartyNext, PartyPrevious,   // PageDown / PageUp: the Companions mod plays the next / previous hero of the party
         TargetLock,     // locks the targeted enemy, or unlocks
+        InteractNext, InteractPrevious,     // goes through the usable things around the hero; Primary then uses it
         Count
     };
     constexpr int actionCount = static_cast<int>(Action::Count);
