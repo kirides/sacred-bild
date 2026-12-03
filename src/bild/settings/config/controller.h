@@ -13,6 +13,7 @@ namespace Config
         int aimCone = 90;           // ... preferring those within this many degrees around the aim
         bool artClick = true;       // combat art slot buttons: select the slot (6-0) and right-click the target
         bool walk = true;           // the left stick pushed less than halfway walks (Shift) instead of running
+        bool targetGlow = true;     // the targeted enemy's model pulses brighter
         bool prompts = true;        // button icons beside what a button does (Direct3D 9 backend)
     };
     inline Controller controller;

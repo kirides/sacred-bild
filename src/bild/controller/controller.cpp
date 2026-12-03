@@ -1,5 +1,6 @@
 #include "controller.h"
 #include "aim_assist.h"
+#include "render/target_glow.h"
 #include "display/focus.h"
 #include "display/window_fit.h"
 #include "render/frame_hooks.h"
@@ -44,6 +45,7 @@ namespace
     std::atomic<int64_t> g_override{0};         // clickAt's position ...
     std::atomic<DWORD> g_overrideUntil{0};      // ... until this tick
     std::atomic<bool> g_overrideOn{false};
+    uint32_t g_glowTarget = 0;                  // the enemy this frame's controller targets (TargetGlow)
     std::atomic<bool> g_focusCursor{false};     // the hover cursor of what the hero stands at is drawn
 
     // The presenting thread's.
@@ -915,6 +917,7 @@ namespace
         AimAssist::pickTarget(t.id);
         setCursor(t.x, t.y);
         g_focusCursor = kind == AimAssist::Kind::Interact;
+        g_glowTarget = kind == AimAssist::Kind::Enemy ? t.id : 0;
     }
 
     // At 1024x768 UiCanvas is off and leaves the cursor alone; then the controller hooks it itself.
@@ -997,6 +1000,7 @@ namespace
         {
             g_focusCursor = false;
             updateAttack(ax, ay, directed, hx, hy);
+            g_glowTarget = !g_attack.done && g_attack.kind == AimAssist::Kind::Enemy ? g_attack.target : 0;
         }
         else
         {
@@ -1235,6 +1239,12 @@ void Controller::onFrame()
     {
         return;
     }
+    // Published once, when the frame's outcome is known: none unless the game context names one below.
+    g_glowTarget = 0;
+    struct GlowDone
+    {
+        ~GlowDone() { TargetGlow::target = Config::controller.targetGlow ? g_glowTarget : 0; }
+    } glowDone;
     Gamepad::setDeadzone(Config::controller.deadzone / 100.0f);
     Gamepad::poll();
     // This frame's prompts (none unless the controller drives), drawn into the next.

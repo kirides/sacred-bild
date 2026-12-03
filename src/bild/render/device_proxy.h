@@ -172,6 +172,10 @@ private:
     LPDIRECTDRAWSURFACE7 m_texture0 = nullptr;
     DWORD m_texture0Width = 0, m_texture0Height = 0;    // 0: not looked up since the last SetTexture(0)
     std::unique_ptr<Batcher> m_batcher;
+    // The controller's target (TargetGlow): the mesh as drawn, then once more, additive.
+    HRESULT drawGlowing(D3DPRIMITIVETYPE type, DWORD fvf, LPD3DDRAWPRIMITIVESTRIDEDDATA data, DWORD vertCount, LPWORD indices,
+        DWORD indexCount, DWORD flags);
+    bool m_inGlow = false;
     bool m_inTint = false;                  // DrawIndexedPrimitiveStrided is drawing a tinted mesh (Pets tints)
     bool m_recording = false;               // between BeginStateBlock and EndStateBlock
 

@@ -159,7 +159,7 @@ namespace
     struct ControllerOptions
     {
         int deadzone, cursorSpeed, moveRadius, aimRange, aimCone;
-        bool artClick, walk, prompts;
+        bool artClick, walk, prompts, targetGlow;
         std::array<Binding, Bindings::actionCount> bindings;
 
         bool operator==(const ControllerOptions&) const = default;
@@ -243,7 +243,7 @@ namespace
     ControllerOptions readController()
     {
         const Config::Controller& c = Config::controller;
-        ControllerOptions o{c.deadzone, c.cursorSpeed, c.moveRadius, c.aimRange, c.aimCone, c.artClick, c.walk, c.prompts, {}};
+        ControllerOptions o{c.deadzone, c.cursorSpeed, c.moveRadius, c.aimRange, c.aimCone, c.artClick, c.walk, c.prompts, c.targetGlow, {}};
         for (int i = 0; i < Bindings::actionCount; ++i)
         {
             o.bindings[i] = Bindings::get(static_cast<Action>(i));
@@ -254,7 +254,7 @@ namespace
     ControllerOptions defaultController()
     {
         const Config::Controller d;
-        ControllerOptions o{d.deadzone, d.cursorSpeed, d.moveRadius, d.aimRange, d.aimCone, d.artClick, d.walk, d.prompts, {}};
+        ControllerOptions o{d.deadzone, d.cursorSpeed, d.moveRadius, d.aimRange, d.aimCone, d.artClick, d.walk, d.prompts, d.targetGlow, {}};
         for (int i = 0; i < Bindings::actionCount; ++i)
         {
             o.bindings[i] = Bindings::info(static_cast<Action>(i)).defaults;
@@ -273,6 +273,7 @@ namespace
         Config::controller.artClick = o.artClick;
         Config::controller.walk = o.walk;
         Config::controller.prompts = o.prompts;
+        Config::controller.targetGlow = o.targetGlow;
         for (int i = 0; i < Bindings::actionCount; ++i)
         {
             Bindings::set(static_cast<Action>(i), o.bindings[i]);
@@ -284,6 +285,7 @@ namespace
         const bool ok = put(L"Deadzone", o.deadzone) & put(L"CursorSpeed", o.cursorSpeed) &
             put(L"MoveRadius", o.moveRadius) & put(L"AimRange", o.aimRange) & put(L"AimCone", o.aimCone) &
             put(L"ArtClick", o.artClick) & put(L"Walk", o.walk) & put(L"Prompts", o.prompts) &
+            put(L"TargetGlow", o.targetGlow) &
             Bindings::save(ConfigFile::path());
         LOG("Controller: settings and bindings {} SacredBild.ini", ok ? "saved to" : "could not all be written to");
     }
@@ -479,6 +481,8 @@ namespace
         ImGui::Checkbox("Combat art slots also cast at the target", &o.artClick);
         ImGui::SetItemTooltip("On: the slot button selects the combat art and right-clicks the target.\nOff: it only selects it.");
         ImGui::Checkbox("Walk when the stick is pushed less than halfway", &o.walk);
+        ImGui::Checkbox("Highlight the targeted enemy", &o.targetGlow);
+        ImGui::SetItemTooltip("The enemy the buttons would attack pulses brighter.");
         ImGui::Checkbox("Show button prompts", &o.prompts);
         ImGui::SetItemTooltip("Button icons beside the control a button presses, and the bindings at the HUD's slots\n"
             "while Show names is held or the help screen (H) is up.");

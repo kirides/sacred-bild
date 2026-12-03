@@ -21,6 +21,8 @@ input from it takes over from the keyboard and mouse, moving the mouse a few pix
   opens or picks up what is nearest; with nothing there it attacks in place (Ctrl).
 - **Combat art** (X): right click at the nearest enemy (the active combat art). The **art slot** buttons select
   slot 1-5 (keys 6-0) and do the same (`ArtClick`).
+- **Target highlight**: the enemy being attacked, or the one A would attack while the hero stands, pulses brighter
+  (`[Controller] TargetGlow=1`, also a check box in the Options). The game itself only shows its health bar.
 - **Standing still**: what Attack would hit or use is hovered as with the mouse: the game highlights it (an enemy's
   name and health, a chest, door or item lit up) and shows its cursor at it for someone to talk to, trade with or
   something to use (the talk bubble, ...).
@@ -114,5 +116,6 @@ Start accepts (the game saves and applies its settings as from its own window; t
 | Controller | AimCone | 90 | Aim assist: enemies within this angle (degrees) around the stick's direction come first. |
 | Controller | ArtClick | 1 | Combat art slot buttons select the art (keys 6-0) and right-click the target; 0 = select only. |
 | Controller | Walk | 1 | The left stick pushed less than halfway walks (Shift) instead of running. |
+| Controller | TargetGlow | 1 | The targeted enemy pulses brighter. |
 | Controller | Prompts | 1 | Button prompts (see above). |
 | Controller.Bindings | *action* | see above | Button for each action: `A B X Y LB RB LT RT Back Start L3 R3 Up Down Left Right`, or `Modifier+Button` (e.g. `LT+A`); empty = none. |
