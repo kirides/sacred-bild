@@ -3,6 +3,7 @@
 #include "diag/layout_check.h"
 #include "log.h"
 #include "patch.h"
+#include "render/target_glow.h"
 #include "sacred/world.h"
 
 #include <windows.h>
@@ -89,6 +90,9 @@ namespace
         const float before = t_scale, bx = t_ax, by = t_ay;
         const Tint* beforeTint = t_tint;
         const int beforePart = t_part;
+        const bool beforeGlow = TargetGlow::drawing;
+        const uint32_t glowId = TargetGlow::target.load(std::memory_order_relaxed);
+        TargetGlow::drawing = glowId && self && *reinterpret_cast<const uint32_t*>(static_cast<const uint8_t*>(self) + 0x0C) == glowId;
         t_tint = nullptr;
         if (g_tintCount.load(std::memory_order_relaxed) > 0 && self)
         {
@@ -132,6 +136,7 @@ namespace
         t_ay = by;
         t_tint = beforeTint;
         t_part = beforePart;
+        TargetGlow::drawing = beforeGlow;
         return r;
     }
 
@@ -154,6 +159,8 @@ namespace
         const float before = t_scale, bx = t_ax, by = t_ay;
         const Tint* beforeTint = t_tint;     // a shadow is not tinted
         t_tint = nullptr;
+        const bool beforeGlow = TargetGlow::drawing;    // nor does it glow
+        TargetGlow::drawing = false;
         if (pet)
         {
             t_scale = sh.scale;
@@ -161,6 +168,7 @@ namespace
             t_ay = sh.ay;
         }
         g_origShadow(self, edx, device, handle0, handle1, extra, flag);
+        TargetGlow::drawing = beforeGlow;
         t_tint = beforeTint;
         t_scale = before;
         t_ax = bx;

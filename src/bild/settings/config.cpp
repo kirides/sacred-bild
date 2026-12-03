@@ -336,6 +336,7 @@ void ConfigFile::load(const std::wstring& gameDir)
     Config::controller.aimCone = std::clamp(readInt(ini, L"Controller", L"AimCone", Config::controller.aimCone), 10, 360);
     Config::controller.artClick = readBool(ini, L"Controller", L"ArtClick", Config::controller.artClick);
     Config::controller.walk = readBool(ini, L"Controller", L"Walk", Config::controller.walk);
+    Config::controller.targetGlow = readBool(ini, L"Controller", L"TargetGlow", Config::controller.targetGlow);
     Config::controller.prompts = readBool(ini, L"Controller", L"Prompts", Config::controller.prompts);
     Config::debug.d3dStats = readInt(ini, L"Debug", L"D3DStats", Config::debug.d3dStats) != 0;
     Config::debug.profiler = readInt(ini, L"Debug", L"Profiler", Config::debug.profiler) != 0;

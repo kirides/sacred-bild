@@ -5,6 +5,7 @@
 #include "gpu_skin.h"
 #include "world_labels.h"
 #include "game/pets.h"
+#include "render/target_glow.h"
 #include "display/resolution.h"
 #include "ui/ui_canvas.h"
 #include "ui/ui_state.h"
@@ -1262,6 +1263,11 @@ HRESULT DeviceProxy::DrawIndexedPrimitiveStrided(D3DPRIMITIVETYPE type, DWORD fv
     DWORD vertCount, LPWORD indices, DWORD indexCount, DWORD flags)
 {
     Scope p{TProxy};
+    // Only the lit model meshes (FVF 0x112 / 0x152), not shadows and effect passes (0x142).
+    if (TargetGlow::drawing && !m_inGlow && !m_inTint && !m_ui && (fvf == 0x112 || fvf == 0x152))
+    {
+        return drawGlowing(type, fvf, data, vertCount, indices, indexCount, flags);
+    }
     // A tinted or re-textured model (Pets::tintNext, Sacred Gear's creature:set_tint and set_texture). A texture of Sacred Gear's replaces the
     // mesh's texture in stage 0 for this draw; a tint is one more texture stage that multiplies what the engine's stages made by the colour
     // (stage 1 must be unused: a glow effect that uses it is left as it is).
@@ -1372,6 +1378,61 @@ HRESULT DeviceProxy::DrawIndexedPrimitiveStrided(D3DPRIMITIVETYPE type, DWORD fv
     {
         endOverlay3D(restore);
     }
+    return hr;
+}
+
+HRESULT DeviceProxy::drawGlowing(D3DPRIMITIVETYPE type, DWORD fvf, LPD3DDRAWPRIMITIVESTRIDEDDATA data, DWORD vertCount,
+    LPWORD indices, DWORD indexCount, DWORD flags)
+{
+    m_inGlow = true;
+    const HRESULT hr = DrawIndexedPrimitiveStrided(type, fvf, data, vertCount, indices, indexCount, flags);
+
+    // The pulse of the game's own hovered objects (ENG 00631B86): a triangle wave between 0.2 and 1.0, 400 ms long.
+    const float pulse = std::fabs(0.8f - static_cast<float>(GetTickCount64() % 400) * 0.004f) + 0.2f;
+    // Added to the picture: color * (texture + 1), so dark skins light up too.
+    const auto channel = [pulse](float v) { return static_cast<DWORD>(v * pulse + 0.5f); };
+    const DWORD color = 0xFF000000u | channel(96.0f) << 16 | channel(72.0f) << 8 | channel(40.0f);
+
+    struct Render
+    {
+        D3DRENDERSTATETYPE type;
+        DWORD value, saved;
+    } render[] = {{D3DRENDERSTATE_TEXTUREFACTOR, color, 0}, {D3DRENDERSTATE_ALPHABLENDENABLE, TRUE, 0},
+        {D3DRENDERSTATE_SRCBLEND, D3DBLEND_ONE, 0}, {D3DRENDERSTATE_DESTBLEND, D3DBLEND_ONE, 0},
+        {D3DRENDERSTATE_ZWRITEENABLE, FALSE, 0}, {D3DRENDERSTATE_ZFUNC, D3DCMP_LESSEQUAL, 0},
+        {D3DRENDERSTATE_FOGENABLE, FALSE, 0}, {D3DRENDERSTATE_SPECULARENABLE, FALSE, 0}};
+    struct Stage
+    {
+        DWORD stage;
+        D3DTEXTURESTAGESTATETYPE type;
+        DWORD value, saved;
+    } stages[] = {{0, D3DTSS_COLOROP, D3DTOP_MODULATE, 0}, {0, D3DTSS_COLORARG1, D3DTA_TEXTURE, 0},
+        {0, D3DTSS_COLORARG2, D3DTA_TFACTOR, 0}, {0, D3DTSS_ALPHAOP, D3DTOP_SELECTARG1, 0},
+        {0, D3DTSS_ALPHAARG1, D3DTA_TEXTURE, 0}, {1, D3DTSS_COLOROP, D3DTOP_ADD, 0}, {1, D3DTSS_COLORARG1, D3DTA_CURRENT, 0},
+        {1, D3DTSS_COLORARG2, D3DTA_TFACTOR, 0}, {1, D3DTSS_ALPHAOP, D3DTOP_SELECTARG1, 0},
+        {1, D3DTSS_ALPHAARG1, D3DTA_CURRENT, 0}, {2, D3DTSS_COLOROP, D3DTOP_DISABLE, 0}};
+    for (Render& s : render)
+    {
+        GetRenderState(s.type, &s.saved);
+        SetRenderState(s.type, s.value);
+    }
+    for (Stage& s : stages)
+    {
+        GetTextureStageState(s.stage, s.type, &s.saved);
+        SetTextureStageState(s.stage, s.type, s.value);
+    }
+    m_inTint = true;    // not counted as a mesh of a tinted model, and not tinted
+    DrawIndexedPrimitiveStrided(type, fvf, data, vertCount, indices, indexCount, flags);
+    m_inTint = false;
+    for (const Stage& s : stages)
+    {
+        SetTextureStageState(s.stage, s.type, s.saved);
+    }
+    for (const Render& s : render)
+    {
+        SetRenderState(s.type, s.saved);
+    }
+    m_inGlow = false;
     return hr;
 }
 
