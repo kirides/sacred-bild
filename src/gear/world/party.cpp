@@ -419,6 +419,50 @@ namespace
 
     decltype(Addr::cCreature_die)::Ptr g_origDie = nullptr;
 
+    decltype(Addr::cCreature_motionFor)::Ptr g_origMotionFor = nullptr;
+
+    constexpr uint32_t kTypeDaemon = 9, kEffectFlight = 50;
+    constexpr uintptr_t kEffects = kStats + 0x11A;    // vector {begin, end} of 0x20-byte entries, the effect id first
+
+    // A Daemon of the party in flight (Soaring Daemon) whom the player does not control.
+    bool flyingCompanion(uintptr_t c)
+    {
+        uint32_t type = 0, flags = 0, id = 0;
+        uintptr_t range[2] = {};
+        if (!readAt(c, kType, type) || type != kTypeDaemon || !readAt(c, kCreatureFlags, flags) ||
+            (flags & kFlagPlayerControlled) || !readAt(c, kId, id) || id > Party::kLastHeroId || World::networkGame() ||
+            memberObject(id) != c || !readAt(c, kEffects, range) || !range[0] || range[1] < range[0] ||
+            range[1] - range[0] > 0x20 * 512)
+        {
+            return false;
+        }
+        for (uintptr_t e = range[0]; e + 0x20 <= range[1]; e += 0x20)
+        {
+            uint32_t effect = 0;
+            if (readAt(e, 0, effect) && effect == kEffectFlight)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // The engine picks the flying motions only for the creature with the player's flag, so a companion in flight stood
+    // and walked on the ground. She has the flag for the length of this one question.
+    int __fastcall hookMotionFor(void* creature, void* edx, int doing)
+    {
+        const uintptr_t c = reinterpret_cast<uintptr_t>(creature);
+        uint32_t flags = 0;
+        if (!flyingCompanion(c) || !readAt(c, kCreatureFlags, flags) ||
+            !writeAt(c, kCreatureFlags, flags | kFlagPlayerControlled))
+        {
+            return g_origMotionFor(creature, edx, doing);
+        }
+        const int motion = g_origMotionFor(creature, edx, doing);
+        writeAt(c, kCreatureFlags, flags);
+        return motion;
+    }
+
     // The engine's death. Under a Soul Catcher it sets the corpse's time back, so that the corpse is taken after about 2
     // seconds: a fallen companion would be gone, with what it carries, before anything could revive it. A party member's
     // corpse keeps the usual time.
@@ -642,6 +686,10 @@ namespace
 
 void Party::install()
 {
+    if (Addr::cCreature_motionFor)
+    {
+        Patch::hook(g_origMotionFor, Addr::cCreature_motionFor, hookMotionFor, "cCreature_motionFor");
+    }
     if (Addr::cCreature_die && Addr::g_simTime)
     {
         Patch::hook(g_origDie, Addr::cCreature_die, hookDie, "cCreature_die");

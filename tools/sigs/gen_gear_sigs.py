@@ -281,6 +281,9 @@ GEAR = [
     # so the corpse goes after about 2 seconds (party.cpp keeps party members out of that).
     ('cCreature_die', 0x0053E7C0, 'func'),
     ('g_simTime', 0x00CD7A58, 'data', 0x0053E880),
+    # The motion a creature takes for a doing (thiscall (creature, 0 stand / 1, 2 move / 3, 4, 5), ret 4 -> motion id):
+    # a Daemon with effect 50 gets the flying ones only with the player's flag (party.cpp gives them to companions too).
+    ('cCreature_motionFor', 0x005467A0, 'func'),
     # Custom classes (src/gear/world/classes.cpp). classOf (fastcall (creature) -> hero class 1..9) picks the action handler of a hero's
     # combat arts; the motion player (thiscall (creature, slot, three floats), ret 0x10) starts a motion slot; the learn function
     # (thiscall (stats, 0x16-byte entry by value), ret 0x18) appends an ability; the model manager (global pointer) holds the
