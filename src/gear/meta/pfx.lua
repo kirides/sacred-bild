@@ -65,6 +65,7 @@ local GearPfx = {}
 ---@field ability? integer The art or spell it has in flight.
 ---@field level? integer The level the effect was cast at (the effect object's level word, or the creature's level of the ability for the first effects of a cast, which come before it is set); nil if unknown.
 ---@field parent? integer The variant of the effect that made this one (it is taken when no rule picks another).
+---@field object? Creature The effect's own object (the handle every world object has): `position()` is where the effect is, e.g. a patch of ground fire. nil when the engine gave it no id.
 
 --- Defines (or replaces) a variant. Returns its id. Raises an error for a bad definition.
 ---@param def GearPfxDef

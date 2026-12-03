@@ -918,7 +918,7 @@ LuaHost::Answer LuaHost::runeUsable(int type, int ability, int vanilla, int& out
     return answer;
 }
 
-LuaHost::Answer LuaHost::pfxSelect(uint32_t fx, uint32_t creature, uint32_t ability, uint32_t level, uint32_t parent, uint32_t& out)
+LuaHost::Answer LuaHost::pfxSelect(uint32_t fx, uint32_t creature, uint32_t ability, uint32_t level, uint32_t parent, uint32_t object, uint32_t& out)
 {
     if (t_inLua)
     {
@@ -942,9 +942,10 @@ LuaHost::Answer LuaHost::pfxSelect(uint32_t fx, uint32_t creature, uint32_t abil
     lua_pushnumber(L, ability);
     lua_pushnumber(L, level);
     lua_pushnumber(L, parent);
+    lua_pushnumber(L, object);
     setBudget(kHookBudget);
     t_inLua = true;
-    const int status = lua_pcall(L, 5, 1, 0);
+    const int status = lua_pcall(L, 6, 1, 0);
     t_inLua = false;
     g_deadline = 0;
     Answer answer = Answer::None;
