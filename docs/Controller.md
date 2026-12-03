@@ -43,7 +43,8 @@ input from it takes over from the keyboard and mouse, moving the mouse a few pix
   something to use (the talk bubble, ...).
 - Everything else presses the game's key: weapon slots 1-5, the potions, windows, quick save / load, zoom.
 
-Default layout ("LT+" = with LT held):
+Default layout ("LT+" = with LT held; D-pad left / right also cycle usable things, see above, and holding LT opens
+the radial menu, see below):
 
 | Button | Action | With LT |
 |---|---|---|
