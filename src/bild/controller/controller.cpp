@@ -17,6 +17,7 @@
 #include "input_mode.h"
 #include "overlay/overlay.h"
 #include "prompts.h"
+#include "radial.h"
 #include "settings/config.h"
 #include "settings/config/controller.h"
 #include "log.h"
@@ -68,6 +69,7 @@ namespace
     // Buttons held when the context changed (or SacredBild's screen closed): they act again only once released, so
     // the A that answered a message box doesn't click the next screen too.
     uint32_t g_suppressed = 0;
+    uint32_t g_radialMasked = 0;    // buttons the radial menu has
 
     Bindings::Resolver g_resolver;
     Bindings::Set g_held;                       // actions held in the last frame
@@ -244,6 +246,7 @@ namespace
         g_bookSection = g_bookLeftPage = g_bookEntry = g_bookRightPage = {};
         g_focusCursor = false;
         AimAssist::pickGame();
+        Radial::close();
     }
 
     // The savegame window the controller saw open last (snapToNewestSavegame).
@@ -1098,6 +1101,53 @@ namespace
         Prompts::ring(g_ground.x, g_ground.y, 5.0f * scale, 3.0f * scale, 3.0f * scale, 0xF0FFFFFFu);
     }
 
+    // The radial menu holds the pad: the hero stops, nothing attacks.
+    void radialOpened()
+    {
+        stopMoving(true);
+        endAttack();
+        g_ground = {};
+        g_use = 0;
+        g_focusCursor = false;
+        AimAssist::pickNothing();
+        Inject::key(VK_CONTROL, false);
+    }
+
+    // What a slice of the radial menu does: as the action's button, except that an art is only selected.
+    void radialChosen(Action action)
+    {
+        if (action == Action::Cursor)
+        {
+            g_cursorMode = !g_cursorMode;
+        }
+        else if (action == Action::ModMenu)
+        {
+            GearNav::postMenu();
+        }
+        else if (const Bindings::Info& info = Bindings::info(action); info.vk)
+        {
+            pressKey(info, false, true);
+        }
+    }
+
+    // LT opens the radial menu unless the player gave it an action of its own.
+    bool radialAvailable()
+    {
+        if (!Config::controller.radial)
+        {
+            return false;
+        }
+        for (int i = 0; i < Bindings::actionCount; ++i)
+        {
+            const Bindings::Binding b = Bindings::get(static_cast<Action>(i));
+            if (b.button == Gamepad::LT && !b.modifier)
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
     bool isAttack(Action a)
     {
         return a == Action::Primary || a == Action::Secondary || (a >= Action::Art1 && a <= Action::Art5);
@@ -1480,7 +1530,30 @@ void Controller::onFrame()
 
     g_suppressed &= Gamepad::state().buttons;
     const uint32_t buttons = Focus::foreground() ? Gamepad::state().buttons & ~g_suppressed : 0;
-    const Bindings::Set held = g_resolver.update(buttons);
+    // The radial menu comes first: while it is open, B, LB and RB are its own, not combinations with LT.
+    Radial::Result radial;
+    if (g_context == Context::Game && !Overlay::isOpen() && InputMode::controller() && radialAvailable())
+    {
+        const Gamepad::State& s = Gamepad::state();
+        bool chorded = false;
+        for (int i = 0; i < Bindings::actionCount; ++i)
+        {
+            const Bindings::Binding b = Bindings::get(static_cast<Action>(i));
+            if (b.modifier == Gamepad::LT && (buttons & b.button) && !(g_radialMasked & b.button))
+            {
+                chorded = true;
+            }
+        }
+        radial = Radial::update(buttons, Gamepad::pressed(), chorded, s.lx, s.ly, s.rx, s.ry);
+    }
+    else
+    {
+        Radial::close();
+    }
+    // What the wheel had stays its own until released.
+    g_suppressed |= g_radialMasked & ~radial.masked & Gamepad::state().buttons;
+    g_radialMasked = radial.masked;
+    const Bindings::Set held = g_resolver.update(buttons & ~radial.masked & ~g_suppressed);
     const Bindings::Set pressed = held & ~g_held;
     g_held = held;
 
@@ -1582,13 +1655,25 @@ void Controller::onFrame()
     }
     else if (context == Context::Game)
     {
-        gameFrame(held, pressed, dt);
+        if (radial.opened)
+        {
+            radialOpened();
+        }
+        if (radial.chosen)
+        {
+            radialChosen(radial.action);
+        }
+        if (!radial.open)
+        {
+            gameFrame(held, pressed, dt);
+        }
     }
     if (context == Context::Game)
     {
         groundReticle();
+        Radial::draw(Resolution::width() * 0.5f, Resolution::height() * 0.5f, canvasScale());
     }
-    if (Config::controller.prompts)
+    if (Config::controller.prompts && !radial.open)
     {
         showPrompts(context, held);
     }

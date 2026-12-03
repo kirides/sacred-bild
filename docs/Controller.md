@@ -59,6 +59,18 @@ Default layout ("LT+" = with LT held):
 Unbound by default (give them a button on the Options' Controller page): *Next party hero* / *Previous party hero*
 (PageDown / PageUp: the Companions mod switches the hero you play), and a few window keys.
 
+## Radial menu
+
+`[Controller] Radial=1` (the default): hold **LT** and a wheel shows in the middle of the screen; the hero stops. The
+right stick (or the left) picks a slice, letting go of LT does it, **B** closes the wheel without doing anything and
+**LB** / **RB** turn its pages (it remembers the last): potions; weapon slots; combat art slots (selects the art);
+menus (mod menu, world map, options, overview map, cursor mode, collect all, inventory, log book).
+
+The LT + button combinations of the table still work: press the button right after LT (the wheel shows after about a
+fifth of a second), or while the wheel is open for every button but B, LB and RB (their combinations, the mod menu on
+LT + LB among them, are on the wheel's pages then). `Radial=0` leaves LT as the combinations' modifier only; so does
+binding an action to LT alone. The wheel is drawn by SacredBild's Direct3D 9 and NVRHI backends.
+
 ## Menus and windows
 
 In menus and windows (and in game in cursor mode, e.g. for a conversation the game shows as a window SacredBild

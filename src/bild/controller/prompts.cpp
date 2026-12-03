@@ -89,8 +89,60 @@ namespace
     // A solid texel of our own in the atlas's unused last row, for plain shapes.
     constexpr int kWhiteX = 4, kWhiteY = kAtlasHeight - 4;
 
+    // Printable ASCII in the rows above it, drawn with GDI when the atlas is decoded.
+    constexpr int kFontTop = 448, kGlyphWidth = 16, kGlyphHeight = 20, kGlyphColumns = 32, kFontHeight = 60;
+    int g_advance[96] = {};
+
+    void addFont(std::vector<uint32_t>& atlas)
+    {
+        BITMAPINFO info = {};
+        info.bmiHeader = {sizeof(BITMAPINFOHEADER), kAtlasWidth, -kFontHeight, 1, 32, BI_RGB};
+        void* bits = nullptr;
+        HDC dc = CreateCompatibleDC(nullptr);
+        HBITMAP bitmap = dc ? CreateDIBSection(dc, &info, DIB_RGB_COLORS, &bits, nullptr, 0) : nullptr;
+        HFONT font = CreateFontW(-15, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
+            CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, DEFAULT_PITCH, L"Segoe UI");
+        if (bitmap && font && bits)
+        {
+            const HGDIOBJ oldBitmap = SelectObject(dc, bitmap);
+            const HGDIOBJ oldFont = SelectObject(dc, font);
+            std::memset(bits, 0, size_t(kAtlasWidth) * kFontHeight * 4);
+            SetBkMode(dc, TRANSPARENT);
+            SetTextColor(dc, RGB(255, 255, 255));
+            for (int i = 0; i < 95; ++i)
+            {
+                const wchar_t c = static_cast<wchar_t>(32 + i);
+                TextOutW(dc, (i % kGlyphColumns) * kGlyphWidth, (i / kGlyphColumns) * kGlyphHeight, &c, 1);
+                INT advance = 0;
+                GetCharWidth32W(dc, c, c, &advance);
+                g_advance[i] = std::min<int>(advance, kGlyphWidth);
+            }
+            GdiFlush();
+            const auto* source = static_cast<const uint32_t*>(bits);
+            for (int i = 0; i < kAtlasWidth * kFontHeight; ++i)
+            {
+                atlas[size_t(kFontTop) * kAtlasWidth + i] = ((source[i] >> 8) & 0xFFu) * 0x01010101u;
+            }
+            SelectObject(dc, oldFont);
+            SelectObject(dc, oldBitmap);
+        }
+        if (font)
+        {
+            DeleteObject(font);
+        }
+        if (bitmap)
+        {
+            DeleteObject(bitmap);
+        }
+        if (dc)
+        {
+            DeleteDC(dc);
+        }
+    }
+
     void addShapeCells(std::vector<uint32_t>& atlas)
     {
+        addFont(atlas);
         for (int y = kAtlasHeight - 8; y < kAtlasHeight; ++y)
         {
             for (int x = 0; x < 8; ++x)
@@ -223,6 +275,48 @@ void Prompts::ring(float x, float y, float rx, float ry, float thickness, uint32
         triangle(cx, cy, bx, by, dx, dy, color);
         px = qx;
         py = qy;
+    }
+}
+
+void Prompts::text(const char* line, float x, float y, float size, uint32_t color)
+{
+    {
+        std::scoped_lock lock(g_cpuLock);
+        if (!loadCpuAtlas())
+        {
+            return;
+        }
+    }
+    const uint32_t alpha = color >> 24;
+    const auto scaled = [&](int shift) { return (((color >> shift) & 0xFFu) * alpha / 255u) << shift; };
+    const DWORD c = (alpha << 24) | scaled(16) | scaled(8) | scaled(0);
+    const float scale = size / kGlyphHeight;
+    float width = 0.0f;
+    for (const char* p = line; *p; ++p)
+    {
+        width += (*p >= 32 && *p < 127 ? g_advance[*p - 32] : 0) * scale;
+    }
+    float left = std::round(x - width * 0.5f);
+    const float top = std::round(y - size * 0.5f);
+    for (const char* p = line; *p; ++p)
+    {
+        if (*p < 32 || *p >= 127)
+        {
+            continue;
+        }
+        const int i = *p - 32;
+        const float u0 = static_cast<float>((i % kGlyphColumns) * kGlyphWidth);
+        const float v0 = static_cast<float>(kFontTop + (i / kGlyphColumns) * kGlyphHeight);
+        const float u1 = u0 + g_advance[i], v1 = v0 + kGlyphHeight;
+        const float l = left - 0.5f, t = top - 0.5f, r = l + g_advance[i] * scale, b = t + size;
+        constexpr float su = 1.0f / kAtlasWidth, sv = 1.0f / kAtlasHeight;
+        const Vertex v[4] = {{l, t, 0.0f, 1.0f, c, u0 * su, v0 * sv}, {r, t, 0.0f, 1.0f, c, u1 * su, v0 * sv},
+            {l, b, 0.0f, 1.0f, c, u0 * su, v1 * sv}, {r, b, 0.0f, 1.0f, c, u1 * su, v1 * sv}};
+        for (int k : {0, 1, 2, 2, 1, 3})
+        {
+            g_building.push_back(v[k]);
+        }
+        left += g_advance[i] * scale;
     }
 }
 

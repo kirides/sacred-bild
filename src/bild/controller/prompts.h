@@ -36,6 +36,8 @@ namespace Prompts
     void triangle(float x0, float y0, float x1, float y1, float x2, float y2, uint32_t color);
     // An elliptic ring around (x, y): radii rx, ry at the middle of the `thickness` wide line.
     void ring(float x, float y, float rx, float ry, float thickness, uint32_t color);
+    // A line of text (printable ASCII), centered on (x, y), `size` pixels high.
+    void text(const char* line, float x, float y, float size, uint32_t color);
     // How wide add would draw `binding`.
     float width(Bindings::Binding binding, float size);
     // Hands the frame's prompts to the next present.
