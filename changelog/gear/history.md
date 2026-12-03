@@ -1,3 +1,7 @@
+## v0.23.1 (2026-12-03)
+
+- Fixed: a companion that fell near an active Soul Catcher lost its body after about two seconds and was gone for good, with everything it carried. Party members now keep their body for the usual time, so they can get up again.
+
 ## v0.23.0 (2026-12-02)
 
 - New: mods can change which item types besides runes and jewellery go into a socket (`gear.inv.replace_socketable`); the ReBorn mod uses it for the Glyph of Life.
