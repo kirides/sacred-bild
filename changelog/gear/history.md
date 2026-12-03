@@ -1,3 +1,7 @@
+## v0.24.1 (2026-12-03)
+
+- Fixed: a companion Daemon using Soaring Daemon now visibly flies; before, the flight ran but she stayed on the ground.
+
 ## v0.24.0 (2026-12-03)
 
 - New: mods can see where a skill effect is: the `pfx.select` event now gives the effect object, e.g. a patch of dragon fire. Companions 0.7.0 uses it to dodge damaging areas.
