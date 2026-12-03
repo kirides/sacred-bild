@@ -150,7 +150,7 @@ of `gear.config` (declare your own with `---@type {my_setting: number}` on a loc
 | `'drops.roll'` | A creature's loot function is about to run; a handler may change the rarity bonus or return false to cancel the roll. |
 | `'drops.select'` | The loot function asks the equipment type picker for an item; a handler may change the category, level or quality, or name the item type. |
 | `'effect.add'` | The engine adds a value to a creature's effect entry; a handler may decide what is stored (see `GearEffectAdd`). |
-| `'damage'` | The final damage of a hit, before the engine applies it; a handler may return another damage (16 bit, 0 to 65534). |
+| `'damage'` | The final damage of a hit, before the engine applies it; a handler may return another damage (0 to 20,000,000). |
 | `'ability.hit'` | A hit of a creature that has a combat art or spell (or a copy, ids from 100) in flight: `(attacker, victim, art, damage)`; `art` is the id the hero used (a copy's own id). |
 | `'ability.route'` | A hero has a combat art in flight and the engine asks which class's code runs it: `(type, art, vanilla, action, id)`; return a hero type 1 to 9 or nil. |
 | `'motion.select'` | A hero is about to play a motion slot: `(type, slot, id)`; return another slot (0 to 255) or nil. |
@@ -1517,7 +1517,7 @@ Boss modifiers of one creature (`creature:set_modifiers`). A field left out does
 |---|---|---|
 | `health` | `number` | Maximum health as a multiple of the creature's own (0.01 to 100000); the creature starts at full health. (optional) |
 | `max_hp` | `integer` | Maximum health as an absolute number (wins over `health`). (optional) |
-| `damage` | `number` | Multiplier of the damage the creature deals (0 to 1000; the engine keeps 16 bit: at most 65534 per hit). (optional) |
+| `damage` | `number` | Multiplier of the damage the creature deals (0 to 1000; a hit is at most 20,000,000). (optional) |
 | `taken` | `number` | Multiplier of the damage the creature takes (0 to 1000; 0.5 is a deflecting armour, 0 immunity). (optional) |
 | `deflect` | `number` | Chance 0 to 1 that a hit does no damage at all. (optional) |
 | `reflect` | `number` | Fraction (0 to 10) of the damage the creature takes that the attacker takes back. The attacker keeps at least 1 hit point (reflection never kills); nothing is reflected onto the creature itself. (optional) |
