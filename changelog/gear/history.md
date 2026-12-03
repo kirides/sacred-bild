@@ -1,3 +1,7 @@
+## v0.24.0 (2026-12-03)
+
+- New: mods can see where a skill effect is: the `pfx.select` event now gives the effect object, e.g. a patch of dragon fire. Companions 0.7.0 uses it to dodge damaging areas.
+
 ## v0.23.3 (2026-12-03)
 
 - Fixed: combat arts and spells taught by a mod (`hero:learn`, used by Custom Classes among others) were filed in each other's group, so using one put the wrong ones on cooldown and an art could get no cooldown at all.
