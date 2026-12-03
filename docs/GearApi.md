@@ -2683,6 +2683,7 @@ What `pfx.select` handlers and `select` functions are given.
 | `ability` | `integer` | The art or spell it has in flight. (optional) |
 | `level` | `integer` | The level the effect was cast at (the effect object's level word, or the creature's level of the ability for the first effects of a cast, which come before it is set); nil if unknown. (optional) |
 | `parent` | `integer` | The variant of the effect that made this one (it is taken when no rule picks another). (optional) |
+| `object` | `Creature` | The effect's own object (the handle every world object has): `position()` is where the effect is, e.g. a patch of ground fire. nil when the engine gave it no id. (optional) |
 
 #### `gear.pfx.define(def) -> integer`
 

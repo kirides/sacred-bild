@@ -480,7 +480,7 @@ namespace
                 }
             }
             uint32_t answer = 0;
-            if (LuaHost::pfxSelect(p.type, creature, ability, level, parentVariant, answer) == LuaHost::Answer::Value)
+            if (LuaHost::pfxSelect(p.type, creature, ability, level, parentVariant, objectId, answer) == LuaHost::Answer::Value)
             {
                 chosen = answer;
             }

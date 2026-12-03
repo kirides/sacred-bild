@@ -2529,9 +2529,10 @@ kernel.init_pfx = function()
 
     -- The engine asks at the first update of a new effect of type `fx` (made by `creature_id`, with `ability` in flight, at cast `level`; its parent
     -- effect has the variant `parent`): the id of the variant to use, or nil.
-    function kernel.pfx_select(fx, creature_id, ability, level, parent)
+    function kernel.pfx_select(fx, creature_id, ability, level, parent, object)
         local ctx = {fx = fx, creature = creature_id ~= 0 and wrap(creature_id) or nil, ability = ability ~= 0 and ability or nil,
-            level = level > 0 and level or nil, parent = parent ~= 0 and parent or nil}
+            level = level > 0 and level or nil, parent = parent ~= 0 and parent or nil,
+            object = object and object ~= 0 and wrap(object) or nil}
         if not ctx.level and ctx.creature and ctx.ability then
             -- the first effects of a cast come before the level word is set: the creature's own level of the ability then
             local a = ctx.creature:ability(ctx.ability)
