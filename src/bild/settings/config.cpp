@@ -337,6 +337,11 @@ void ConfigFile::load(const std::wstring& gameDir)
     Config::controller.artClick = readBool(ini, L"Controller", L"ArtClick", Config::controller.artClick);
     Config::controller.walk = readBool(ini, L"Controller", L"Walk", Config::controller.walk);
     Config::controller.targetGlow = readBool(ini, L"Controller", L"TargetGlow", Config::controller.targetGlow);
+    Config::controller.autoAim = readBool(ini, L"Controller", L"AutoAim", Config::controller.autoAim);
+    Config::controller.keepLock = readBool(ini, L"Controller", L"KeepLock", Config::controller.keepLock);
+    Config::controller.targetSwitchSensitivity = std::clamp(readInt(ini, L"Controller", L"TargetSwitchSensitivity",
+        Config::controller.targetSwitchSensitivity), 1, 100);
+    Config::controller.radial = readBool(ini, L"Controller", L"Radial", Config::controller.radial);
     Config::controller.prompts = readBool(ini, L"Controller", L"Prompts", Config::controller.prompts);
     Config::debug.d3dStats = readInt(ini, L"Debug", L"D3DStats", Config::debug.d3dStats) != 0;
     Config::debug.profiler = readInt(ini, L"Debug", L"Profiler", Config::debug.profiler) != 0;
@@ -359,10 +364,11 @@ void ConfigFile::load(const std::wstring& gameDir)
         Config::render.batchModels, Config::render.batchGround, Config::render.batchSprites, Config::render.groundMesh, Config::render.gpuSkinning,
         std::array{"off", "low", "medium", "high"}[std::clamp(Config::render.smaa, 0, 3)], std::array{"point", "sharp", "bilinear"}[std::clamp(Config::render.textureFilter, 0, 2)], Config::render.offscreenPoses, Config::render.asyncAnimation, Config::render.animationThreads, Config::render.recordIndex, Config::render.soundLock, Config::render.fastMath, Config::render.warmFileCache, Config::render.atlas, Config::render.atlasPageSize, Config::render.atlasPages,
         Config::render.atlasMaxTextureSize, Config::screenshot.jpeg ? "jpg" : "png", Config::net.relay, Config::net.port, Config::net.hosts, Config::net.noDelay, Config::net.joinTimeout, Config::net.udp, Config::net.matchmaker, Config::net.publish, Config::net.preferIpv6 ? "IPv6" : "IPv4", Config::debug.d3dStats, Config::debug.profiler, Config::debug.profilerIntervalUs, Config::debug.uiTrace, Config::debug.crashDump, Config::debug.movieFallback, Config::debug.skinCheck, Config::debug.animationCheck);
-    LOG("Config: Controller Enabled={} Deadzone={} CursorSpeed={} MoveRadius={} AimRange={} AimCone={} ArtClick={} Walk={} Prompts={}",
+    LOG("Config: Controller Enabled={} Deadzone={} CursorSpeed={} MoveRadius={} AimRange={} AimCone={} ArtClick={} Walk={} Prompts={} AutoAim={} KeepLock={} TargetSwitchSensitivity={} Radial={}",
         Config::controller.enabled, Config::controller.deadzone, Config::controller.cursorSpeed, Config::controller.moveRadius,
         Config::controller.aimRange, Config::controller.aimCone, Config::controller.artClick, Config::controller.walk,
-        Config::controller.prompts);
+        Config::controller.prompts, Config::controller.autoAim,
+        Config::controller.keepLock, Config::controller.targetSwitchSensitivity, Config::controller.radial);
     const auto pos = [](const Config::Ui::Position& p) { return Fmt::format("{},{}", p.x, p.y); };
     LOG("Config: UI.Layout Taskbar={} Chat={} Inventory={} Equipment={} Stats={} Minimap={} Portraits={} Shops={}",
         pos(Config::ui.taskbar), pos(Config::ui.chat), pos(Config::ui.inventory), pos(Config::ui.equipment),

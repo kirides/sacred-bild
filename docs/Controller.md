@@ -132,5 +132,9 @@ Start accepts (the game saves and applies its settings as from its own window; t
 | Controller | ArtClick | 1 | Combat art slot buttons select the art (keys 6-0) and right-click the target; 0 = select only. |
 | Controller | Walk | 1 | The left stick pushed less than halfway walks (Shift) instead of running. |
 | Controller | TargetGlow | 1 | The targeted enemy pulses brighter. |
+| Controller | AutoAim | 1 | Aim assist: enemies are targeted by themselves. 0: only an enemy chosen with the right stick is; attacks otherwise go ahead of the hero. |
+| Controller | KeepLock | 0 | A target lock moves on to the nearest enemy after a kill. |
+| Controller | TargetSwitchSensitivity | 50 | 1-100: higher, a lighter push of the right stick switches targets. |
+| Controller | Radial | 1 | Holding LT opens the radial menu (see above). |
 | Controller | Prompts | 1 | Button prompts (see above). |
 | Controller.Bindings | *action* | see above | Button for each action: `A B X Y LB RB LT RT Back Start L3 R3 Up Down Left Right`, or `Modifier+Button` (e.g. `LT+A`); empty = none. |
