@@ -435,8 +435,8 @@ namespace
         {
             g_damageSiteCalls[site].fetch_add(1, std::memory_order_relaxed);
         }
-        // never above the 16 bit maximum, whoever computed it (no wrap around, the value saturates)
-        constexpr int kMaxDamage = 65534;
+        // never above what the engine can still compute with, whoever computed it (the value saturates)
+        using SiteHook::kMaxDamage;
         if (!g_damageActive.load(std::memory_order_relaxed))
         {
             return damage > kMaxDamage ? kMaxDamage : damage;

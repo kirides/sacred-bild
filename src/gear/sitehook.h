@@ -46,6 +46,10 @@ namespace SiteHook
     void setAbilityActive(bool active);
     Stats abilityStats();
 
+    // The largest final damage of a hit Gear lets through. The engine's total is 32 bit, but it later computes damage * 100 in a
+    // signed 32 bit int, which overflows above 21,474,836.
+    constexpr int kMaxDamage = 20'000'000;
+
     // damage: the final damage of a hit (event `damage`: the damage, the victim's and the attacker's creature types).
     void setDamageActive(bool active);
 
