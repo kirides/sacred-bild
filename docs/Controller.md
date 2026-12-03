@@ -27,6 +27,10 @@ input from it takes over from the keyboard and mouse, moving the mouse a few pix
   whatever the sticks say, until R3 again, it dies or it is far off screen (`KeepLock=1`: after a kill the lock moves
   to the next enemy). R3 is shared with the overview map: it locks while there is a target (and the map is shut), else
   it shows the map.
+- **Ground aim**: hold the right stick and then press a combat art button (X or an art slot): a reticle appears at
+  the target, the right stick moves it (within `AimRange`), and letting go of the button casts there; A cancels.
+  Without the stick the art goes at the target as before. The reticle shows no radius: SacredBild does not know the
+  arts' areas of effect. (Direct3D 9 and NVRHI backends draw it.)
 - **Target highlight**: the target (during an attack: the enemy attacked) pulses brighter
   (`[Controller] TargetGlow=1`, also a check box in the Options). The game itself only shows its health bar.
 - **Usable things**: D-pad right / left go clockwise / back through what can be used around the hero (items, chests,

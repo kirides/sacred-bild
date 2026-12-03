@@ -95,6 +95,16 @@ namespace
         bool done = false;      // a click on something to use went out; nothing more until released
     };
     Attack g_attack;
+    // Ground aim: a combat art button pressed with the right stick pushed places a reticle (from the target) that the
+    // stick moves; letting go of the button casts there.
+    struct GroundAim
+    {
+        bool active = false;
+        Action action = Action::Secondary;
+        float x = 0.0f, y = 0.0f;   // the reticle, screen pixels
+        int cast = 0;               // frames of the click still to go (2: button down, 1: up)
+    };
+    GroundAim g_ground;
     uint32_t g_use = 0;         // the usable thing InteractNext / InteractPrevious chose; 0: none
 
     // Menus and windows
@@ -222,6 +232,7 @@ namespace
         Inject::releaseAll();
         g_tapUp.clear();
         g_attack = {};
+        g_ground = {};
         g_use = 0;
         if (g_moving)
         {
@@ -700,6 +711,12 @@ namespace
         windowKeys(pressed, kBookButtons);
     }
 
+    // Screen pixels per 1024x768 pixel.
+    float canvasScale()
+    {
+        return (UiCanvas::toPhysicalY(768) - UiCanvas::toPhysicalY(0)) / 768.0f;
+    }
+
     // ---- Walking and fighting ----
 
     // A hit at or below the low-health mark (the portrait pulses below a quarter) rumbles, the stronger the less
@@ -1005,12 +1022,88 @@ namespace
         }
     }
 
+    constexpr float kReticleSpeed = 600.0f;     // at full deflection, 1024x768 pixels per second
+
+    // Runs the ground aim; true while it has the controls.
+    bool groundAim(const Bindings::Set& held, const Bindings::Set& pressed, float hx, float hy, float dt)
+    {
+        const Gamepad::State& s = Gamepad::state();
+        if (g_ground.cast > 0)
+        {
+            setCursor(g_ground.x, g_ground.y);
+            Inject::button(VK_RBUTTON, g_ground.cast == 2);
+            if (--g_ground.cast == 0)
+            {
+                AimAssist::pickGame();
+            }
+            return true;
+        }
+        if (!g_ground.active)
+        {
+            return false;
+        }
+        if (pressed[static_cast<int>(Action::Primary)])
+        {
+            g_ground.active = false;    // cancelled
+            AimAssist::pickGame();
+            return true;
+        }
+        const float speed = kReticleSpeed * uiScale() * dt;
+        float x = g_ground.x + s.rx * speed - hx, y = g_ground.y - s.ry * speed - hy;
+        const float range = static_cast<float>(Config::controller.aimRange);
+        if (const float distance = std::hypot(x, y); distance > range)
+        {
+            x *= range / distance;
+            y *= range / distance;
+        }
+        g_ground.x = hx + x;
+        g_ground.y = hy + y;
+        AimAssist::pickNothing();   // the click goes to the ground under the reticle
+        setCursor(g_ground.x, g_ground.y);
+        if (!held[static_cast<int>(g_ground.action)])
+        {
+            g_ground.active = false;
+            g_ground.cast = 2;
+        }
+        return true;
+    }
+
+    bool isArt(Action a)
+    {
+        return a == Action::Secondary || (a >= Action::Art1 && a <= Action::Art5);
+    }
+
+    void beginGroundAim(Action action, float hx, float hy)
+    {
+        stopMoving(true);
+        endAttack();
+        AimAssist::Target t;
+        g_ground = {true, action, hx, hy, 0};
+        if (Targeting::current(t))
+        {
+            g_ground.x = t.x;
+            g_ground.y = t.y;
+        }
+    }
+
+    void groundReticle()
+    {
+        if (!g_ground.active)
+        {
+            return;
+        }
+        const float scale = canvasScale();
+        // Flattened as the ground is seen. No radius: the arts' areas of effect are not known to SacredBild.
+        Prompts::ring(g_ground.x, g_ground.y, 26.0f * scale, 14.0f * scale, 3.0f * scale, 0xE0FFD060u);
+        Prompts::ring(g_ground.x, g_ground.y, 5.0f * scale, 3.0f * scale, 3.0f * scale, 0xF0FFFFFFu);
+    }
+
     bool isAttack(Action a)
     {
         return a == Action::Primary || a == Action::Secondary || (a >= Action::Art1 && a <= Action::Art5);
     }
 
-    void gameFrame(const Bindings::Set& held, const Bindings::Set& pressed)
+    void gameFrame(const Bindings::Set& held, const Bindings::Set& pressed, float dt)
     {
         const Gamepad::State& s = Gamepad::state();
         float hx, hy;
@@ -1033,7 +1126,7 @@ namespace
         const bool directed = magnitude > 0.0f || rightMagnitude > 0.3f;
 
         // Targets: the right stick switches them while no attack uses it for aiming.
-        Targeting::update(ax, ay, directed, s.rx, -s.ry, !g_attack.active, mx, my);
+        Targeting::update(ax, ay, directed, s.rx, -s.ry, !g_attack.active && !g_ground.active, mx, my);
         // TargetLock shares R3 with the overview map: it has the button while there is a target (and the map is shut).
         Bindings::Set taken;
         const auto claim = [&](Action action, bool applicable) {
@@ -1087,6 +1180,8 @@ namespace
             pressKey(info, held[i], pressed[i]);
         }
 
+        const bool aiming = groundAim(held, pressed, hx, hy, dt);
+
         // Attacks: the newest button pressed wins; the attack lasts while its button is held.
         if (g_attack.active && !held[static_cast<int>(g_attack.action)])
         {
@@ -1096,12 +1191,22 @@ namespace
         {
             const auto action = static_cast<Action>(i);
             const bool art = action >= Action::Art1 && action <= Action::Art5;
-            if (pressed[i] && isAttack(action) && (!art || Config::controller.artClick))
+            if (!aiming && !g_ground.active && pressed[i] && isArt(action) && rightMagnitude > 0.5f &&
+                (!art || Config::controller.artClick))
+            {
+                beginGroundAim(action, hx, hy);
+                continue;
+            }
+            if (!aiming && !g_ground.active && pressed[i] && isAttack(action) && (!art || Config::controller.artClick))
             {
                 beginAttack(action, ax, ay, directed, hx, hy);
             }
         }
-        if (g_attack.active)
+        if (aiming || g_ground.active)
+        {
+            g_focusCursor = false;
+        }
+        else if (g_attack.active)
         {
             g_focusCursor = false;
             updateAttack(ax, ay, directed, hx, hy);
@@ -1137,12 +1242,6 @@ namespace
 
     constexpr float kPromptSize = 20.0f;        // 1024x768 pixels, scaled like the UI
     constexpr float kPromptMargin = 4.0f;
-
-    // Screen pixels per 1024x768 pixel.
-    float canvasScale()
-    {
-        return (UiCanvas::toPhysicalY(768) - UiCanvas::toPhysicalY(0)) / 768.0f;
-    }
 
     Bindings::Binding single(uint32_t button)
     {
@@ -1483,7 +1582,11 @@ void Controller::onFrame()
     }
     else if (context == Context::Game)
     {
-        gameFrame(held, pressed);
+        gameFrame(held, pressed, dt);
+    }
+    if (context == Context::Game)
+    {
+        groundReticle();
     }
     if (Config::controller.prompts)
     {
