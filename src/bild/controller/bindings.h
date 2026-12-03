@@ -25,6 +25,7 @@ namespace Bindings
         Cursor,         // switches the sticks to moving the cursor in game (and back)
         ModMenu,        // Sacred Gear's mod menu: the mods' hotkeys and tools as buttons the pad can press
         PartyNext, PartyPrevious,   // PageDown / PageUp: the Companions mod plays the next / previous hero of the party
+        TargetLock,     // locks the targeted enemy, or unlocks
         Count
     };
     constexpr int actionCount = static_cast<int>(Action::Count);
@@ -63,6 +64,10 @@ namespace Bindings
     // "LT+A", "" for none.
     std::string format(Binding binding);
     bool parse(std::string_view text, Binding& binding);
+
+    // Whether another action has the same binding. TargetLock and the usable-thing cycling share a button with another
+    // action by default: they act while they have something to act on, else the other action does.
+    bool shared(Action action);
 
     // Buttons some binding uses as a modifier; they have no action of their own.
     uint32_t modifiers();

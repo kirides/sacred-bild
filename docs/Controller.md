@@ -21,7 +21,13 @@ input from it takes over from the keyboard and mouse, moving the mouse a few pix
   opens or picks up what is nearest; with nothing there it attacks in place (Ctrl).
 - **Combat art** (X): right click at the nearest enemy (the active combat art). The **art slot** buttons select
   slot 1-5 (keys 6-0) and do the same (`ArtClick`).
-- **Target highlight**: the enemy being attacked, or the one A would attack while the hero stands, pulses brighter
+- **Target**: outside of attacks too there is a targeted enemy: the best one in the left stick's direction (the
+  nearest while standing). A flick of the right stick (while no attack is held) switches to the next enemy that way;
+  that choice holds until the enemy is gone or you walk the opposite way. **R3** locks it: attacks then go to it
+  whatever the sticks say, until R3 again, it dies or it is far off screen (`KeepLock=1`: after a kill the lock moves
+  to the next enemy). R3 is shared with the overview map: it locks while there is a target (and the map is shut), else
+  it shows the map.
+- **Target highlight**: the target (during an attack: the enemy attacked) pulses brighter
   (`[Controller] TargetGlow=1`, also a check box in the Options). The game itself only shows its health bar.
 - **Standing still**: what Attack would hit or use is hovered as with the mouse: the game highlights it (an enemy's
   name and health, a chest, door or item lit up) and shows its cursor at it for someone to talk to, trade with or
@@ -38,7 +44,7 @@ Default layout ("LT+" = with LT held):
 | LB | Stand still (Ctrl) | |
 | D-pad up / down / left / right | Healing potion / heal hirelings / antidote / concentration | Undead Death / Mentor / zoom out / zoom in |
 | Start / Back | Game menu (Esc) / inventory | Options / world map |
-| L3 / R3 | Show names (Alt) / overview map (Tab) | Collect all / cursor mode on and off |
+| L3 / R3 | Show names (Alt) / lock target, overview map (Tab) | Collect all / cursor mode on and off |
 | LB | Stand still (Ctrl) | Mod menu (Sacred Gear) |
 
 Unbound by default (give them a button on the Options' Controller page): *Next party hero* / *Previous party hero*

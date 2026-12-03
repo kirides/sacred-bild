@@ -123,6 +123,7 @@ set(DDRAW_SOURCES
   src/bild/render/gpu_skin.cpp
   src/bild/diag/world_passes.cpp
   src/bild/controller/aim_assist.cpp
+  src/bild/controller/targeting.cpp
   src/bild/game/pets.cpp
   src/bild/controller/controller.cpp
   src/bild/controller/hero_move.cpp

@@ -11,6 +11,7 @@
 #include "ui_nav.h"
 #include "ui/ui_state.h"
 #include "bindings.h"
+#include "targeting.h"
 #include "gamepad.h"
 #include "inject.h"
 #include "input_mode.h"
@@ -798,18 +799,18 @@ namespace
         AimAssist::pickGame();
     }
 
-    // The best enemy, else (`interact`) the best thing to use nearby; toward `ax, ay` if `directed`, else the nearest.
+    // The targeted enemy (Targeting), else (`interact`) the best thing to use nearby, toward `ax, ay` if `directed`.
     bool findTarget(bool interact, float ax, float ay, bool directed, AimAssist::Kind& kind, AimAssist::Target& t)
     {
-        const float range = static_cast<float>(Config::controller.aimRange);
-        const float cone = static_cast<float>(Config::controller.aimCone);
-        const float dx = directed ? ax : 0.0f, dy = directed ? ay : 0.0f;
-        if (AimAssist::find(AimAssist::Kind::Enemy, dx, dy, range, cone, t))
+        if (Targeting::current(t))
         {
             kind = AimAssist::Kind::Enemy;
             return true;
         }
-        if (interact && AimAssist::find(AimAssist::Kind::Interact, dx, dy, range * 0.5f, cone, t))
+        const float range = static_cast<float>(Config::controller.aimRange);
+        const float cone = static_cast<float>(Config::controller.aimCone);
+        if (interact && AimAssist::find(AimAssist::Kind::Interact, directed ? ax : 0.0f, directed ? ay : 0.0f,
+                range * 0.5f, cone, t))
         {
             kind = AimAssist::Kind::Interact;
             return true;
@@ -879,6 +880,7 @@ namespace
                     Inject::button(g_attack.button, false);
                     g_attack.down = false;
                 }
+                // Targeting dropped it this frame already and holds the next one.
                 acquire(ax, ay, directed, hx, hy);
                 return;
             }
@@ -917,7 +919,6 @@ namespace
         AimAssist::pickTarget(t.id);
         setCursor(t.x, t.y);
         g_focusCursor = kind == AimAssist::Kind::Interact;
-        g_glowTarget = kind == AimAssist::Kind::Enemy ? t.id : 0;
     }
 
     // At 1024x768 UiCanvas is off and leaves the cursor alone; then the controller hooks it itself.
@@ -970,12 +971,39 @@ namespace
         }
         const bool directed = magnitude > 0.0f || rightMagnitude > 0.3f;
 
+        // Targets: the right stick switches them while no attack uses it for aiming.
+        Targeting::update(ax, ay, directed, s.rx, -s.ry, !g_attack.active, mx, my);
+        // TargetLock shares R3 with the overview map: it has the button while there is a target (and the map is shut).
+        Bindings::Set taken;
+        const auto claim = [&](Action action, bool applicable) {
+            const int i = static_cast<int>(action);
+            const bool both = Bindings::shared(action);
+            if (!held[i] || (both && !applicable))
+            {
+                taken[i] = true;
+                return false;
+            }
+            for (int other = 0; both && other < Bindings::actionCount; ++other)
+            {
+                if (other != i && Bindings::get(static_cast<Action>(other)) == Bindings::get(action))
+                {
+                    taken[other] = true;
+                }
+            }
+            return pressed[i];
+        };
+        AimAssist::Target current;
+        if (claim(Action::TargetLock, Targeting::current(current) && !Inject::held(VK_TAB)))
+        {
+            Targeting::toggleLock();
+        }
+
         // Keys: held ones follow their button, the others are tapped. Combat art slots select the art (6-0).
         for (int i = 0; i < Bindings::actionCount; ++i)
         {
             const auto action = static_cast<Action>(i);
             const Bindings::Info& info = Bindings::info(action);
-            if (!info.vk || action == Action::StandStill)
+            if (!info.vk || action == Action::StandStill || taken[i])
             {
                 continue;
             }
@@ -1000,7 +1028,6 @@ namespace
         {
             g_focusCursor = false;
             updateAttack(ax, ay, directed, hx, hy);
-            g_glowTarget = !g_attack.done && g_attack.kind == AimAssist::Kind::Enemy ? g_attack.target : 0;
         }
         else
         {
@@ -1013,6 +1040,15 @@ namespace
             {
                 focus(ax, ay, directed);
             }
+        }
+        // The highlight: what is being attacked, else the target.
+        if (g_attack.active && g_attack.target && g_attack.kind == AimAssist::Kind::Enemy && !g_attack.done)
+        {
+            g_glowTarget = g_attack.target;
+        }
+        else if (Targeting::current(current) && !g_attack.active)
+        {
+            g_glowTarget = current.id;
         }
         Inject::key(VK_CONTROL, held[static_cast<int>(Action::StandStill)] || (g_attack.active && g_attack.ctrl));
     }
@@ -1330,6 +1366,10 @@ void Controller::onFrame()
             UiState::cursorWindowShown(), g_cursorMode, UiNav::modal() != nullptr);
         // Nothing acts in this frame: what is held now is the last context's.
         releaseAll();
+        if (context == Context::None)
+        {
+            Targeting::reset();
+        }
         g_context = context;
         return;
     }
@@ -1339,6 +1379,10 @@ void Controller::onFrame()
         lowHealthRumble();
     }
     snapToNewestSavegame();
+    if (context != Context::Game)
+    {
+        AimAssist::select({});     // kept (a lock lasts through a window), but not highlighted
+    }
     if (context == Context::Ui)
     {
         snapToModal();
