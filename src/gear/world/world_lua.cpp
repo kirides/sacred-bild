@@ -311,6 +311,71 @@ namespace LuaNative
         }
     }
 
+    // Takes every entry of `type` out of the creature's effect list; how many, or -1 when the game faulted.
+    int removeEffects(uintptr_t creature, uint32_t type)
+    {
+        __try
+        {
+            void* stats = reinterpret_cast<void*>(creature + 0x3A8);
+            int removed = 0;
+            for (; removed < 512; ++removed)
+            {
+                const uintptr_t begin = *reinterpret_cast<const uintptr_t*>(creature + 0x3A8 + 0x11A);
+                const uintptr_t end = *reinterpret_cast<const uintptr_t*>(creature + 0x3A8 + 0x11E);
+                int32_t index = -1;
+                for (uintptr_t at = begin; begin && at < end && index < 0; at += 0x20)
+                {
+                    if (*reinterpret_cast<const uint32_t*>(at) == type)
+                    {
+                        index = static_cast<int32_t>((at - begin) / 0x20);
+                    }
+                }
+                if (index < 0)
+                {
+                    break;
+                }
+                Gear::Addr::cStats_removeEffect(stats, index);
+            }
+            if (removed)
+            {
+                Gear::Addr::cStats_recalc(stats, 0, 1);
+            }
+            return removed;
+        }
+        __except (EXCEPTION_EXECUTE_HANDLER)
+        {
+            return -1;
+        }
+    }
+
+    // native.creature_remove_effect(id, effect) -> count | nil, message
+    int nativeCreatureRemoveEffect(lua_State* L)
+    {
+        const uint32_t id = checkId(L, 1);
+        const lua_Number effect = luaL_checknumber(L, 2);
+        World::Object o;
+        const uintptr_t creature = World::objectAddress(id);
+        if (!id || !creature || !World::object(id, o) || !o.creature)
+        {
+            return pushFailure(L, "no such creature");
+        }
+        if (!Gear::Addr::cStats_removeEffect || !Gear::Addr::cStats_recalc)
+        {
+            return pushFailure(L, "this game build has no effect list function");
+        }
+        if (!(effect >= 0 && effect < 256))
+        {
+            return pushFailure(L, "effect out of range");
+        }
+        const int removed = removeEffects(creature, static_cast<uint32_t>(effect));
+        if (removed < 0)
+        {
+            return pushFailure(L, "the game faulted");
+        }
+        lua_pushinteger(L, removed);
+        return 1;
+    }
+
     // native.creature_effects(id) -> { {effect, value, scale, source}, ... } | nil, message
     int nativeCreatureEffects(lua_State* L)
     {
@@ -1879,6 +1944,7 @@ namespace LuaNative
             {"creature_effect", nativeCreatureEffect},
             {"creature_effects", nativeCreatureEffects},
             {"creature_add_effect", nativeCreatureAddEffect},
+            {"creature_remove_effect", nativeCreatureRemoveEffect},
             {"creature_raise", nativeCreatureRaise},
             {"kill_recorded_active", nativeKillRecordedActive},
             {"potion_pick_active", nativePotionPickActive},

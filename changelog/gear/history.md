@@ -1,3 +1,7 @@
+## v0.25.0 (2026-12-04)
+
+- New: mods can take an effect off a creature (`creature:remove_effect`). Companions uses it to repair savegames where heroes were stuck with the Vampiress's daylight damage.
+
 ## v0.24.2 (2026-12-04)
 
 - Fixed: a companion's death no longer sets the Survival Bonus back to 0%. Only the main hero's death does, also while you are playing a companion.

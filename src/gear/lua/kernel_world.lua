@@ -70,6 +70,11 @@ function creature_mt:add_effect(effect, value, scale, source)
         'effect, value, scale and source must be numbers')
     return native.creature_add_effect(self.id, math.floor(effect), value, scale, math.floor(source))
 end
+-- remove_effect(effect) -> count | nil, message: takes every entry of that effect out of the creature's effect list
+function creature_mt:remove_effect(effect)
+    assert(type(effect) == 'number', 'effect must be a number')
+    return native.creature_remove_effect(self.id, math.floor(effect))
+end
 function creature_mt:gold() local o = info(self); return o and o.gold end
 function creature_mt:level() local o = info(self); return o and o.level end
 function creature_mt:experience() local o = info(self); return o and o.exp end
