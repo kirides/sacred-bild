@@ -20,6 +20,7 @@ local objects = {}
 local pipe_events = {}
 local sent = {}
 local ability_store = {}
+local tune_active = {}
 local route_active, motion_active, usable_active, hero_bytes, aliases = nil, nil, nil, nil, {}
 local ability_active, damage_active, effect_active, bonus_active, slot_active, branch_active, key_active
 local clicks = 0
@@ -114,6 +115,9 @@ local native = {
     take_created = function() local l = created_list; created_list = {}; return l, 0 end,
     route_active = function(v) route_active = v end,
     motion_active = function(v) motion_active = v end,
+    motion_speed_active = function(v) tune_active.speed = v end,
+    art_in_flight = function() return 0 end,
+    effect_start_active = function(v) tune_active.effect = v end,
     usable_active = function(v) usable_active = v end,
     alias_create = function(alias, base)
         if base ~= 1001 then return nil, 'no such base' end
@@ -420,6 +424,10 @@ files.ab = {
         gear.on('creature.ability', function(t, vanilla, index) if t == 7 then return vanilla + 1 end end)
         gear.on('ability.route', function(t, art) if t == 1 and art == 1059 then return 2 end end)
         gear.on('motion.select', function(t, slot) if slot == 201 then return 207 end end)
+        gear.on('motion.speed', function(m) if m.slot == 154 then return 2 end end)
+        gear.on('motion.speed', function(m) if m.slot == 154 then return 1.5 end end)
+        gear.on('effect.start', function(e) if e.source == 1022 then e.seconds = e.seconds * 2 end end)
+        gear.on('effect.start', function(e) if e.source == 1022 then e.value = e.value + 1 end end)
         gear.on('rune.usable', function(t, ab, v) if ab == 1059 then return true end if ab == 5 then return false end end)
         abil.tiers = {gear.classes.tier(5, 'seraphim'), gear.classes.tier(1059, 'seraphim'), gear.classes.tier(1059, 'gladiator'),
                       gear.classes.tier(1022, 1), gear.classes.tier(1090, 1), table.concat(gear.classes.homes(1059), ',')}
@@ -665,6 +673,10 @@ ok(damage_active == true, 'registering damage tells the host')
 ok(kernel.damage(10, 3, 5, 0) == 20 and kernel.damage(10, 4, 5, 0) == nil, 'damage answers with the handler')
 ok(route_active == true and motion_active == true and usable_active == true, 'registering ability.route, motion.select and rune.usable tells the host')
 ok(kernel.ability_route(1, 1059, 1, 9, 3) == 2 and kernel.ability_route(2, 1059, 2, 8, 3) == nil, 'ability.route answers with the handler')
+ok(tune_active.speed == true and tune_active.effect == true, 'registering motion.speed and effect.start tells the host')
+ok(kernel.motion_speed(1, 154, 3, 1) == 3 and kernel.motion_speed(1, 155, 3, 1) == nil, 'motion.speed factors multiply')
+local tv, ts = kernel.effect_start(3, 2, 1022, 4, 10)
+ok(tv == 5 and ts == 20 and kernel.effect_start(3, 2, 1001, 4, 10) == nil, 'effect.start changes value and seconds')
 ok(kernel.motion_select(1, 201, 3) == 207 and kernel.motion_select(1, 202, 3) == nil, 'motion.select answers with the handler')
 ok(kernel.rune_usable(1, 1059, false) == true and kernel.rune_usable(1, 5, true) == false and kernel.rune_usable(1, 6, true) == nil, 'rune.usable answers with the handler')
 ok(abil.tiers[1] == 'A' and abil.tiers[2] == 'B' and abil.tiers[3] == 'home' and abil.tiers[4] == 'C' and abil.tiers[5] == 'D' and abil.tiers[6] == '2',

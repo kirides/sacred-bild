@@ -69,6 +69,10 @@ namespace LuaHost
 
     // event `motion.select`: the motion slot to play for a hero of `type` that is about to play `slot`.
     Answer motionSelect(int type, int slot, uint32_t id, int& out);
+    // event `motion.speed`: the factor on the playback speed of the motion a hero is about to play.
+    Answer motionSpeed(int type, int slot, uint32_t id, float speed, float& factor);
+    // event `effect.start`: the engine puts a timed entry in a creature's effect list; a mod may change `value` and `seconds`.
+    Answer effectStart(uint32_t id, int effect, int source, float& value, float& seconds);
 
     // event `effect.add`: the engine adds a value to a creature's effect entry. `info` is what it is about to do, `answer` what the mod wants.
     struct EffectInfo

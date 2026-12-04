@@ -133,6 +133,17 @@ namespace LuaNative
         Classes::setMotionActive(lua_toboolean(L, 1) != 0);
         return 0;
     }
+    // native.motion_speed_active(bool) / native.effect_start_active(bool): the same for `motion.speed` and `effect.start`
+    int nativeMotionSpeedActive(lua_State* L)
+    {
+        Classes::setMotionSpeedActive(lua_toboolean(L, 1) != 0);
+        return 0;
+    }
+    int nativeEffectStartActive(lua_State* L)
+    {
+        Classes::setEffectStartActive(lua_toboolean(L, 1) != 0);
+        return 0;
+    }
 
     // native.creature_learn(id, ability, level) / native.creature_forget(id, ability) -> true | nil, message
     int nativeCreatureLearn(lua_State* L)
@@ -302,7 +313,7 @@ namespace LuaNative
     {
         __try
         {
-            Gear::Addr::cStats_addEffect(reinterpret_cast<void*>(creature + 0x3A8), type, 0, value, scale, source, 0, 0, 0);
+            Classes::addEffectUnasked(reinterpret_cast<void*>(creature + 0x3A8), type, value, scale, source);
             return 1;
         }
         __except (EXCEPTION_EXECUTE_HANDLER)
@@ -1933,6 +1944,8 @@ namespace LuaNative
             {"creature_ability_active", nativeCreatureAbilityActive},
             {"route_active", nativeRouteActive},
             {"motion_active", nativeMotionActive},
+            {"motion_speed_active", nativeMotionSpeedActive},
+            {"effect_start_active", nativeEffectStartActive},
             {"creature_learn", nativeCreatureLearn},
             {"creature_forget", nativeCreatureForget},
             {"item_use_active", nativeItemUseActive},
