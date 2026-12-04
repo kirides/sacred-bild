@@ -1801,6 +1801,14 @@ Puts one entry in the creature's effect list with the engine's own function (wha
 - returns `ok` `boolean?`
 - returns `error` `string?`
 
+#### `creature:remove_effect(effect) -> integer?, string?`
+
+Takes every entry of `effect` out of the creature's effect list with the engine's own function, then the creature's values are worked out again. Returns how many there were. Effect 22 is the Vampiress's daylight timer: its `source` is not an ability id but a tick counter that runs through all small numbers, so never match or copy it by source.
+
+- `effect`: `integer`
+- returns `count` `integer?`
+- returns `error` `string?`
+
 #### `creature:level() -> integer?`
 
 - returns `integer?`

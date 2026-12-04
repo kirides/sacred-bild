@@ -366,6 +366,9 @@ namespace Gear::Addr
     // ENG 00582D50: puts an entry in the stats' effect list (thiscall (stats, type, 0, value, scale, source ability, 0, 0, 0), ret 0x20),
     // the call the War Cry art makes for its caster and followers (src/gear/world/world_lua.cpp).
     inline Sacred::Thiscall<uint32_t(void* stats, uint32_t type, int32_t a, float value, float scale, uint32_t source, uint32_t b, uint32_t c, uint32_t d)> cStats_addEffect{};
+    // ENG 0051CCD0: takes the entry at `index` out of the stats' effect list (thiscall (stats, index), ret 4); what the
+    // Vampiress's change back calls for her daylight timer (src/gear/world/world_lua.cpp).
+    inline Sacred::Thiscall<void(void* stats, int32_t index)> cStats_removeEffect{};
     inline Sacred::Thiscall<void(void* stats, uint32_t a, int32_t b)> cStats_initSpells{};
     // ENG 005DA8C0 / 0054AA80: what the potion keys do (0x612FA0): a container's potion of a kind (1 healing; the
     // third argument 1 picks the size by the controlled hero's missing health), then the creature uses the item;
