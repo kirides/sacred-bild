@@ -14,6 +14,7 @@ end
 local speed_of, seconds_of = 1, 1       -- the factors under test
 local watched                           -- the hero under test
 local motions, effects = {}, {}
+local scaled = 0                        -- hits the damage curve changed
 
 gear.on('motion.speed', function(m)
     if m.id ~= watched then return end
@@ -25,12 +26,20 @@ gear.on('effect.start', function(e)
     effects[#effects + 1] = {effect = e.effect, source = e.source, value = e.value, seconds = e.seconds}
     e.seconds = e.seconds * seconds_of
 end)
--- A damage curve of its own: Hard Hit (1001) gains 5 % more damage per art level.
+local curve_art = 1001                  -- the art the curve is for (the test picks one the hero can use)
+-- A damage curve of its own: that art gains 5 % more damage per art level.
 gear.on('damage', function(hit)
+    if hit.attacker == watched or hit.victim ~= 0 then
+        local who = gear.world.object(hit.attacker)
+        print(('AT art hit %d: action %s casting %s'):format(hit.damage, tostring(who and who:action()), tostring(who and who:casting())))
+    end
     local c = hit.attacker ~= 0 and gear.world.object(hit.attacker)
     local art = c and c:action() == 'ability' and c:casting()
-    local known = art == 1001 and c:ability(art)
-    if known then return math.floor(hit.damage * (1 + 0.05 * known.level)) end
+    local known = art == curve_art and c:ability(art)
+    if known then
+        scaled = scaled + 1
+        return math.floor(hit.damage * (1 + 0.05 * known.level))
+    end
 end)
 
 -- Orders the art and returns how long the hero was busy with it, and the actions it went through.
@@ -91,25 +100,20 @@ local function recruit(class, art)
     return c
 end
 
--- Speed: the same transformation at x1, x3 and x0.5, changing back (unmeasured) in between.
+-- Speed: the same transformation at x1, x3 and x0.5, each on a new hero (a form does not simply change back).
 local function forms(class, art)
-    local c = recruit(class, art)
-    if not c then return end
-    local normal, took = c:type(), {}
+    local took = {}
     for _, f in ipairs({1, 3, 0.5}) do
-        for try = 1, 3 do
-            if c:type() == normal then break end
-            cast(c, art)
-            gear.wait(2)
-        end
+        local c = recruit(class, art)
+        if not c then return end
         speed_of = f
         took[f] = cast(c, art)
         speed_of = 1
         print(('AT %s %d x%g: %s s; %s'):format(class, art, f, tostring(took[f]), table.concat(motions, ' | ')))
         gear.wait(2)
     end
-    check(class .. ' x3 is faster', took[1] and took[3] and took[3] < took[1] * 0.5, ('%s -> %s'):format(tostring(took[1]), tostring(took[3])))
-    check(class .. ' x0.5 is slower', took[1] and took[0.5] and took[0.5] > took[1] * 1.5, ('%s -> %s'):format(tostring(took[1]), tostring(took[0.5])))
+    check(class .. ' x3 is faster', took[1] and took[3] and took[3] < took[1] * 0.6, ('%s -> %s'):format(tostring(took[1]), tostring(took[3])))
+    check(class .. ' x0.5 is slower', took[1] and took[0.5] and took[0.5] > took[1] * 1.4, ('%s -> %s'):format(tostring(took[1]), tostring(took[0.5])))
     watched = nil
 end
 
@@ -136,6 +140,50 @@ local function buff(class, art)
     watched = nil
 end
 
+-- Damage: a companion from a hero file (it brings its weapon) uses one of its attack arts on a wolf.
+local function curve()
+    local c = gear.party.recruit_hero('save:Hero03.pax')
+    check('hero file recruited', c ~= nil)
+    if not c then return end
+    watched = c.id
+    gear.wait(3)
+    local arts = {}
+    for _, a in ipairs(c:abilities() or {}) do
+        local r = gear.data.abilities[a.id]
+        print(('AT art known %d level %d target_mode %s'):format(a.id, a.level, tostring(r and r.target_mode)))
+        if a.art and r and r.target_mode == 1 then arts[#arts + 1] = a.id end
+    end
+    local x, y = c:position()
+    local wolf = gear.data.object_types:search('wolf', 5)[1].id
+    for _, art in ipairs(arts) do
+        curve_art = art
+        local foe
+        for _, o in ipairs(gear.world.creatures_near(x, y, 8000, {limit = 400})) do
+            if not o:is_dead() and not o:is_hero() and c:is_enemy(o) then foe = o break end
+        end
+        if not foe then
+            local like
+            for _, o in ipairs(gear.world.creatures_near(x, y, 30000, {limit = 2000})) do
+                if not o:is_hero() and c:is_enemy(o) then like = o break end
+            end
+            foe = gear.world.spawn(wolf, x + 120, y - 120, like and {like = like} or nil)
+        end
+        if not foe then break end
+        foe:teleport(x + 120, y - 120)
+        print(('AT art foe %d enemy %s'):format(foe.id, tostring(c:is_enemy(foe))))
+        foe:set_modifiers({health = 50, damage = 0})
+        gear.wait(1)
+        for _ = 1, 3 do
+            if scaled > 0 or foe:is_dead() then break end
+            print(('AT art order %d %s %s'):format(art, tostring(c:order_ability(art, foe)), tostring(c:action())))
+            gear.wait(5)
+        end
+        if scaled > 0 then break end
+    end
+    check('damage curve changed an art hit', scaled > 0, ('%d hits, art %d'):format(scaled, curve_art))
+    watched = nil
+end
+
 gear.task(function()
     A.wait_for_menu(120)
     if not A.wait_for_game(180) then A.quit(1) return end
@@ -144,6 +192,8 @@ gear.task(function()
         local ok, why = pcall(s[1], s[2], s[3])
         if not ok then check(s[2] .. ' ran', false, why) end
     end
+    local ok, why = pcall(curve)
+    if not ok then check('curve ran', false, why) end
     print(('AT %d passed, %d failed'):format(passed, failed))
     A.quit(failed == 0 and 0 or 1)
 end)

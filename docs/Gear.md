@@ -105,14 +105,16 @@ fired with `gear.emit`. A mod that publishes events for other mods declares them
 
 | What | How |
 |---|---|
-| Damage per art level | Change the ability record in `gear.data.abilities[id]`: a value at level L is `base + L * per_level` (spells: `damage_*_base` / `damage_*_per_level`; combat arts: `effect_base` / `effect_per_level`, whose meaning depends on the art). For another curve, scale the hit in a `damage` handler with `attacker:casting()` and `attacker:ability(art).level`. |
+| Damage per art level | Change the ability record in `gear.data.abilities[id]`: a value at level L is `base + L * per_level` (spells: `damage_*_base` / `damage_*_per_level`; combat arts: `effect_base` / `effect_per_level`, whose meaning depends on the art). For another curve, scale the hit in a `damage` handler with `attacker:casting()` and `attacker:ability(art).level`. `casting()` stays set after a cast, so check `attacker:action() == 'ability'` too or later plain hits are scaled as well (spells use the action `busy`, and a projectile may hit after the action ended). |
 | Animation and cast speed, per art | `gear.on('motion.speed', function(m) if m.art == 1022 then return 2 end end)`: a factor on the playback of the hero's motion. The action's steps follow the clip, so a transformation is over sooner. `m = {id, type, slot, speed, art}`; `art` stays set after a cast, so a motion that follows (walking, standing) may carry it too. Heroes only (companions included). |
 | Speed while a buff runs | `gear.buffs` `speeds` / `speed_factors`. |
 | How long buffs last | `gear.on('effect.start', function(e) if e.source == 21 then e.seconds = e.seconds * 2 end end)`: every timed entry the game puts in a creature's effect list (`creature:effects()`): `e = {creature, effect, source, value, seconds}`, `value` and `seconds` writable. For damage over time `value` is per second. Entries a mod adds with `creature:add_effect` are not asked about. |
 | How long crowd control spells hold | The spell record's `param0_base` / `param0_per_level` (for the spells that keep their duration there). |
 
-In a network game every computer needs the same mod: each plays its heroes' motions itself, and an effect is asked about on the computer
-that creates it (what arrives from another computer is not changed again). The example `arttunetest` shows all three knobs and tests them.
+In a network game every computer needs the same mod: each computer asks `effect.start` itself, with the game's own seconds, so all of
+them have to give the same answer. `motion.speed` speeds up the cast on the computer that controls the hero; the other computers play
+that hero's motion with `m.art` nil, so a handler that goes by the art leaves it at its normal speed there. The example `arttunetest`
+shows all three knobs and tests them (in single player).
 
 ### When mods run
 
