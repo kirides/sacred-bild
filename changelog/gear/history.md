@@ -1,3 +1,7 @@
+## v0.24.2 (2026-12-04)
+
+- Fixed: a companion's death no longer sets the Survival Bonus back to 0%. Only the main hero's death does, also while you are playing a companion.
+
 ## v0.24.1 (2026-12-03)
 
 - Fixed: a companion Daemon using Soaring Daemon now visibly flies; before, the flight ran but she stayed on the ground.
