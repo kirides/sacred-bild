@@ -1,3 +1,9 @@
+## v0.26.0 (2026-12-04)
+
+- New: mods can change how fast a hero plays an attack, cast or transformation, per combat art or spell (`motion.speed`).
+- New: mods can change how long a buff, debuff or transformation timer lasts, and its strength, as the game creates it (`effect.start`).
+- Not yet tested in network games or with ReBorn.
+
 ## v0.25.0 (2026-12-04)
 
 - New: mods can take an effect off a creature (`creature:remove_effect`). Companions uses it to repair savegames where heroes were stuck with the Vampiress's daylight damage.
