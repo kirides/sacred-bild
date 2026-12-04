@@ -281,6 +281,12 @@ GEAR = [
     # so the corpse goes after about 2 seconds (party.cpp keeps party members out of that).
     ('cCreature_die', 0x0053E7C0, 'func'),
     ('g_simTime', 0x00CD7A58, 'data', 0x0053E880),
+    # The two places a hero's death puts the Survival Bonus time back to 0 (party.cpp keeps both to hero 1). The death
+    # reward code (in a function around 0x5335F0) does it for every hero id up to 16: `call 00425290` (the statistics,
+    # the dying id as argument) before `call 004246D0`. The death step of a creature's action (in 0x586D80) does it for
+    # the local id: `call` of the players object, whose +0x14 the dying creature's id is compared with.
+    ('survivalRewardCall', 0x005335E7, 'code'),
+    ('survivalDeathCall', 0x005887F6, 'code'),
     # The motion a creature takes for a doing (thiscall (creature, 0 stand / 1, 2 move / 3, 4, 5), ret 4 -> motion id):
     # a Daemon with effect 50 gets the flying ones only with the player's flag (party.cpp gives them to companions too).
     ('cCreature_motionFor', 0x005467A0, 'func'),

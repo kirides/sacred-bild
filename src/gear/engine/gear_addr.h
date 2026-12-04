@@ -341,6 +341,10 @@ namespace Gear::Addr
     inline Sacred::Thiscall<void(void* stats, uint32_t amount)> cStats_addExperience{};
     // ENG 0053E7C0: a creature's death, thiscall; ENG 00CD7A58: the simulation time its corpse timer (+0x104) counts from.
     inline Sacred::Thiscall<void(void* creature)> cCreature_die{};
+    // ENG 005335E7: `call 00425290` before the Survival Bonus reset of any dying hero; ENG 005887F6: `call 007D84A0` (the
+    // players object) before the reset of the local id's death step. See party.cpp.
+    inline uintptr_t survivalRewardCall{};
+    inline uintptr_t survivalDeathCall{};
     inline Sacred::Global<double> g_simTime{};
     // ENG 005467A0: the motion a creature takes for a doing (0 stand, 1 and 2 move, ...), thiscall, ret 4.
     inline Sacred::Thiscall<int(void* creature, int doing)> cCreature_motionFor{};

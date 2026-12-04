@@ -419,6 +419,55 @@ namespace
 
     decltype(Addr::cCreature_die)::Ptr g_origDie = nullptr;
 
+    // Survival Bonus (one time for the whole game) went back to 0 when any hero of the party died: the death reward code
+    // resets it for every hero id up to 16, and the death step of an action for the local id. The party's rule: only the
+    // main hero (id 1) resets it. Network games stay the game's.
+    using StatsFn = void*(__cdecl*)(uint32_t);
+    using PlayersFn = void*(__cdecl*)();
+    StatsFn g_origSurvivalStats = nullptr;
+    PlayersFn g_origSurvivalPlayers = nullptr;
+    // What the reset of another hero's death writes into (it sets +0x570C to 0 and counts a death at +0x56F4).
+    uint8_t g_spareStats[0x5730];
+    // What the death step compares the dying creature's id with (+0x14).
+    uint32_t g_mainHeroPlayers[6] = {0, 0, 0, 0, 0, 1};
+
+    void* __cdecl survivalStats(uint32_t dying)
+    {
+        return dying == 1 || World::networkGame() ? g_origSurvivalStats(dying) : g_spareStats;
+    }
+
+    void* __cdecl survivalPlayers()
+    {
+        return World::networkGame() ? g_origSurvivalPlayers() : g_mainHeroPlayers;
+    }
+
+    // Retargets the `call` at `site` if the code after it is the expected one; `original` receives the old target.
+    template <class F>
+    bool redirectChecked(uintptr_t site, std::initializer_list<uint8_t> after, F& original, F replacement)
+    {
+        const uint8_t* p = reinterpret_cast<const uint8_t*>(site);
+        if (!site || p[0] != 0xE8 || !std::equal(after.begin(), after.end(), p + 5))
+        {
+            return false;
+        }
+        int32_t rel = 0;
+        std::memcpy(&rel, p + 1, sizeof(rel));
+        original = reinterpret_cast<F>(site + 5 + rel);
+        return Patch::redirectCall(site, reinterpret_cast<const void*>(replacement));
+    }
+
+    bool installSurvivalRule()
+    {
+        // add esp, 4; mov ecx, eax; call
+        const bool reward = redirectChecked<StatsFn>(Addr::survivalRewardCall, {0x83, 0xC4, 0x04, 0x8B, 0xC8, 0xE8},
+                                                     g_origSurvivalStats, survivalStats);
+        // mov edx, [esi+4]; mov eax, [eax+0x14]; mov ecx, [edx+0xC]; cmp eax, ecx
+        const bool step = redirectChecked<PlayersFn>(Addr::survivalDeathCall,
+                                                     {0x8B, 0x56, 0x04, 0x8B, 0x40, 0x14, 0x8B, 0x4A, 0x0C, 0x3B, 0xC1},
+                                                     g_origSurvivalPlayers, survivalPlayers);
+        return reward && step;
+    }
+
     decltype(Addr::cCreature_motionFor)::Ptr g_origMotionFor = nullptr;
 
     constexpr uint32_t kTypeDaemon = 9, kEffectFlight = 50;
@@ -697,6 +746,10 @@ void Party::install()
     else
     {
         LOG("Party: the death function was not found: a Soul Catcher can take companions' corpses");
+    }
+    if (!installSurvivalRule())
+    {
+        LOG("Party: a Survival Bonus reset was not found: a companion's death resets the bonus");
     }
     if (!Addr::cStats_addExperience)
     {
