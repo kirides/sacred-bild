@@ -20,6 +20,11 @@ namespace Classes
     // Whether some mod handles `ability.route` / `motion.select` (the hooks are cheap pass-throughs while not).
     void setRouteActive(bool active);
     void setMotionActive(bool active);
+    // The same for `motion.speed` (the motion player) and `effect.start` (the effect list's add function).
+    void setMotionSpeedActive(bool active);
+    void setEffectStartActive(bool active);
+    // Puts an entry in the effect list past `effect.start` (what a mod adds itself is not changed again).
+    void addEffectUnasked(void* stats, uint32_t type, float value, float seconds, uint32_t source);
 
     // Adds the art or spell `ability` (group 1: spell, 2: combat art; by the id: from 1000 an art) at `level` to hero
     // object `id`'s abilities with the engine's own function; false (and `error`) when it is not a live hero or the id is

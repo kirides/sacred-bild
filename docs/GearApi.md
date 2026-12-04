@@ -153,6 +153,8 @@ of `gear.config` (declare your own with `---@type {my_setting: number}` on a loc
 | `'damage'` | The final damage of a hit, before the engine applies it; a handler may return another damage (0 to 20,000,000). |
 | `'ability.hit'` | A hit of a creature that has a combat art or spell (or a copy, ids from 100) in flight: `(attacker, victim, art, damage)`; `art` is the id the hero used (a copy's own id). |
 | `'ability.route'` | A hero has a combat art in flight and the engine asks which class's code runs it: `(type, art, vanilla, action, id)`; return a hero type 1 to 9 or nil. |
+| `'motion.speed'` | A hero is about to play a motion (an attack, a cast, a transformation); a handler may return a factor on its playback speed (see `GearMotion`). The action gets shorter or longer with it. |
+| `'effect.start'` | The engine puts a timed entry (a buff, debuff or transformation timer) in a creature's effect list; a handler may change its `value` and `seconds` (see `GearEffectStart`). |
 | `'motion.select'` | A hero is about to play a motion slot: `(type, slot, id)`; return another slot (0 to 255) or nil. |
 | `'master.price'` | The combo master's rune exchange page asks the gold the exchange costs: `(rune, ability, count)` (the chosen rune's item type, the ability it teaches, the runes in the slots); return an integer (0 hides the price) or nil for the engine's own table. |
 | `'master.layout'` | The rune exchange page lays out its controls: return true to take the runes away (the four slots get no size). |
@@ -276,6 +278,26 @@ What a handler of `effect.add` answers; nil means the engine does its own store 
 | `clamp` | `boolean` | Apply the engine's clamps (default true): above the maximum becomes the maximum, below its floor becomes 0. (optional) |
 | `finish` | `boolean` | Leave the function after this entry (default false: go on with the next). (optional) |
 | `stack` | `'set'\|'inc'` | The creature's effect counter becomes 1 / grows by one. (optional) |
+
+### GearMotion
+
+| Field | Type | |
+|---|---|---|
+| `id` | `integer` | The hero's id. |
+| `type` | `integer` | Its creature type. |
+| `slot` | `integer` | The motion slot about to play. |
+| `speed` | `number` | The engine's own playback factor (cast or attack speed / 100, or the art's constant). |
+| `art` | `integer` | The art or spell the hero has in flight; it stays after the cast until the next one, so check `creature:action()` where that matters. (optional) |
+
+### GearEffectStart
+
+| Field | Type | |
+|---|---|---|
+| `creature` | `integer` | The creature's id. |
+| `effect` | `integer` | The entry's kind (as in `creature:effects()`). |
+| `source` | `integer` | The art or spell that puts it there (some are engine numbers, not ability ids). |
+| `value` | `number` | The entry's value; may be changed. Handlers of several mods change it one after another. |
+| `seconds` | `number` | How long it lasts; may be changed. A damage over time deals `value` per second, so this also changes its total. |
 
 ### GearHandler
 
@@ -416,6 +438,8 @@ Forms:
 - `fun(event: 'damage', fn: fun(hit: GearHit): integer?): GearHandler`
 - `fun(event: 'ability.hit', fn: fun(attacker: Creature, victim: Creature, art: integer, damage: integer)): GearHandler`
 - `fun(event: 'ability.route', fn: fun(type: integer, art: integer, vanilla: integer, action: integer, id: integer): integer?): GearHandler`
+- `fun(event: 'motion.speed', fn: fun(m: GearMotion): number?): GearHandler`
+- `fun(event: 'effect.start', fn: fun(e: GearEffectStart)): GearHandler`
 - `fun(event: 'motion.select', fn: fun(type: integer, slot: integer, id: integer): integer?): GearHandler`
 - `fun(event: 'master.price', fn: fun(rune: integer, ability: integer, count: integer): integer?): GearHandler`
 - `fun(event: 'master.layout', fn: fun(): boolean?): GearHandler`

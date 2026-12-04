@@ -8,7 +8,9 @@
 
 #include <windows.h>
 #include <atomic>
+#include <cmath>
 #include <cstring>
+#include <intrin.h>
 
 namespace
 {
@@ -22,10 +24,12 @@ namespace
     constexpr uintptr_t kTypeNames = 0x37, kTypeSize = 0x80;            // the type manager's 0x80-byte records, the model name at +0x37
 
     std::atomic<bool> g_routeActive{false}, g_motionActive{false};
+    std::atomic<bool> g_speedActive{false}, g_effectStartActive{false};
     std::atomic<unsigned> g_routeCalls{0}, g_motionCalls{0};
 
     decltype(Addr::cCreature_classOf)::Ptr g_origClassOf = nullptr;
     decltype(Addr::cCreature_playMotion)::Ptr g_origPlayMotion = nullptr;
+    decltype(Addr::cStats_addEffect)::Ptr g_origAddEffect = nullptr;
 
     template <class T>
     bool readAt(uintptr_t base, uintptr_t offset, T& out)
@@ -81,9 +85,13 @@ namespace
         return vanilla;
     }
 
+    // `a` is the blend time, `c` the playback speed of the clip (the handlers pass cast or attack speed / 100, many arts a
+    // constant); the engine measures the action's progress in the clip's own length, so its mid-clip steps follow.
     void __fastcall hookPlayMotion(void* creature, void* edx, int slot, float a, float b, float c)
     {
-        if (g_motionActive.load(std::memory_order_relaxed) && creature)
+        const bool select = g_motionActive.load(std::memory_order_relaxed);
+        const bool speed = g_speedActive.load(std::memory_order_relaxed);
+        if ((select || speed) && creature)
         {
             uint32_t type = 0, id = 0;
             if (readAt(reinterpret_cast<uintptr_t>(creature), kType, type) && isHeroType(type))
@@ -91,13 +99,43 @@ namespace
                 g_motionCalls.fetch_add(1, std::memory_order_relaxed);
                 readAt(reinterpret_cast<uintptr_t>(creature), 0x0C, id);
                 int answer = 0;
-                if (LuaHost::motionSelect(static_cast<int>(type), slot, id, answer) == LuaHost::Answer::Value && answer >= 0 && answer < 256)
+                if (select && LuaHost::motionSelect(static_cast<int>(type), slot, id, answer) == LuaHost::Answer::Value && answer >= 0 && answer < 256)
                 {
                     slot = answer;
+                }
+                float factor = 1.0f;
+                if (speed && LuaHost::motionSpeed(static_cast<int>(type), slot, id, c, factor) == LuaHost::Answer::Value && factor >= 0.05f &&
+                    factor <= 20.0f)
+                {
+                    c *= factor;
                 }
             }
         }
         g_origPlayMotion(creature, edx, slot, a, b, c);
+    }
+
+    // The narrow arguments of the engine's function are declared as whole dwords (cStats_addEffect): their upper bits are kept.
+    uint32_t __fastcall hookAddEffect(void* stats, void* edx, uint32_t type, int32_t a, float value, float seconds, uint32_t source,
+                                      uint32_t send, uint32_t c, uint32_t d)
+    {
+        // What came over the network was already asked about on the sender's computer.
+        if (g_effectStartActive.load(std::memory_order_relaxed) && stats &&
+            (!Addr::netAddEffectCall || reinterpret_cast<uintptr_t>(_ReturnAddress()) != Addr::netAddEffectCall + 5))
+        {
+            uintptr_t object = 0;
+            uint32_t id = 0;
+            if (readAt(reinterpret_cast<uintptr_t>(stats), 4, object) && object && readAt(object, 0x0C, id))
+            {
+                float v = value, s = seconds;
+                if (LuaHost::effectStart(id, static_cast<int>(type), static_cast<int>(source & 0xFFFF), v, s) == LuaHost::Answer::Value &&
+                    std::isfinite(v) && std::isfinite(s) && s >= 0.0f)
+                {
+                    value = v;
+                    seconds = s;
+                }
+            }
+        }
+        return g_origAddEffect(stats, edx, type, a, value, seconds, source, send, c, d);
     }
 
     // The hero object for id 1..16, a live creature with a hero type.
@@ -183,8 +221,28 @@ bool Classes::install()
     }
     bool ok = Patch::hook(g_origClassOf, Addr::cCreature_classOf, hookClassOf, "cCreature_classOf");
     ok = Patch::hook(g_origPlayMotion, Addr::cCreature_playMotion, hookPlayMotion, "cCreature_playMotion") && ok;
+    if (Addr::cStats_addEffect)
+    {
+        ok = Patch::hook(g_origAddEffect, Addr::cStats_addEffect, hookAddEffect, "cStats_addEffect") && ok;
+    }
     ok = installAliases() && ok;
     return ok;
+}
+
+void Classes::setMotionSpeedActive(bool active)
+{
+    g_speedActive.store(active);
+}
+
+void Classes::setEffectStartActive(bool active)
+{
+    g_effectStartActive.store(active);
+}
+
+void Classes::addEffectUnasked(void* stats, uint32_t type, float value, float seconds, uint32_t source)
+{
+    const auto add = g_origAddEffect ? g_origAddEffect : Addr::cStats_addEffect.ptr();
+    add(stats, nullptr, type, 0, value, seconds, source, 0, 0, 0);
 }
 
 void Classes::setRouteActive(bool active)

@@ -1680,6 +1680,8 @@ local function make_env(mod)
         if event == 'potion.pick' then native.potion_pick_active(true) end
         if event == 'shop.stock' then native.shop_active(true) end
         if event == 'motion.select' then native.motion_active(true) end
+        if event == 'motion.speed' then native.motion_speed_active(true) end
+        if event == 'effect.start' then native.effect_start_active(true) end
         if event == 'damage' or event == 'ability.hit' then native.damage_active(true) end
         if event == 'effect.add' then native.effect_active(true) end
         if event == 'bonus.constant' then native.bonus_active(true) end
@@ -1711,6 +1713,8 @@ local function make_env(mod)
         if h.event == 'potion.pick' and #list == 0 then native.potion_pick_active(false) end
         if h.event == 'shop.stock' and #list == 0 then native.shop_active(false) end
         if h.event == 'motion.select' and #list == 0 then native.motion_active(false) end
+        if h.event == 'motion.speed' and #list == 0 then native.motion_speed_active(false) end
+        if h.event == 'effect.start' and #list == 0 then native.effect_start_active(false) end
         if (h.event == 'damage' or h.event == 'ability.hit') and #list == 0 then kernel.boss.sync() end
         if h.event == 'effect.add' and #list == 0 then native.effect_active(false) end
         if h.event == 'bonus.constant' and #list == 0 then native.bonus_active(false) end
@@ -3031,6 +3035,39 @@ function kernel.motion_select(type_id, slot, id)
         end
     end
     return nil
+end
+
+-- `motion.speed`: a hero is about to play a motion; each handler gets `m = {id, type, slot, speed, art}` (`speed`: the engine's own playback
+-- factor; `art`: the art or spell the hero has in flight, nil when none) and may return a factor on it. The factors of all handlers multiply.
+function kernel.motion_speed(type_id, slot, id, speed)
+    local list = handlers['motion.speed']
+    if not list then return nil end
+    local art = native.art_in_flight(id)
+    local m = {id = id, type = type_id, slot = slot, speed = speed, art = art ~= 0 and art or nil}
+    local factor
+    for i = 1, #list do
+        local h = list[i]
+        if h and not h.mod.disabled then
+            local ok, result = call(h.mod, 'motion.speed', h.fn, m)
+            if ok and type(result) == 'number' and result > 0 then factor = (factor or 1) * result end
+        end
+    end
+    return factor
+end
+
+-- `effect.start`: the engine puts a timed entry in a creature's effect list; each handler gets `e = {creature, effect, source, value,
+-- seconds}` and may change `value` and `seconds` (a later handler sees what an earlier one left). Returns both when something changed.
+function kernel.effect_start(id, effect, source, value, seconds)
+    local list = handlers['effect.start']
+    if not list then return nil end
+    local e = {creature = id, effect = effect, source = source, value = value, seconds = seconds}
+    for i = 1, #list do
+        local h = list[i]
+        if h and not h.mod.disabled then call(h.mod, 'effect.start', h.fn, e) end
+    end
+    local v, s = tonumber(e.value) or value, tonumber(e.seconds) or seconds
+    if v == value and s == seconds then return nil end
+    return v, s
 end
 
 -- `skillslot.key`: a character key reached the skill slot window's key handler; a handler gets the character code and returns a slot 0 .. 4

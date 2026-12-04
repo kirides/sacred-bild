@@ -1,7 +1,7 @@
 ---------------------------------------------------------------------------------------------------------------
 -- Custom events (gear.emit). Built-in events cannot be emitted by mods.
 ---------------------------------------------------------------------------------------------------------------
-local BUILTIN = {load = true, frame = true, idle = true, draw = true, unload = true, damage = true, ['effect.add'] = true}
+local BUILTIN = {load = true, frame = true, idle = true, draw = true, unload = true, damage = true, ['effect.add'] = true, ['effect.start'] = true, ['motion.speed'] = true}
 local RESERVED_PREFIX = {'session.', 'gear.', 'pipe.', 'game.', 'realm.', 'settings.', 'level.', 'combat.', 'creature.', 'bonus.', 'skillslot.', 'chat.', 'party.', 'buff.'}
 -- EV: emit depth and the hook registry (gear.events: declared custom events, listed for other mods and the docs).
 local EV = {depth = 0, declared = {}}

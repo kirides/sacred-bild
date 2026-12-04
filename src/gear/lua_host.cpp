@@ -1167,6 +1167,96 @@ LuaHost::Answer LuaHost::motionSelect(int type, int slot, uint32_t id, int& out)
     return answer;
 }
 
+LuaHost::Answer LuaHost::motionSpeed(int type, int slot, uint32_t id, float speed, float& factor)
+{
+    if (t_inLua)
+    {
+        return Answer::Busy;
+    }
+    std::unique_lock guard(g_running, std::try_to_lock);
+    if (!guard.owns_lock())
+    {
+        return Answer::Busy;
+    }
+    if (!g_lua || !g_started)
+    {
+        return Answer::None;
+    }
+    lua_State* L = g_lua;
+    lua_rawgeti(L, LUA_REGISTRYINDEX, g_kernelRef);
+    lua_getfield(L, -1, "motion_speed");
+    lua_remove(L, -2);
+    lua_pushnumber(L, type);
+    lua_pushnumber(L, slot);
+    lua_pushnumber(L, id);
+    lua_pushnumber(L, speed);
+    setBudget(kHookBudget);
+    t_inLua = true;
+    const int status = lua_pcall(L, 4, 1, 0);
+    t_inLua = false;
+    g_deadline = 0;
+    Answer answer = Answer::None;
+    if (status != 0)
+    {
+        const char* msg = lua_tostring(L, -1);
+        LOG("Lua: kernel.motion_speed failed: {}", msg ? msg : "(no message)");
+    }
+    else if (lua_isnumber(L, -1))
+    {
+        factor = static_cast<float>(lua_tonumber(L, -1));
+        answer = Answer::Value;
+    }
+    lua_pop(L, 1);
+    return answer;
+}
+
+LuaHost::Answer LuaHost::effectStart(uint32_t id, int effect, int source, float& value, float& seconds)
+{
+    if (t_inLua)
+    {
+        return Answer::Busy;
+    }
+    std::unique_lock guard(g_running, std::try_to_lock);
+    if (!guard.owns_lock())
+    {
+        return Answer::Busy;
+    }
+    if (!g_lua || !g_started)
+    {
+        return Answer::None;
+    }
+    lua_State* L = g_lua;
+    lua_rawgeti(L, LUA_REGISTRYINDEX, g_kernelRef);
+    lua_getfield(L, -1, "effect_start");
+    lua_remove(L, -2);
+    lua_pushnumber(L, id);
+    lua_pushnumber(L, effect);
+    lua_pushnumber(L, source);
+    lua_pushnumber(L, value);
+    lua_pushnumber(L, seconds);
+    setBudget(kHookBudget);
+    t_inLua = true;
+    const int status = lua_pcall(L, 5, 2, 0);
+    t_inLua = false;
+    g_deadline = 0;
+    Answer answer = Answer::None;
+    if (status != 0)
+    {
+        const char* msg = lua_tostring(L, -1);
+        LOG("Lua: kernel.effect_start failed: {}", msg ? msg : "(no message)");
+        lua_pop(L, 1);
+        return answer;
+    }
+    if (lua_isnumber(L, -2) && lua_isnumber(L, -1))
+    {
+        value = static_cast<float>(lua_tonumber(L, -2));
+        seconds = static_cast<float>(lua_tonumber(L, -1));
+        answer = Answer::Value;
+    }
+    lua_pop(L, 2);
+    return answer;
+}
+
 LuaHost::Answer LuaHost::damage(int damage, int victimType, int attackerType, int index, int victimId, int attackerId, int& out)
 {
     if (t_inLua)

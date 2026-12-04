@@ -259,6 +259,8 @@ GEAR = [
     # (+0x11A..+0x11E, 0x20 bytes each: +0 type, +0x14 value, +0x18 scale, +0x1C source) and works the values out again; the War Cry
     # art (0x514790) calls it for the caster and each follower (src/gear/world/world_lua.cpp, creature:add_effect).
     ('cStats_addEffect', 0x00582D50, 'func'),
+    # The network handler's call of addEffect (an effect another computer sent): `effect.start` leaves it alone.
+    ('netAddEffectCall', 0x007DE14F, 'code'),
     # cStats::removeEffect (thiscall (index), ret 4): takes one entry out of that list (creature:remove_effect).
     ('cStats_removeEffect', 0x0051CCD0, 'func'),
     # A text resource's new text (stdcall (id, wchar begin, end, capacity end), ret 0x10; takes the buffer, which it frees
