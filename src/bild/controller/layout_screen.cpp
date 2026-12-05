@@ -218,6 +218,7 @@ namespace
     }
 
     constexpr float kFaceSpread = 25.0f;
+    constexpr float kFaceRadius = 12.5f;
     constexpr float kPadY = 14.0f;     // the pad's own center below the panel's
 
     ImVec2 anchor(Style style, uint32_t button)
@@ -226,10 +227,10 @@ namespace
         ImVec2 a;
         switch (button)
         {
-        case Gamepad::LT: a = {-118, -140}; break;
-        case Gamepad::RT: a = {118, -140}; break;
-        case Gamepad::LB: a = {-128, -110}; break;
-        case Gamepad::RB: a = {128, -110}; break;
+        case Gamepad::LT: a = {-118, -152}; break;
+        case Gamepad::RT: a = {118, -152}; break;
+        case Gamepad::LB: a = {-150, -106}; break;
+        case Gamepad::RB: a = {150, -106}; break;
         case Gamepad::Back: a = p.back; break;
         case Gamepad::Start: a = p.start; break;
         case Gamepad::L3: a = p.leftStick; break;
@@ -238,10 +239,10 @@ namespace
         case Gamepad::Down: a = {p.dpad.x, p.dpad.y + 20}; break;
         case Gamepad::Left: a = {p.dpad.x - 20, p.dpad.y}; break;
         case Gamepad::Right: a = {p.dpad.x + 20, p.dpad.y}; break;
-        case Gamepad::Y: a = {p.face.x, p.face.y - kFaceSpread}; break;
-        case Gamepad::A: a = {p.face.x, p.face.y + kFaceSpread}; break;
-        case Gamepad::X: a = {p.face.x - kFaceSpread, p.face.y}; break;
-        default: a = {p.face.x + kFaceSpread, p.face.y}; break;
+        case Gamepad::Y: a = {p.face.x, p.face.y - kFaceSpread - kFaceRadius}; break;
+        case Gamepad::A: a = {p.face.x, p.face.y + kFaceSpread + kFaceRadius}; break;
+        case Gamepad::X: a = {p.face.x - kFaceSpread - kFaceRadius, p.face.y}; break;
+        default: a = {p.face.x + kFaceSpread + kFaceRadius, p.face.y}; break;
         }
         return {a.x, a.y + kPadY};
     }
@@ -260,9 +261,9 @@ namespace
             const uint32_t trigger = side < 0 ? Gamepad::LT : Gamepad::RT;
             const uint32_t shoulder = side < 0 ? Gamepad::LB : Gamepad::RB;
             v.box(side * 118 - 30, -152, side * 118 + 30, -122, 12.0f, fill(trigger), kGoldDim);
-            v.text(shortName(style, trigger), side * 118, -137, 13.0f, kText, 0.5f);
+            v.text(shortName(style, trigger), side * 118, -137, 13.0f, (held & trigger) ? kInk : kText, 0.5f);
             v.box(side * 118 - 46, -118, side * 118 + 46, -88, 11.0f, fill(shoulder), kGoldDim);
-            v.text(shortName(style, shoulder), side * 118, -106, 13.0f, kText, 0.5f);
+            v.text(shortName(style, shoulder), side * 118, -106, 13.0f, (held & shoulder) ? kInk : kText, 0.5f);
         }
 
         // The body: the right half's curves, mirrored for the left.
@@ -324,8 +325,8 @@ namespace
                  std::tuple{Gamepad::X, -1.0f, 0.0f}, std::tuple{Gamepad::B, 1.0f, 0.0f}})
         {
             const float x = p.face.x + dx * kFaceSpread, y = p.face.y + dy * kFaceSpread;
-            v.circle(x, y, 12.5f, fill(button), kGold);
-            faceMark(v, style, button, x, y, 12.5f, kText);
+            v.circle(x, y, kFaceRadius, fill(button), kGold);
+            faceMark(v, style, button, x, y, kFaceRadius, (held & button) ? kInk : kText);
         }
         for (const auto& [at, button] : {std::pair{p.back, Gamepad::Back}, std::pair{p.start, Gamepad::Start}})
         {
@@ -565,11 +566,16 @@ bool LayoutScreen::draw(const BindingList& bindings, bool radial)
         }
     }
 
-    v.text(radial ? "Radial menu: hold the left trigger, pick with a stick, let go. LB / RB turn its pages."
-                  : "The radial menu is off.",
-        0, 252, 14.0f, kTextDim, 0.5f);
-    v.text("In menus: left stick moves the cursor, D-pad jumps between buttons, A / X click, B goes back.", 0, 274,
-        14.0f, kTextDim, 0.5f);
+    const std::string wheel = radial
+        ? std::string("Radial menu: hold ") + shortName(style, Gamepad::LT) + ", pick with a stick, let go. " +
+            shortName(style, Gamepad::LB) + " / " + shortName(style, Gamepad::RB) + " turn its pages."
+        : std::string("The radial menu is off.");
+    const std::string menus = std::string("In menus: left stick moves the cursor, D-pad jumps between buttons, ") +
+        (style == Style::PlayStation ? std::string("Cross / Square click, Circle goes back.")
+                                     : std::string(shortName(style, Gamepad::A)) + " / " + shortName(style, Gamepad::X) +
+                                         " click, " + shortName(style, Gamepad::B) + " goes back.");
+    v.text(wheel.c_str(), 0, 252, 14.0f, kTextDim, 0.5f);
+    v.text(menus.c_str(), 0, 274, 14.0f, kTextDim, 0.5f);
 
     const char* hint = "close";
     const float hintWidth = 34.0f + v.textWidth(hint, 17.0f);

@@ -67,7 +67,7 @@ plain buttons and one for each modifier (**LB** / **RB** turn the pages, holding
 uses the labels of your pad (Xbox, PlayStation or Switch), lights up what you hold, and **B** closes it.
 
 Open it from the radial menu (hold **LT**, page *Menus*, **Controls**), from the Options' Controller page
-(**Show controller layout**, which shows the bindings as edited there), or give *Controller layout* a button of its own
+(**Y**, or **Show controller layout**; it shows the bindings as edited there), or give *Controller layout* a button of its own
 there. The game goes on while it is open from the radial menu. (Direct3D 9 and NVRHI backends.)
 
 ## Radial menu

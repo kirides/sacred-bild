@@ -1,3 +1,7 @@
+## v0.10.0 (2026-12-05)
+
+- New: Controller layout overlay: a drawing of your pad that shows what every button does with your current bindings, in Xbox, PlayStation or Switch labels. Open it from the radial menu (Menus, Controls) or with Y in the controller Options screen; B closes it.
+
 ## v0.9.0 (2026-12-03)
 
 - New: controller radial menu. Hold LT for a wheel of potions, weapon slots, combat art slots and menus; LB / RB turn its pages, a stick picks, letting go does it, B closes it. The LT combinations still work (`[Controller] Radial`).

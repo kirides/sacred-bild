@@ -471,15 +471,20 @@ namespace
         }
     }
 
+    void showLayout()
+    {
+        g_layout = true;
+        LayoutScreen::reset();
+        Overlay::setGamepadNavigation(false);
+    }
+
     void drawController()
     {
         ControllerOptions& o = g_pad;
         heading("Controller");
         if (ImGui::Button("Show controller layout"))
         {
-            g_layout = true;
-            LayoutScreen::reset();
-            Overlay::setGamepadNavigation(false);
+            showLayout();
         }
         ImGui::SetItemTooltip("A picture of the pad with what every button does.");
         const auto slider = [](const char* text, int& v, int lo, int hi, const char* format, const char* tip) {
@@ -627,6 +632,11 @@ namespace
         {
             g_selectTab = g_tab == 0 ? 1 : 0;
         }
+        if (pressed & Gamepad::Y)
+        {
+            showLayout();
+            return true;
+        }
         bool accept = (pressed & Gamepad::Start) != 0;
         bool cancel = (pressed & Gamepad::B) && !ImGui::IsAnyItemActive();
         if (!capturing && ImGui::IsKeyPressed(ImGuiKey_Escape, false))
@@ -672,7 +682,7 @@ namespace
         cancel |= ImGui::Button("Cancel", ImVec2(buttonWidth, 0.0f));
         ImGui::SetItemTooltip("B");
         ImGui::SetCursorPosY(ImGui::GetCursorPosY() - ImGui::GetFrameHeightWithSpacing());
-        ImGui::TextDisabled("LB / RB: page   Start: accept   B: cancel");
+        ImGui::TextDisabled("LB / RB: page   Y: layout   Start: accept   B: cancel");
         ImGui::End();
 
         if (capturing)
