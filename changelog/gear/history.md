@@ -1,3 +1,7 @@
+## v0.26.1 (2026-12-05)
+
+- Fixed: a companion could vanish in a fight with everything they wore and carried. A fallen companion who got health back while still down, for example by gaining a level, looked alive, was never helped up, and the game removed them about 25 seconds later. Fallen companions now stay down until they are helped up.
+
 ## v0.26.0 (2026-12-04)
 
 - New: mods can change how fast a hero plays an attack, cast or transformation, per combat art or spell (`motion.speed`).
