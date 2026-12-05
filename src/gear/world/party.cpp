@@ -733,6 +733,26 @@ namespace
     }
 }
 
+namespace
+{
+    // A companion in the engine's death state with health again (a level gained, a heal that lands late) looks alive to
+    // mods, so nothing revives it, and the engine still removes its body with all it carries. It stays at 0 until revived.
+    void keepFallenDead(uint32_t played)
+    {
+        for (uint32_t id = 1; id <= Party::kLastHeroId; ++id)
+        {
+            const uintptr_t o = id != played ? heroObject(id) : 0;
+            uint16_t action = 0;
+            int32_t health = 0;
+            if (o && sameOwnerAsLocal(o) && readAt(o, kAction, action) && action == 9 && readAt(o, kHealth, health) &&
+                health > 0 && writeAt(o, kHealth, int32_t{0}))
+            {
+                LOG("Party: fallen hero {} had {} health while dying: set back to 0", id, health);
+            }
+        }
+    }
+}
+
 void Party::install()
 {
     if (Addr::cCreature_motionFor)
@@ -766,6 +786,7 @@ void Party::frame()
     {
         return;
     }
+    keepFallenDead(World::localId());
     // The backpack page follows the local id (a load puts it back to 1; the UI may be rebuilt).
     static ULONGLONG nextTab = 0;
     const uint32_t localNow = World::localId();
