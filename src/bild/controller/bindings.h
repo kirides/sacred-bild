@@ -27,6 +27,7 @@ namespace Bindings
         PartyNext, PartyPrevious,   // PageDown / PageUp: the Companions mod plays the next / previous hero of the party
         TargetLock,     // locks the targeted enemy, or unlocks
         InteractNext, InteractPrevious,     // goes through the usable things around the hero; Primary then uses it
+        ControlLayout,  // SacredBild's overlay showing what every button does
         Count
     };
     constexpr int actionCount = static_cast<int>(Action::Count);

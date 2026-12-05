@@ -1,4 +1,5 @@
 #include "controller.h"
+#include "layout_screen.h"
 #include "aim_assist.h"
 #include "render/target_glow.h"
 #include "display/focus.h"
@@ -1124,6 +1125,10 @@ namespace
         {
             GearNav::postMenu();
         }
+        else if (action == Action::ControlLayout)
+        {
+            LayoutScreen::open();
+        }
         else if (const Bindings::Info& info = Bindings::info(action); info.vk)
         {
             pressKey(info, false, true);
@@ -1598,6 +1603,10 @@ void Controller::onFrame()
     if (pressed[static_cast<int>(Action::ModMenu)])
     {
         GearNav::postMenu();
+    }
+    if (pressed[static_cast<int>(Action::ControlLayout)])
+    {
+        LayoutScreen::open();
     }
     if (Gamepad::pressed() & Gamepad::Back)
     {

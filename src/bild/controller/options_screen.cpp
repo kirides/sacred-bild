@@ -3,6 +3,7 @@
 #include "game/language.h"
 #include "ui/ui_canvas.h"
 #include "bindings.h"
+#include "layout_screen.h"
 #include "gamepad.h"
 #include "input_mode.h"
 #include "overlay/overlay.h"
@@ -182,6 +183,7 @@ namespace
     int g_tab = 0;              // 0 game, 1 controller
     int g_selectTab = -1;       // switch to this tab next frame (LB / RB)
     bool g_first = true;
+    bool g_layout = false;      // the controller layout is up instead of the options
 
     // Waiting for a button to bind: until the buttons are up, then the first button pressed, with a second one
     // pressed while it is held making the first its modifier.
@@ -473,6 +475,13 @@ namespace
     {
         ControllerOptions& o = g_pad;
         heading("Controller");
+        if (ImGui::Button("Show controller layout"))
+        {
+            g_layout = true;
+            LayoutScreen::reset();
+            Overlay::setGamepadNavigation(false);
+        }
+        ImGui::SetItemTooltip("A picture of the pad with what every button does.");
         const auto slider = [](const char* text, int& v, int lo, int hi, const char* format, const char* tip) {
             ImGui::TextUnformatted(text);
             ImGui::SameLine(ImGui::GetContentRegionAvail().x * 0.4f);
@@ -597,6 +606,17 @@ namespace
             LOG("Controller: options screen closed (the game's window {})", window ? "closed" : "went away");
             return false;
         }
+        if (g_layout)
+        {
+            // With the bindings as edited here, accepted or not.
+            if (!LayoutScreen::draw(g_pad.bindings, g_pad.radial))
+            {
+                g_layout = false;
+                g_navCooldown = true;       // navigation returns once the buttons are up
+                g_selectTab = 1;
+            }
+            return true;
+        }
         updateCapture();
         ImGuiIO& io = ImGui::GetIO();
         const bool capturing = g_capture.action >= 0;
@@ -677,6 +697,7 @@ namespace
         g_tab = 0;
         g_selectTab = -1;
         g_first = true;
+        g_layout = false;
         g_capture = {};
         g_navCooldown = true;       // the button that opened the options is still down
         g_note.clear();
