@@ -131,6 +131,7 @@ set(DDRAW_SOURCES
   src/bild/controller/click_walk.cpp
   src/bild/display/zoom.cpp
   src/bild/controller/options_screen.cpp
+  src/bild/controller/layout_screen.cpp
   src/bild/controller/ui_nav.cpp
   src/bild/controller/gear_nav.cpp
   src/bild/ui/ui_state.cpp

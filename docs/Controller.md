@@ -60,12 +60,22 @@ the radial menu, see below):
 Unbound by default (give them a button on the Options' Controller page): *Next party hero* / *Previous party hero*
 (PageDown / PageUp: the Companions mod switches the hero you play), and a few window keys.
 
+## Controller layout
+
+An overlay with a drawing of the pad and, at every button, what it does with your current bindings: one page for the
+plain buttons and one for each modifier (**LB** / **RB** turn the pages, holding the modifier shows its page too). It
+uses the labels of your pad (Xbox, PlayStation or Switch), lights up what you hold, and **B** closes it.
+
+Open it from the radial menu (hold **LT**, page *Menus*, **Controls**), from the Options' Controller page
+(**Y**, or **Show controller layout**; it shows the bindings as edited there), or give *Controller layout* a button of its own
+there. The game goes on while it is open from the radial menu. (Direct3D 9 and NVRHI backends.)
+
 ## Radial menu
 
 `[Controller] Radial=1` (the default): hold **LT** and a wheel shows in the middle of the screen; the hero stops. The
 right stick (or the left) picks a slice, letting go of LT does it, **B** closes the wheel without doing anything and
 **LB** / **RB** turn its pages (it remembers the last): potions; weapon slots; combat art slots (selects the art);
-menus (mod menu, world map, options, overview map, cursor mode, collect all, inventory, log book).
+menus (mod menu, world map, options, overview map, cursor mode, collect all, inventory, log book, controller layout).
 
 The LT + button combinations of the table still work: press the button right after LT (the wheel shows after about a
 fifth of a second), or while the wheel is open for every button but B, LB and RB (their combinations, the mod menu on

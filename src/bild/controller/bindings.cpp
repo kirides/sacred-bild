@@ -64,6 +64,7 @@ namespace
         {"TargetLock", "Lock / unlock target", "Combat", 0, Press::Tap, plain(R3)},
         {"InteractNext", "Next usable thing", "Combat", 0, Press::Tap, plain(Right)},
         {"InteractPrevious", "Previous usable thing", "Combat", 0, Press::Tap, plain(Left)},
+        {"ControlLayout", "Controller layout", "Game", 0, Press::Tap, none},
     };
     static_assert(std::size(kInfo) == Bindings::actionCount);
 

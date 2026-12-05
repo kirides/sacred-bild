@@ -27,7 +27,7 @@ namespace
         {Action::Art4, "Art 4"}, {Action::Art5, "Art 5"}};
     constexpr Slot kMenus[] = {{Action::ModMenu, "Mods"}, {Action::WorldMap, "World map"}, {Action::Options, "Options"},
         {Action::Minimap, "Overview"}, {Action::Cursor, "Cursor"}, {Action::PickUpAll, "Collect"},
-        {Action::Inventory, "Inventory"}, {Action::LogBook, "Log book"}};
+        {Action::Inventory, "Inventory"}, {Action::LogBook, "Log book"}, {Action::ControlLayout, "Controls"}};
 
     struct Page
     {

@@ -3,6 +3,7 @@
 #include "game/language.h"
 #include "ui/ui_canvas.h"
 #include "bindings.h"
+#include "layout_screen.h"
 #include "gamepad.h"
 #include "input_mode.h"
 #include "overlay/overlay.h"
@@ -182,6 +183,7 @@ namespace
     int g_tab = 0;              // 0 game, 1 controller
     int g_selectTab = -1;       // switch to this tab next frame (LB / RB)
     bool g_first = true;
+    bool g_layout = false;      // the controller layout is up instead of the options
 
     // Waiting for a button to bind: until the buttons are up, then the first button pressed, with a second one
     // pressed while it is held making the first its modifier.
@@ -469,10 +471,22 @@ namespace
         }
     }
 
+    void showLayout()
+    {
+        g_layout = true;
+        LayoutScreen::reset();
+        Overlay::setGamepadNavigation(false);
+    }
+
     void drawController()
     {
         ControllerOptions& o = g_pad;
         heading("Controller");
+        if (ImGui::Button("Show controller layout"))
+        {
+            showLayout();
+        }
+        ImGui::SetItemTooltip("A picture of the pad with what every button does.");
         const auto slider = [](const char* text, int& v, int lo, int hi, const char* format, const char* tip) {
             ImGui::TextUnformatted(text);
             ImGui::SameLine(ImGui::GetContentRegionAvail().x * 0.4f);
@@ -597,6 +611,17 @@ namespace
             LOG("Controller: options screen closed (the game's window {})", window ? "closed" : "went away");
             return false;
         }
+        if (g_layout)
+        {
+            // With the bindings as edited here, accepted or not.
+            if (!LayoutScreen::draw(g_pad.bindings, g_pad.radial))
+            {
+                g_layout = false;
+                g_navCooldown = true;       // navigation returns once the buttons are up
+                g_selectTab = 1;
+            }
+            return true;
+        }
         updateCapture();
         ImGuiIO& io = ImGui::GetIO();
         const bool capturing = g_capture.action >= 0;
@@ -606,6 +631,11 @@ namespace
         if (pressed & (Gamepad::LB | Gamepad::RB))
         {
             g_selectTab = g_tab == 0 ? 1 : 0;
+        }
+        if (pressed & Gamepad::Y)
+        {
+            showLayout();
+            return true;
         }
         bool accept = (pressed & Gamepad::Start) != 0;
         bool cancel = (pressed & Gamepad::B) && !ImGui::IsAnyItemActive();
@@ -652,7 +682,7 @@ namespace
         cancel |= ImGui::Button("Cancel", ImVec2(buttonWidth, 0.0f));
         ImGui::SetItemTooltip("B");
         ImGui::SetCursorPosY(ImGui::GetCursorPosY() - ImGui::GetFrameHeightWithSpacing());
-        ImGui::TextDisabled("LB / RB: page   Start: accept   B: cancel");
+        ImGui::TextDisabled("LB / RB: page   Y: layout   Start: accept   B: cancel");
         ImGui::End();
 
         if (capturing)
@@ -677,6 +707,7 @@ namespace
         g_tab = 0;
         g_selectTab = -1;
         g_first = true;
+        g_layout = false;
         g_capture = {};
         g_navCooldown = true;       // the button that opened the options is still down
         g_note.clear();
