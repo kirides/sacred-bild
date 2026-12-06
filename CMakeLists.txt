@@ -322,6 +322,11 @@ if(SACREDGEAR)
 endif()
 
 # Which exes Sacred Gear may run in (src/core/host_guard.*): run hostguard_test.exe, exit code 0 = passed.
+# Picking the oldest record cache nodes (src/bild/perf/map_evict.h): run mapevict_test.exe, exit code 0 = passed.
+add_executable(mapevict_test tools/test/mapevict/mapevict_test.cpp)
+target_include_directories(mapevict_test PRIVATE src/bild)
+target_compile_options(mapevict_test PRIVATE ${COMMON_OPTIONS})
+
 add_executable(hostguard_test tools/test/hostguard/hostguard_test.cpp)
 target_link_libraries(hostguard_test PRIVATE sacred_core)
 target_compile_options(hostguard_test PRIVATE ${COMMON_OPTIONS})

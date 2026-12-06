@@ -369,6 +369,12 @@ AMD user-mode driver 12 %, DDrawCompat 10 %, ntdll 9 %, msvcrt 6 % (memcpy), d3d
   functions insert/evict; the constructor `0x6335F0` and `0x633E80` (unload) create/clear the maps.
   `RecordIndex` puts a `gtl::flat_hash_map` (id -> node) in front, behind a reader/writer lock; it is dropped
   whenever the map's head or size differs from what the index last saw (eviction, clear, new object).
+  The layer cache (`0x635FE0`, stamp at node +0x24) evicts one node per insert once it holds `limit` nodes (the
+  `cmp ecx, imm` that the resolution patch raises to 0x8000) by walking the whole tree for the oldest stamp: ~250 us
+  per miss at 32768 nodes (a player's profile on Wine: 30 % of the render thread near villages). The hook evicts the
+  oldest eighth in one walk (`map_evict.h`, the game's erase `0x63D910`, found through the call in the function) when
+  the next insert would reach the limit; ~1 us per miss, a ~1 ms walk every limit/8 misses. The function's code is
+  checked first (stamp read, limit compare, erase call), else the game evicts as before.
 - `0x66FA00`/`0x66FA10` wrap `WaitForSingleObject`/`ReleaseMutex` on kernel mutexes (~2 %).
 - Atlas pages are 8192 wide: with 4096 pages, ~1,100 batches per frame ended on a switch between pages (~430
   textures per frame do not fit one).

@@ -1,3 +1,7 @@
+## v0.10.1 (2026-12-06)
+
+- Fixed: The game slowing down after a few minutes of play, worst near villages: once the ground tile cache was full, every newly visible tile made the game search all 32768 entries for the oldest one (a quarter of a millisecond each, several times a frame). The oldest eighth is now cleared in one go, so a miss costs about a microsecond.
+
 ## v0.10.0 (2026-12-05)
 
 - New: Controller layout overlay: a drawing of your pad that shows what every button does with your current bindings, in Xbox, PlayStation or Switch labels. Open it from the radial menu (Menus, Controls) or with Y in the controller Options screen; B closes it.

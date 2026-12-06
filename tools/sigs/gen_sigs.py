@@ -145,6 +145,7 @@ SACRED = [
     ('layerRecordCache', 0x00635FE0, 'func'),
     ('recordCache', 0x00635E50, 'func'),
     ('recordMapFind', 0x00640410, 'func'),
+    ('recordMapErase', 0x0063D910, 'call', 0x00636138),    # layerRecordCache's eviction (map_cache.cpp); its own start is a short thunk
     ('g_recordStamp', 0x00CD7A50, 'data'),
     # the sound system's mutex
     ('cMutex_lock', 0x0066FA00, 'func'),

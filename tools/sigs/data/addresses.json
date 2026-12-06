@@ -1026,6 +1026,12 @@
    "451BBE74:sacredreborn.exe": "006404C0",
    "43146D12": "0063FEE0"
   },
+  "recordMapErase": {
+   "452F85C7": "0063D910",
+   "451BBE74": "0063DA10",
+   "451BBE74:sacredreborn.exe": "0063DA10",
+   "43146D12": "0063D530"
+  },
   "g_recordStamp": {
    "452F85C7": "00CD7A50",
    "451BBE74": "00CD59D0",

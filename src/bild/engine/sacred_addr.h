@@ -250,6 +250,8 @@ namespace Sacred::Addr
     inline Thiscall<LayerRecord*(cMapData* self, uint32_t id)> layerRecordCache{}; // ENG 00635FE0
     inline Thiscall<uint8_t*(cMapData* self, uint32_t id)> recordCache{}; // ENG 00635E50
     inline Thiscall<uint8_t*(RecordMap* map, const uint32_t* id)> recordMapFind{}; // ENG 00640410
+    // std::map::erase(iterator) on a RecordMap, as layerRecordCache calls it to evict (found through that call).
+    inline Thiscall<uint8_t*(RecordMap* map, uint8_t* node)> recordMapErase{};     // ENG 0063D910
     inline Global<uint32_t> g_recordStamp{};            // ENG 00CD7A50; the current time
 
     // The sound system's kernel mutex wrapper (sacred/sound.h).

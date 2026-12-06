@@ -172,6 +172,7 @@ static const Sig::Entry kAddressSigs[] = {
     {"layerRecordCache", "8B 44 24 04 83 EC 44 53 55 56 57 33 FF", 0, Sig::Take::Match, &Sacred::Addr::layerRecordCache}, // 00635FE0, 006360E0, 006360E0, 00635C00
     {"recordCache", "8B 44 24 04 81 EC A0 00 00 00 85 C0", 0, Sig::Take::Match, &Sacred::Addr::recordCache}, // 00635E50, 00635F50, 00635F50, 00635A70
     {"recordMapFind", "8B 01 56 57 8B 7C 24 0C 8B 48 04 8B D0 85 C9 74 15 8B 37 39 71 10 72 07", 0, Sig::Take::Match, &Sacred::Addr::recordMapFind}, // 00640410, 006404C0, 006404C0, 0063FEE0
+    {"recordMapErase", "8B CD 8B C4 89 30 E8 ?? ?? ?? ?? 8B 44 24 14 5F", 7, Sig::Take::Rel32, &Sacred::Addr::recordMapErase}, // 0063D910, 0063DA10, 0063DA10, 0063D530
     {"g_recordStamp", "8B 15 ?? ?? ?? ?? 5F 89 45 30 88 5D 02 88 5D 01", 2, Sig::Take::Abs32, &Sacred::Addr::g_recordStamp}, // 00CD7A50, 00CD59D0, 00CD59D0, 00CD58C8
     {"cMutex_lock", "8B 01 6A FF 50 FF 15 ?? ?? ?? ?? C3 90 90 90 90", 0, Sig::Take::Match, &Sacred::Addr::cMutex_lock}, // 0066FA00, 0066FCE0, 0066FCE0, 0066F720
     {"cMutex_unlock", "8B 01 50 FF 15 ?? ?? ?? ?? C3 90 90 90 90 90 90 56", 0, Sig::Take::Match, &Sacred::Addr::cMutex_unlock}, // 0066FA10, 0066FCF0, 0066FCF0, 0066F730
