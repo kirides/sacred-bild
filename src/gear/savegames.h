@@ -46,8 +46,9 @@ namespace Savegames
     // Deletes the savegame's file (as the savegame window's Delete does; its list is refreshed). False and `error`.
     bool remove(uint32_t slot, const char*& error);
 
-    // Loads the savegame (single player): closes the savegame window if it is open and posts the game's load
-    // message, as the window's Load does (0071CC90 command 6). False and `error` if not possible now.
+    // Loads the savegame as the window's Load does (0071CC90 command 6). Single player: closes the savegame window if
+    // it is open and posts the game's load message. Network game: a network savegame, only while the menus' savegame
+    // window is open (the create game screen's Load). False and `error` if not possible now.
     bool load(uint32_t slot, const char*& error);
 
     // The first number from 1 up whose file does not exist: the rule of the game's own "first free number" (0x619B80,

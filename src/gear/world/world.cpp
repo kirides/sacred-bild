@@ -330,6 +330,26 @@ bool World::networkGame()
            flag != 0;
 }
 
+bool World::networkSaveHost()
+{
+    uintptr_t net = 0;
+    uint8_t host = 0;
+    if (!networkGame() || !Addr::cNet_gameHasSavegames || !Addr::g_pNetPlayers ||
+        !safeCopy(&net, reinterpret_cast<const void*>(Addr::g_pNetPlayers.address), sizeof(net)) || !net ||
+        !safeCopy(&host, reinterpret_cast<const void*>(net + 1), 1) || !host)
+    {
+        return false;
+    }
+    __try
+    {
+        return Addr::cNet_gameHasSavegames(reinterpret_cast<void*>(net)) != 0;
+    }
+    __except (EXCEPTION_EXECUTE_HANDLER)
+    {
+        return false;
+    }
+}
+
 namespace
 {
     ULONGLONG g_netSince = 0;       // when a game entered through the Internet menu had its hero (0: not yet)

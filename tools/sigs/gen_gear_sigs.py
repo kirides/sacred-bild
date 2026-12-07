@@ -186,6 +186,10 @@ GEAR = [
     # savegame and refreshes the list, 10 refreshes the list, 0xC is its Back (closes it; in the menus the start
     # menu comes back).
     ('cUI_Savegame_command', 0x0071CC90, 'func'),
+    # A network game: the savegame window's own load of one (0x71C600, thiscall (window, kind 4, number), ret 8; its
+    # command 6 calls it), and whether the session's game keeps savegames (0x7DB230: the campaigns; no argument).
+    ('cUI_Savegame_netLoad', 0x0071C600, 'func'),
+    ('cNet_gameHasSavegames', 0x007DB230, 'func'),
     # cEngine::captureInternal (thiscall (engine, bool capture), ret 4): reads the back buffer into the engine's 128 x 96
     # savegame picture (engine +0x1A4; 0 frees it). Only the engine's quicksave / autosave events and the savegame
     # request's thumbnail flag call it, so Save::request takes the picture itself between the world and the UI.

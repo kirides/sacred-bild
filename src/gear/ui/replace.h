@@ -29,6 +29,9 @@ namespace Replace
     // Whether the window is open (visible) now.
     bool open(const std::string& name);
 
+    // Whether the window object `window` is hidden now: replaced by a mod, which draws its screen in its place.
+    bool hides(uintptr_t window);
+
     // Closes the window as its own Back / Esc does. False if it is not open or cannot be closed.
     bool close(const std::string& name);
 

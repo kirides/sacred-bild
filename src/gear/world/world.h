@@ -47,6 +47,10 @@ namespace World
     // 0x005D9F00 ...). Single player: 0.
     bool networkGame();
 
+    // Whether this is the host of a network game that keeps savegames (a campaign), as the game's own check before it
+    // opens its savegame window (0x0075ADB0). False in single player and if it cannot be read.
+    bool networkSaveHost();
+
     // The kind of game: single player, or a network game by how it was joined. The engine keeps two flag bytes in its
     // net object (`*g_pNetPlayers`, the one with the local hero id at +0x14): +0x3818 is set when the multiplayer menu's
     // Internet entries (Closed or Open) were used (the menu's mode 4 or 6, 007D8560), and +0x3819 when the game's

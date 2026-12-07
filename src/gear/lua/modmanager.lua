@@ -1437,6 +1437,7 @@ gear.on('draw', function(state)
     paste_shown = false
     if screen.open then return end
     local x, y, w, h = admin.text_focus()
+    if admin.modal_open() then x = nil end      -- a mod's modal screen: the box lies behind it, its keys are the screen's
     -- Ctrl+V into the focused box does what the Paste button does (not with AltGr, which is Ctrl+Alt; the key is polled every frame for its edge).
     -- The characters are typed once Ctrl is up: the game's box ignores characters while it sees Ctrl held.
     local v_pressed = ui.key_pressed('v')
@@ -1447,8 +1448,10 @@ gear.on('draw', function(state)
         paste_pending = false
         paste_clipboard()
     end
-    paste_shown = true
     local bh = math.max(12, math.min(h - 6, 22))
+    -- A mod's window over the spot: no button on top of it.
+    if admin.mod_ui_at(x + w - PASTE.pad - PASTE.icon_w / 2, y + h / 2) then return end
+    paste_shown = true
     local icon = paste_icon()
     if icon then
         local bx, by = x + w - PASTE.icon_w - PASTE.pad, y + math.floor((h - bh) / 2)
