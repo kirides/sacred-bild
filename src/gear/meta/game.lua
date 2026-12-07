@@ -5,8 +5,9 @@
 
 -- path gear.game
 --- Saving the game through the engine's own save request, the one the savegame window sends: the file is
---- `Save\GAME<slot>.PAK` (slot 0 is the quicksave; the game lists the savegames sorted by file name). Single player
---- only. A save is a request: the engine writes the file a moment later on its render thread, and the result comes as
+--- `Save\GAME<slot>.PAK` (slot 0 is the quicksave; the game lists the savegames sorted by file name). Single player;
+--- in a network game only `save` with `window = true` for the host and `load` from the create game screen (see
+--- `network_saves`). A save is a request: the engine writes the file a moment later on its render thread, and the result comes as
 --- the events `game.saved` and `game.save_failed`. Saves nobody asked this API for (the quicksave key, the savegame window, the game's own Auto-Save) come as `game.saved_other`. Slots 1 to 99 show as `GAME01` to `GAME99`; a mod that saves on
 --- its own should keep to slots the player does not use (the game's savegame window picks the first free number
 --- for manual saves).
@@ -122,9 +123,16 @@ function GearGame.saves() end
 ---@return integer? picture
 function GearGame.save_picture(slot) end
 
+--- true: this Sacred Gear saves and loads in network games the game's own way. `save` with `window = true` works for
+--- the host of a campaign (the game opens its savegame window only then), and `load` takes a network savegame while the
+--- load window of the create game screen is open. A Sacred Gear without this function refuses both.
+---@return boolean
+function GearGame.network_saves() end
+
 --- Loads a savegame, as the savegame window's Load does: in a single player game or from the menus (the open savegame
---- window closes). Refuses a savegame of another version or of a network game, and refuses in a network game and its
---- menus.
+--- window closes). Refuses a savegame of another version. A single player game takes no network savegame; a network
+--- game takes only a network savegame, and only while the load window of its create game screen is open (the game
+--- itself never loads one in the running game).
 ---@param slot integer
 ---@return boolean? ok
 ---@return string? error

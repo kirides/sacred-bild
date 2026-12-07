@@ -5,7 +5,8 @@
 // Saving the game as mods see it: the savegame window's own save request, sent to the engine with a slot number
 // (Save\GAMEnn.PAK, or GAMEnnnnn up to kMaxSlot; 0 is the quicksave, the game's list sorts by file name), the state it needs, and the result of
 // the write. The engine writes the file on its render thread a moment after the request; this module watches the
-// engine's flags for that and compares the file before and after. Single player only. Engine thread only (the Lua
+// engine's flags for that and compares the file before and after. Single player, and in a network game the savegame
+// window's own save for the player the game lets save (World::networkSaveHost). Engine thread only (the Lua
 // host's thread).
 namespace Save
 {

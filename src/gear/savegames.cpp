@@ -308,6 +308,20 @@ namespace
         }
     }
 
+    // The game's load of a network savegame (kind 4: a savegame number), on the window the player opened.
+    bool netLoad(uintptr_t window, uint32_t slot)
+    {
+        __try
+        {
+            Gear::Addr::cUI_Savegame_netLoad(reinterpret_cast<void*>(window), 4, slot);
+            return true;
+        }
+        __except (EXCEPTION_EXECUTE_HANDLER)
+        {
+            return false;
+        }
+    }
+
     bool safeWrite32(uintptr_t address, uint32_t value)
     {
         __try
@@ -500,11 +514,29 @@ bool Savegames::load(uint32_t slot, const char*& error)
     }
     const uintptr_t inGame = Replace::object("UI_WND_SAVEGAME"), inMenus = Replace::object("UI_MENU_LOADGAME");
     // In a network game (its menus too) the window picks what the network session loads; a single player load posted
-    // there breaks the session.
+    // there breaks the session. The game loads a network savegame only from its create game screen and lobby (the
+    // menus' window), never in the running game.
     if (World::networkGame())
     {
-        error = "only in a single player game";
-        return false;
+        if (!info.network)
+        {
+            error = "the savegame is of a single player game";
+            return false;
+        }
+        if (!inMenus || !Replace::open("UI_MENU_LOADGAME") || !Gear::Addr::cUI_Savegame_netLoad ||
+            !Gear::Addr::cUI_Control_clearFlags)
+        {
+            error = "a network game loads a savegame only from its create game screen";
+            return false;
+        }
+        hideWindow(inMenus);
+        if (!netLoad(inMenus, slot))
+        {
+            error = "the game could not load it";
+            return false;
+        }
+        LOG("Savegames: network load of GAME{:02}.PAK", slot);
+        return true;
     }
     if (info.network)
     {

@@ -1570,6 +1570,9 @@ local function make_env(mod)
         -- free_slot() -> the first slot from 1 whose file does not exist (the game's own rule for a new savegame), nil if all
         -- numbers up to 32766 are taken.
         free_slot = function() return native.save_free_slot() end,
+        -- Saving and loading work in a network game too, the game's own way (save with window = true; load from the
+        -- create game screen).
+        network_saves = function() return true end,
         -- reserve_slots(slots) -> nothing: the slots (numbers, at most 64) this mod writes to itself. free_slot and the game's
         -- own "new savegame" leave them alone even while their files do not exist yet. Replaces this mod's earlier list.
         reserve_slots = function(slots)

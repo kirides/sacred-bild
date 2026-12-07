@@ -223,6 +223,12 @@ namespace Gear::Addr
     // deletes the selected savegame's file and refreshes the list (10), 0xC is its Back button (hides the window; in
     // the menus it brings the start menu back).
     inline Sacred::Thiscall<void(void* window, uint32_t command)> cUI_Savegame_command{};
+    // ENG 0071C600: what that window's command 6 does in a network game (thiscall (window, kind 4, number), ret 8):
+    // from the create game screen the session starts with the savegame, from the lobby the others are told first.
+    inline Sacred::Thiscall<void(void* window, uint32_t kind, uint32_t number)> cUI_Savegame_netLoad{};
+    // ENG 007DB230: whether the network session's game keeps savegames (the campaigns; flags & 0x40010 of the game
+    // record at 0182EBF0). Reads globals only. The game opens its savegame window only then, and only for the host.
+    inline Sacred::Thiscall<uint8_t(void* net)> cNet_gameHasSavegames{};
     // ENG 00613670: cEngine::captureInternal (thiscall (engine, bool capture), ret 4): reads the back buffer into the
     // engine's 128 x 96 savegame picture (engine +0x1A4); SacredBild hands it the centered 1024x768 of a larger screen.
     inline Sacred::Thiscall<void(void* engine, uint32_t capture)> cEngine_captureInternal{};

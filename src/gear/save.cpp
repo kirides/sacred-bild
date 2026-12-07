@@ -186,7 +186,7 @@ bool Save::pending()
 }
 
 // The checks of blocked() but the windows': for a save from the savegame window (it is open then).
-static const char* blockedBesidesWindows();
+static const char* blockedBesidesWindows(bool fromWindow = false);
 
 const char* Save::blocked()
 {
@@ -210,13 +210,14 @@ const char* Save::blocked()
     return nullptr;
 }
 
-static const char* blockedBesidesWindows()
+static const char* blockedBesidesWindows(bool fromWindow)
 {
     if (!Save::available())
     {
         return "saving is not available (no game running or the engine was not found)";
     }
-    if (!singlePlayer())
+    // In a network game only through the game's own savegame window, which it opens for the host of a campaign.
+    if (!singlePlayer() && !(fromWindow && World::networkSaveHost()))
     {
         return "not a single player game";
     }
@@ -321,7 +322,7 @@ bool Save::request(uint32_t slot, const std::string& name, bool thumbnail, const
     const uintptr_t window = fromWindow ? Replace::object("UI_WND_SAVEGAME") : 0;
     if (fromWindow)
     {
-        if (const char* why = blockedBesidesWindows())
+        if (const char* why = blockedBesidesWindows(true))
         {
             error = why;
             return false;
