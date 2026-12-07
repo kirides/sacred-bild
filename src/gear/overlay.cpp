@@ -1847,6 +1847,27 @@ std::string Overlay::resolve(const std::string& path)
     return map(path.c_str(), mapped, false, false) ? mapped : path;
 }
 
+std::vector<std::string> Overlay::changers(const std::string& fileName)
+{
+    const std::string name = lower(fileName);
+    const auto matches = [&name](const std::string& path) {
+        return path == name || (path.size() > name.size() && path.compare(path.size() - name.size(), name.size(), name) == 0 &&
+                                path[path.size() - name.size() - 1] == '\\');
+    };
+    std::vector<std::string> out;
+    for (const ModRules& r : g_rules)
+    {
+        const auto has = [&matches](const auto& rules) {
+            return std::any_of(rules.begin(), rules.end(), [&matches](const auto& rule) { return matches(rule.first); });
+        };
+        if (has(r.files) || has(r.patches))
+        {
+            out.push_back(r.id);
+        }
+    }
+    return out;
+}
+
 bool Overlay::info(const std::string& id, size_t& files, std::string& saves)
 {
     for (const ModRules& r : g_rules)

@@ -2219,6 +2219,30 @@ function admin.text_focus()
 end
 function admin.type_text(text) return native.ui_type_text and native.ui_type_text(text) or 0 end
 
+-- admin.refused_join() -> {{file, mods = {mod name, ...}}, ...} once after a server refused this computer's join for
+-- different data files, else nil. `mods`: the mods here that change the file.
+function admin.refused_join()
+    local mask = native.mp_refused_files and native.mp_refused_files()
+    if not mask then return nil end
+    -- The data files by the bits of the refusal (netmsg.h). (In the function: the kernel's main chunk is at Lua's limit of locals.)
+    local names = {[0] = 'creature.pak', 'weapon.pak', 'items.pak'}
+    for i = 0, 15 do names[3 + i] = ('items%02d.pak'):format(i) end
+    for i, name in ipairs{'balance.bin', 'wpmod.bin', 'world.bin', 'world2.bin', 'wea.bin', 'world data'} do names[18 + i] = name end
+    local out = {}
+    for bit = 0, 24 do
+        if math.floor(mask / 2 ^ bit) % 2 == 1 then
+            local file = names[bit]
+            local mods = {}
+            for _, id in ipairs(native.overlay_changers and native.overlay_changers(file) or {}) do
+                local e = catalog[id]
+                mods[#mods + 1] = e and e.m.name and e.m.name ~= id and ('%s (%s)'):format(e.m.name, id) or id
+            end
+            out[#out + 1] = {file = file, mods = mods}
+        end
+    end
+    return #out > 0 and out or nil
+end
+
 function admin.modal(on)
     keys_blocked = on == true
     local e = catalog['gear-mods']

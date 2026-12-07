@@ -96,6 +96,9 @@ namespace Gear::Addr
     // ENG 0061CD00 ("SAVEHERO"): writes the hero file, cdecl (path) -> bool. A network game calls it through 0x7F38E0
     // (Save\HeroNN.pax: every 300 s from the receive loop, when the player leaves, at merchants); the network menu too.
     inline Sacred::Cdecl<uint8_t(const char* path)> heroSave{};
+    // ENG 007EB610: the network menu's error box, thiscall (net, reason, mask), ret 8. Reason 6: the server refused the
+    // join for different data files, `mask` has a bit for each (netmsg.cpp names them).
+    inline Sacred::Thiscall<void(void* net, uint32_t reason, uint32_t mask)> cNet_showError{};
     // ENG 007561E0 (cCommand_armaPlay::execute): the game's own load / new game command, fastcall (command), which posts
     // WM_APP + 2 to the game window. Command +4 (uint16): 1 load a savegame, 4 load a network hero file, else a new game
     // ("init"); +8 the savegame / hero number.

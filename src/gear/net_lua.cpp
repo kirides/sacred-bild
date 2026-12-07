@@ -256,6 +256,32 @@ namespace LuaNative
         return 1;
     }
 
+    // native.mp_refused_files() -> the bit mask of the data files of a join refused as incompatible, once | nil
+    int nativeMpRefusedFiles(lua_State* L)
+    {
+        if (const uint32_t mask = NetMsg::takeRefusedFiles())
+        {
+            lua_pushnumber(L, mask);
+            return 1;
+        }
+        lua_pushnil(L);
+        return 1;
+    }
+
+    // native.overlay_changers(file_name) -> {mod id, ...}: the mods with a file rule for it
+    int nativeOverlayChangers(lua_State* L)
+    {
+        const std::vector<std::string> ids = Overlay::changers(luaL_checkstring(L, 1));
+        lua_createtable(L, static_cast<int>(ids.size()), 0);
+        int i = 0;
+        for (const std::string& id : ids)
+        {
+            lua_pushlstring(L, id.data(), id.size());
+            lua_rawseti(L, -2, ++i);
+        }
+        return 1;
+    }
+
     // native.mp_mode() -> 'single' | 'lan' | 'open' | 'closed'
     int nativeMpMode(lua_State* L)
     {
@@ -419,6 +445,8 @@ namespace LuaNative
             {"mp_info", nativeMpInfo},
             {"mp_roster", nativeMpRoster},
             {"mp_mode", nativeMpMode},
+            {"mp_refused_files", nativeMpRefusedFiles},
+            {"overlay_changers", nativeOverlayChangers},
             {"hero_name", nativeHeroName},
             {"mp_take_frame", nativeMpTakeFrame},
             {"realm_get", nativeRealmGet},
