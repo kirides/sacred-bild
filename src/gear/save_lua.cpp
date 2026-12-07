@@ -150,6 +150,8 @@ namespace LuaNative
             lua_setfield(L, -2, "world_date");
             lua_pushboolean(L, s.picture);
             lua_setfield(L, -2, "picture");
+            lua_pushboolean(L, s.network);
+            lua_setfield(L, -2, "network");
             lua_rawseti(L, -2, ++i);
         }
         return 1;

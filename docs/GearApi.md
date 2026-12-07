@@ -3537,6 +3537,7 @@ The savegame being played.
 | `level` | `integer` | The hero's level, 0 if unknown. |
 | `version` | `integer` | The savegame format (0x1B for Sacred Gold). |
 | `compatible` | `boolean` | Whether this game can load it (`version` is 0x1B). |
+| `network` | `boolean` | Saved in a network game: the game loads it only when hosting one (`load` refuses it). |
 | `time` | `number` | When it was saved (unix seconds, from the time the game wrote into it); 0 in old savegames. |
 | `mtime` | `number` | The file's last write (unix seconds). |
 | `size` | `number` | Bytes. |
@@ -3558,7 +3559,7 @@ The savegame's picture (128 x 96, what the game captured when it was saved) as a
 
 #### `gear.game.load(slot) -> boolean?, string?`
 
-Loads a savegame, as the savegame window's Load does: in a single player game or from the menus (the open savegame window closes). Refuses a savegame of another version.
+Loads a savegame, as the savegame window's Load does: in a single player game or from the menus (the open savegame window closes). Refuses a savegame of another version or of a network game, and refuses in a network game and its menus.
 
 - `slot`: `integer`
 - returns `ok` `boolean?`

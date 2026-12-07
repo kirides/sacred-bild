@@ -3,6 +3,7 @@
 #include "overlay.h"
 #include "ui/replace.h"
 #include "save.h"
+#include "world/world.h"
 #include "ui/ui.h"
 #include "engine/gear_addr.h"
 #include "log.h"
@@ -25,7 +26,8 @@ namespace
     constexpr size_t kHeader = 0x100, kTableEntries = 0x100, kHeaderTime = 0x5C;
     constexpr int kPictureW = 128, kPictureH = 96;
     constexpr UINT kLoadMessage = 0x8002;       // WM_APP + 2: wParam 1 load, lParam the savegame number (007561E0)
-    constexpr uintptr_t kPlayersMulti = 4, kPlayersLocalHero = 0x14;
+    constexpr uintptr_t kPlayersLocalHero = 0x14;
+    constexpr size_t kHeaderKind = 0x2C;        // 1: a network game's savegame (the window lists them apart, 0071E950)
 
     std::wstring widen(const std::string& s)
     {
@@ -160,6 +162,9 @@ namespace
             return false;
         }
         info.version = header[3];
+        uint32_t kind = 0;
+        std::memcpy(&kind, header + kHeaderKind, 4);
+        info.network = kind == 1;
         int32_t t[8] = {};
         std::memcpy(t, header + kHeaderTime, sizeof(t));
         if (t[0] >= 1990 && t[0] < 3000 && t[1] >= 1 && t[1] <= 12 && t[2] >= 1 && t[2] <= 31)
@@ -494,14 +499,17 @@ bool Savegames::load(uint32_t slot, const char*& error)
         return false;
     }
     const uintptr_t inGame = Replace::object("UI_WND_SAVEGAME"), inMenus = Replace::object("UI_MENU_LOADGAME");
-    if (inGame && !inMenus)
+    // In a network game (its menus too) the window picks what the network session loads; a single player load posted
+    // there breaks the session.
+    if (World::networkGame())
     {
-        uint8_t multi = 1;
-        if (!safeRead(players + kPlayersMulti, &multi, 1) || multi != 0)
-        {
-            error = "only in a single player game";
-            return false;
-        }
+        error = "only in a single player game";
+        return false;
+    }
+    if (info.network)
+    {
+        error = "the savegame is of a network game";
+        return false;
     }
     if (!inGame && !inMenus)
     {
