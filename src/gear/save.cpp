@@ -18,7 +18,6 @@ namespace
 
     constexpr uintptr_t kEngineFlags = 0x54;    // dword: 0x40 / 0x80 save queued / being written, 0x200 load queued
     constexpr uint32_t kSaveBits = 0xC0, kBusyBits = 0x2C0;
-    constexpr uintptr_t kNetPlayersMulti = 4;   // byte at g_pNetPlayers + 4: 0 in single player
     constexpr size_t kNameMax = 60;             // the engine copies the name unbounded into 64 bytes (engine+0x6A)
 
     // The savegame window's event (0x24 bytes, built by the factory 0x8080A0): vtable, code 0xF, sub 2 (save).
@@ -147,22 +146,8 @@ namespace
         return g_engine && readU32(reinterpret_cast<uintptr_t>(g_engine) + kEngineFlags, flags);
     }
 
-    bool singlePlayer()
-    {
-        uint8_t* players = nullptr;
-        if (!A::g_pNetPlayers)
-        {
-            return false;
-        }
-        uint32_t p = 0;
-        if (!readU32(A::g_pNetPlayers, p) || !p)
-        {
-            return false;
-        }
-        players = reinterpret_cast<uint8_t*>(static_cast<uintptr_t>(p));
-        uint8_t multi = 1;
-        return readU8(reinterpret_cast<uintptr_t>(players) + kNetPlayersMulti, multi) && multi == 0;
-    }
+    // The game's own network flag (World::networkGame), not a byte of the players object: that one is 0 in LAN games.
+    bool singlePlayer() { return !World::networkGame(); }
 
     std::wstring pathOf(uint32_t slot)
     {

@@ -30,6 +30,7 @@ namespace Savegames
         uint64_t size = 0;
         std::string worldDate;      // the game world's date line ("Date[15/ 2/1370] Time[15.39]"), UTF-8
         bool picture = false;       // has a 128 x 96 picture
+        bool network = false;       // saved in a network game: the game loads it only when hosting one
     };
 
     // The folder the game reads its savegames from (no trailing backslash).

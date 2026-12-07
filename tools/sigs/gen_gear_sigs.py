@@ -94,6 +94,9 @@ GEAR = [
     # The hero file writer ("SAVEHERO", cdecl bool (path), the network game's Save\HeroNN.pax every 300 s, on leaving and
     # at merchants): Gear raises game.hero_saved after it.
     ('heroSave', 0x0061CD00, 'func'),
+    # The network menu's error box (thiscall (net, reason, mask), ret 8): reason 6 is "incompatible data" with one bit per
+    # file that differs from the server's. Gear tells which of this computer's mods change those files.
+    ('cNet_showError', 0x007EB610, 'func'),
     # cCommand_armaPlay::execute (fastcall (command), the game's own load / new game command): +4 the kind (1 load a savegame,
     # 4 load a network hero file, else "init", a new game), +8 the number; it posts WM_APP + 2 to the game window. Gear raises
     # savegame.load / savegame.new from it (gear.savegame, per savegame mod storage).

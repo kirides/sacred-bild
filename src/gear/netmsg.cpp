@@ -445,6 +445,19 @@ namespace
         LOG("NetMsg: id 0x{:X} size {} slot {} flags {} #{} payload {}", id, size, slot, flags, n, hex);
     }
 
+    std::atomic<uint32_t> g_refusedMask{0};
+    void(__fastcall* g_showError)(void* net, void* edx, uint32_t reason, uint32_t mask) = nullptr;
+
+    void __fastcall hookShowError(void* net, void* edx, uint32_t reason, uint32_t mask)
+    {
+        if (reason == 6 && mask)
+        {
+            g_refusedMask = mask;
+            LOG("NetMsg: the server refused the join: different data files (mask {:07X})", mask);
+        }
+        g_showError(net, edx, reason, mask);
+    }
+
     uint32_t __fastcall hookQueue(void* net, void* edx, uint32_t* message, uint8_t flush)
     {
         if (message)
@@ -460,8 +473,18 @@ bool NetMsg::heroFromServer() { return g_heroFromServer != 0; }
 void NetMsg::clearHeroFromServer() { g_heroFromServer = 0; }
 void NetMsg::setHeroFromServerForTest(bool on) { g_heroFromServer = on ? 1 : 0; }
 
+uint32_t NetMsg::takeRefusedFiles() { return g_refusedMask.exchange(0); }
+
 bool NetMsg::install()
 {
+    if (Gear::Addr::cNet_showError)
+    {
+        Patch::hook(g_showError, Gear::Addr::cNet_showError, hookShowError, "cNet_showError");
+    }
+    else
+    {
+        LOG("NetMsg: the network error box was not found: no note on refused joins");
+    }
     g_channel = installChannel();
     installHeroHook();
     if (const char* ops = std::getenv("GEAR_NETOPS"))

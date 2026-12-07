@@ -104,6 +104,7 @@ function GearGame.reserve_slots(slots) end
 ---@field level integer The hero's level, 0 if unknown.
 ---@field version integer The savegame format (0x1B for Sacred Gold).
 ---@field compatible boolean Whether this game can load it (`version` is 0x1B).
+---@field network boolean Saved in a network game: the game loads it only when hosting one (`load` refuses it).
 ---@field time number When it was saved (unix seconds, from the time the game wrote into it); 0 in old savegames.
 ---@field mtime number The file's last write (unix seconds).
 ---@field size number Bytes.
@@ -122,7 +123,8 @@ function GearGame.saves() end
 function GearGame.save_picture(slot) end
 
 --- Loads a savegame, as the savegame window's Load does: in a single player game or from the menus (the open savegame
---- window closes). Refuses a savegame of another version.
+--- window closes). Refuses a savegame of another version or of a network game, and refuses in a network game and its
+--- menus.
 ---@param slot integer
 ---@return boolean? ok
 ---@return string? error

@@ -19,6 +19,11 @@ namespace NetMsg
     // False if the send queue was not found (no kill events then).
     bool install();
 
+    // The data files of the last join the server refused as incompatible, once (0: none). Bits: 0 creature.pak,
+    // 1 weapon.pak, 2 items.pak, 3..18 items00..items15.pak, 19 balance.bin, 20 wpmod.bin, 21 world.bin, 22 world2.bin,
+    // 23 wea.bin, 24 the world data.
+    uint32_t takeRefusedFiles();
+
     struct Kill
     {
         uint32_t victim = 0;    // object id of the creature that died (read its type soon: it is retired later)

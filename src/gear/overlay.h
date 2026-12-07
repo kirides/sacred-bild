@@ -1,5 +1,6 @@
 #pragma once
 #include <string>
+#include <vector>
 
 // The file overlay: a mod's own data files served where the game opens the original ones, and a mod's own save
 // folder. Declared in `mods\<id>\overlay.txt`, one rule per line (`#` starts a comment):
@@ -32,6 +33,9 @@ namespace Overlay
 
     // How many times the game opened `path` (relative to the game folder) and got a mod's file; 0 if never.
     unsigned served(const std::string& path);
+
+    // The ids of the mods with a rule for a file of this name (any folder), e.g. "balance.bin".
+    std::vector<std::string> changers(const std::string& fileName);
 
     // The number of file rules and whether the saves are redirected, for the mod `id`.
     bool info(const std::string& id, size_t& files, std::string& saves);

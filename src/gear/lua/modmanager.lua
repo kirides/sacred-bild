@@ -1464,3 +1464,53 @@ gear.on('draw', function(state)
         paste_clipboard()
     end
 end)
+
+---------------------------------------------------------------------------------------------------------------
+-- A join the server refused for different data files: the game's box only names the files
+---------------------------------------------------------------------------------------------------------------
+local refused               -- the lines of the note while it is shown, else nil
+local NOTE_W, NOTE_LINE = 700, 17
+
+local function refused_lines(files)
+    local lines = {}
+    local unchanged = {}
+    for _, f in ipairs(files) do
+        if #f.mods > 0 then
+            lines[#lines + 1] = ('%s: changed on this computer by %s.'):format(f.file, table.concat(f.mods, ', '))
+        else
+            unchanged[#unchanged + 1] = f.file
+        end
+    end
+    local changed = #lines > 0
+    if #unchanged > 0 then
+        lines[#lines + 1] = ('%s: no mod on this computer changes %s, so the host has a changed copy (ask which mods are on there) '
+            .. 'or the game versions differ.'):format(table.concat(unchanged, ', '), #unchanged > 1 and 'them' or 'it')
+    end
+    if changed then
+        lines[#lines + 1] = 'The host and every player need the same mods with the same settings. Otherwise switch these mods off '
+            .. 'under Mods and restart the game.'
+    end
+    return lines
+end
+
+gear.on('draw', function(state)
+    local files = admin.refused_join and admin.refused_join()
+    if files then
+        refused = refused_lines(files)
+        for _, line in ipairs(refused) do gear.log('join refused: ' .. line) end
+    end
+    if not refused then return end
+    if type(state) ~= 'table' or state.mode == 'game' then refused = nil return end
+    if screen.open then return end
+    local rows = {}
+    for _, line in ipairs(refused) do
+        for _, part in ipairs((ui.text_wrap(line, NOTE_W - 24, {size = 13}))) do rows[#rows + 1] = part end
+    end
+    local l, t, r = ui.screen()
+    local x, y, h = math.floor((l + r - NOTE_W) / 2), t + 12, 64 + #rows * NOTE_LINE
+    ui.rect(x - 1, y - 1, NOTE_W + 2, h + 2, 0xFF806040, LAYER)
+    ui.rect(x, y, NOTE_W, h, 0xF0101018, LAYER)
+    ui.text('Why the host refused to let you join', x + 12, y + 8, {layer = 'top', size = 15, bold = true})
+    for i, row in ipairs(rows) do ui.text(row, x + 12, y + 14 + i * NOTE_LINE, {layer = 'top', size = 13}) end
+    if ui.button('refused_close', x + NOTE_W - 92, y + h - 30, 80, 22, 'Close', LAYER) then refused = nil end
+end)
