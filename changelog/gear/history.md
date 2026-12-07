@@ -1,3 +1,9 @@
+## v0.27.0 (2026-12-07)
+
+- Fixed: in LAN and Internet games a mod could still save a single player savegame, or load one into the running session. The check missed network games; mods can now do neither there, in the game or in the menus.
+- Fixed: mods can tell network savegames apart, and cannot load one into a single player game.
+- New: when a host refuses your join because of different data files (such as balance.bin), a note above the game's message names the mods on your computer that change each file, or says that none of them does. It cannot see which mods the host uses.
+
 ## v0.26.1 (2026-12-05)
 
 - Fixed: a companion could vanish in a fight with everything they wore and carried. A fallen companion who got health back while still down, for example by gaining a level, looked alive, was never helped up, and the game removed them about 25 seconds later. Fallen companions now stay down until they are helped up.
