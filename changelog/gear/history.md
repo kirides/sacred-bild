@@ -1,3 +1,8 @@
+## v0.28.0 (2026-12-07)
+
+- New: mods can save and load in LAN and Internet campaigns the way the game does it: the host saves through the savegame window and loads a network savegame from the create game screen (`gear.game.network_saves`).
+- Fixed: the Paste button of a game text box no longer shows through a mod's screen that covers the box, and Ctrl+V no longer types into a box in a window a mod replaces.
+
 ## v0.27.0 (2026-12-07)
 
 - Fixed: in LAN and Internet games a mod could still save a single player savegame, or load one into the running session. The check missed network games; mods can now do neither there, in the game or in the menus.
