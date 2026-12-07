@@ -288,6 +288,11 @@ bool Replace::known(const std::string& name)
     return target(name, t);
 }
 
+bool Replace::hides(uintptr_t window)
+{
+    return window && hidden(window);
+}
+
 uintptr_t Replace::object(const std::string& name)
 {
     Target t;

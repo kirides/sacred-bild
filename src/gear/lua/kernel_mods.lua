@@ -2221,6 +2221,17 @@ function admin.text_focus()
     return native.ui_text_focus()       -- (not `a and f()`: that would cut the four results to one)
 end
 function admin.type_text(text) return native.ui_type_text and native.ui_type_text(text) or 0 end
+-- Whether a mod's screen lies over the game's interface, so what Gear adds to a game control (the Paste button) must not
+-- show through it. admin.modal_open(): a modal document. admin.mod_ui_at(x, y): a mod's widget or window at the point
+-- (as drawn in the last frame; Gear's own do not count).
+function admin.modal_open() return uis.modal ~= nil end
+function admin.mod_ui_at(x, y)
+    for i = 1, ui_prev_regions.n do
+        local r = ui_prev_regions[i]
+        if r.mod ~= 'gear-mods' and x >= r.x and y >= r.y and x < r.x + r.w and y < r.y + r.h then return true end
+    end
+    return false
+end
 
 -- admin.refused_join() -> {{file, mods = {mod name, ...}}, ...} once after a server refused this computer's join for
 -- different data files, else nil. `mods`: the mods here that change the file.

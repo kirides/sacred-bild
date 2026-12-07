@@ -4,6 +4,7 @@
 #include "bild_gfx.h"
 #include "save.h"
 #include "ui.h"
+#include "replace.h"
 #include "items/itemicon.h"
 #include "text.h"
 #include "automation.h"
@@ -2697,6 +2698,10 @@ namespace
         if (!visible(owner))
         {
             return false;           // the game leaves the focus on the box of a window that was closed
+        }
+        if (Replace::hides(owner))
+        {
+            return false;           // not drawn: a mod's screen is in the window's place
         }
         if (savegame)
         {
