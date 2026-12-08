@@ -170,6 +170,7 @@ set(DDRAW_SOURCES
   src/bild/net/address.cpp
   src/bild/net/adapters.cpp
   src/bild/net/connection.cpp
+  src/bild/net/object_refs.cpp
   src/bild/net/lan_client.cpp
   src/bild/net/lan_protocol.cpp
   src/bild/net/lan_server.cpp

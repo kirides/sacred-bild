@@ -691,6 +691,7 @@ games is the game's own code on top of Winsock:
   `NETWORK_IP_ADDRESS` if it is one of them. `detectLocalIps` reads the IP address table through SNMP
   (`inetmib1.dll`) and keeps at most **three** addresses (skipping 0, 127.x and x.x.x.254/255); without SNMP it
   falls back to `gethostbyname`, one address. sacred.exe has the same code (`0x804A60`, table at `0x182ECF0`).
+- **Object refs** (network games): the server hands out object ids in blocks (message 0x153, 1000 each). `cObjectManager` allocate (`0x5FAFE0`) with none free asks once (`0x600E20`), then loops on the message pump (`0x7E4390`) and the free slot getter (`0x600AA0`). The pump polls the connection only while `cNetPlayers+0x2A` is set (`+4`: a request is out; the reply clears both), which a request from the allocation does not set: a vanilla hang when a big world uses most of a block's ids and a hero with many items loads. `net/object_refs.cpp` redirects that pump call (`0x5FB28F`) to set the flag and to ask again if no request is out.
 - **Wire format** (`CompressMemory` / `UncompressMemory` `0x801580`): u32 header = payload size, bit 27 set if
   not compressed. Payloads under 0x50 bytes are XOR-chained (`plain = (prevCipher + 0xB5D6C7A3) ^ cipher`,
   seeded with the size, the last size % 4 bytes raw), larger ones zlib. The receiver accepts both for any size.

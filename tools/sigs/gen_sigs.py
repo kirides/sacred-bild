@@ -158,6 +158,9 @@ SACRED = [
     # network
     ('g_pGameClient', 0x0182EBF0, 'data'),
     ('initNetworkNagleTest', 0x007D310E, 'code'),
+    # the wait for free object refs in cObjectManager::allocate (object_refs.cpp)
+    ('objectRefWaitPumpCall', 0x005FB28F, 'code'),
+    ('cObjectManager_requestRefs', 0x00600E20, 'call', 0x005FB269),
     # language files (language.cpp)
     ('cTextTable_load', 0x0080E680, 'func'),
     ('textTableAllocCall', 0x0080E6F0, 'code'),
