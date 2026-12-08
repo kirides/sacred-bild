@@ -35,11 +35,11 @@ namespace DDrawRhi
         // (nothing drawn) if the state needs what the ground mode doesn't do.
         bool drawGround(nvrhi::IBuffer* buffer, uint32_t firstQuad, uint32_t quads, float scale, float offsetX,
             float offsetY, float z);
-        // GpuSkin's pieces (skin.h): `vertexCount` DDraw9::Skin::Vertex of `vertices`, the triangle list at `firstIndex`
+        // GpuSkin's pieces (skin.h): `vertexCount` DDraw9::Skin::Vertex of `vertices` from `firstVertex` on, the triangle list at `firstIndex`
         // of `indices`, skinned by `draw`'s palette and lit with the current state. False (nothing drawn: the caller
         // skins on the CPU) if the state needs what the skinning mode doesn't do.
-        bool drawSkinned(nvrhi::IBuffer* vertices, uint32_t vertexCount, nvrhi::IBuffer* indices, uint32_t firstIndex,
-            uint32_t indexCount, const DDraw9::Skin::Draw& draw);
+        bool drawSkinned(nvrhi::IBuffer* vertices, uint32_t firstVertex, uint32_t vertexCount, nvrhi::IBuffer* indices,
+            uint32_t firstIndex, uint32_t indexCount, const DDraw9::Skin::Draw& draw);
 
         // The world view's own target (world.h): draws go into a color and depth target `scale` times the render
         // target's size until endWorld, which scales it down into the render target.

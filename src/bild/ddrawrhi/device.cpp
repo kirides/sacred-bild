@@ -169,6 +169,21 @@ namespace DDrawRhi
 
         Shared* g_shared = nullptr;
 
+        // Vertex and index data is drawn from buffers bound at their start: draws differ in base vertex and start index,
+        // not in bindings. Slot 0, the vertices; slot 1, the values for missing elements.
+        void bindBuffers(nvrhi::GraphicsState& state, nvrhi::IBuffer* vertices, nvrhi::IBuffer* indices, uint64_t vertexOffset = 0)
+        {
+            state.vertexBuffers = {
+                nvrhi::VertexBufferBinding().setBuffer(vertices).setSlot(0).setOffset(vertexOffset),
+                nvrhi::VertexBufferBinding().setBuffer(Context::vertexDefaults()).setSlot(1).setOffset(0),
+            };
+            state.indexBuffer = nvrhi::IndexBufferBinding();
+            if (indices)
+            {
+                state.indexBuffer.setBuffer(indices).setFormat(nvrhi::Format::R16_UINT).setOffset(0);
+            }
+        }
+
         // Context::forget: binding sets that hold a texture going away.
         void forgetTexture(nvrhi::ITexture* texture)
         {
@@ -1200,20 +1215,18 @@ namespace DDrawRhi
         Context::Upload vertices{}, idx{};
         const uint32_t vertexBytes = static_cast<uint32_t>(m_pending.vertices.size());
         const uint32_t indexBytes = static_cast<uint32_t>((m_pending.indices.size() * sizeof(WORD) + 3) & ~size_t(3));
-        if (m_pending.epoch == Context::epoch() && Context::upload(vertexBytes, vertices) && Context::upload(indexBytes, idx))
+        if (m_pending.epoch == Context::epoch() && Context::upload(vertexBytes, vertices, m_pending.stride) &&
+            Context::upload(indexBytes, idx, sizeof(WORD)))
         {
             std::memcpy(vertices.data, m_pending.vertices.data(), vertexBytes);
             std::memcpy(idx.data, m_pending.indices.data(), m_pending.indices.size() * sizeof(WORD));
             // The held state gets its buffers (it is made again when the next draws are held).
             nvrhi::GraphicsState& state = m_pending.state;
-            state.vertexBuffers = {
-                nvrhi::VertexBufferBinding().setBuffer(vertices.buffer).setSlot(0).setOffset(vertices.offset),
-                nvrhi::VertexBufferBinding().setBuffer(Context::vertexDefaults()).setSlot(1).setOffset(0),
-            };
-            state.indexBuffer = nvrhi::IndexBufferBinding().setBuffer(idx.buffer).setFormat(nvrhi::Format::R16_UINT).setOffset(idx.offset);
+            bindBuffers(state, vertices.buffer, idx.buffer);
             cmd->setGraphicsState(state);
             cmd->setPushConstants(m_pending.words.data(), sizeof(DrawWords));
-            cmd->drawIndexed(nvrhi::DrawArguments().setVertexCount(static_cast<uint32_t>(m_pending.indices.size())));
+            cmd->drawIndexed(nvrhi::DrawArguments().setVertexCount(static_cast<uint32_t>(m_pending.indices.size()))
+                .setStartIndexLocation(idx.offset / sizeof(WORD)).setStartVertexLocation(vertices.offset / m_pending.stride));
         }
         m_pending.vertices.clear();
         m_pending.indices.clear();
@@ -1360,13 +1373,13 @@ namespace DDrawRhi
 
         Context::Upload vertices, idx = {};
         const uint32_t vertexBytes = source.count * source.stride;
-        if (!Context::upload(vertexBytes, vertices))
+        if (!Context::upload(vertexBytes, vertices, source.stride))
         {
             unsupported("draws larger than the upload ring");
             return D3D_OK;
         }
         std::memcpy(vertices.data, source.data, vertexBytes);
-        if (indices && !Context::upload(indexCount * sizeof(WORD), idx))
+        if (indices && !Context::upload(indexCount * sizeof(WORD), idx, sizeof(WORD)))
         {
             return D3D_OK;
         }
@@ -1380,24 +1393,18 @@ namespace DDrawRhi
         {
             return D3D_OK;
         }
-        state.vertexBuffers = {
-            nvrhi::VertexBufferBinding().setBuffer(vertices.buffer).setSlot(0).setOffset(vertices.offset),
-            nvrhi::VertexBufferBinding().setBuffer(Context::vertexDefaults()).setSlot(1).setOffset(0),
-        };
-        if (indices)
-        {
-            state.indexBuffer = nvrhi::IndexBufferBinding().setBuffer(idx.buffer).setFormat(nvrhi::Format::R16_UINT).setOffset(idx.offset);
-        }
+        bindBuffers(state, vertices.buffer, indices ? idx.buffer : nullptr);
         cmd->setGraphicsState(state);
         const DrawWords words = drawWords();
         cmd->setPushConstants(words.data(), sizeof(words));
         if (indices)
         {
-            cmd->drawIndexed(nvrhi::DrawArguments().setVertexCount(indexCount));
+            cmd->drawIndexed(nvrhi::DrawArguments().setVertexCount(indexCount).setStartIndexLocation(idx.offset / sizeof(WORD))
+                .setStartVertexLocation(vertices.offset / source.stride));
         }
         else
         {
-            cmd->draw(nvrhi::DrawArguments().setVertexCount(source.count));
+            cmd->draw(nvrhi::DrawArguments().setVertexCount(source.count).setStartVertexLocation(vertices.offset / source.stride));
         }
         return D3D_OK;
     }
@@ -1514,24 +1521,20 @@ namespace DDrawRhi
             return true;
         }
         const DrawWords words = drawWords();
-        state.indexBuffer = nvrhi::IndexBufferBinding().setBuffer(g_shared->quadIndices).setFormat(nvrhi::Format::R16_UINT);
         for (uint32_t done = 0; done < quads;)
         {
             const uint32_t n = std::min(quads - done, kQuadsPerDraw);
-            state.vertexBuffers = {
-                nvrhi::VertexBufferBinding().setBuffer(buffer).setSlot(0).setOffset(uint64_t(firstQuad + done) * 4 * kGroundStride),
-                nvrhi::VertexBufferBinding().setBuffer(Context::vertexDefaults()).setSlot(1).setOffset(0),
-            };
+            bindBuffers(state, buffer, g_shared->quadIndices);
             cmd->setGraphicsState(state);
             cmd->setPushConstants(words.data(), sizeof(words));
-            cmd->drawIndexed(nvrhi::DrawArguments().setVertexCount(n * 6));
+            cmd->drawIndexed(nvrhi::DrawArguments().setVertexCount(n * 6).setStartVertexLocation((firstQuad + done) * 4));
             done += n;
         }
         return true;
     }
 
-    bool Device::drawSkinned(nvrhi::IBuffer* vertices, uint32_t vertexCount, nvrhi::IBuffer* indices, uint32_t firstIndex,
-        uint32_t indexCount, const DDraw9::Skin::Draw& draw)
+    bool Device::drawSkinned(nvrhi::IBuffer* vertices, uint32_t firstVertex, uint32_t vertexCount, nvrhi::IBuffer* indices,
+        uint32_t firstIndex, uint32_t indexCount, const DDraw9::Skin::Draw& draw)
     {
         std::scoped_lock lock(m_lock);
         if (!m_target || !vertices || !indices || !draw.palette || draw.bones == 0 || draw.bones > DDraw9::Skin::kMaxBones ||
@@ -1641,20 +1644,18 @@ namespace DDrawRhi
         {
             return true;
         }
-        state.vertexBuffers = {
-            nvrhi::VertexBufferBinding().setBuffer(vertices).setSlot(0).setOffset(0),
-            nvrhi::VertexBufferBinding().setBuffer(Context::vertexDefaults()).setSlot(1).setOffset(0),
-        };
+        // The color stream (slot 2) is indexed like the vertices and starts at this draw's data, so with one the mesh is
+        // bound at its own start too; without, the arena is bound at its start and the base vertex names the mesh.
+        bindBuffers(state, vertices, indices, stream ? uint64_t(firstVertex) * kSkinStride : 0);
         if (stream)
         {
             state.vertexBuffers.push_back(nvrhi::VertexBufferBinding().setBuffer(colors.buffer).setSlot(2).setOffset(colors.offset));
         }
-        state.indexBuffer = nvrhi::IndexBufferBinding().setBuffer(indices).setFormat(nvrhi::Format::R16_UINT)
-            .setOffset(uint64_t(firstIndex) * sizeof(WORD));
         cmd->setGraphicsState(state);
         const DrawWords words = drawWords();
         cmd->setPushConstants(words.data(), sizeof(words));
-        cmd->drawIndexed(nvrhi::DrawArguments().setVertexCount(indexCount));
+        cmd->drawIndexed(nvrhi::DrawArguments().setVertexCount(indexCount).setStartIndexLocation(firstIndex)
+            .setStartVertexLocation(stream ? 0 : firstVertex));
         return true;
     }
 

@@ -1194,7 +1194,7 @@ namespace DDrawRhi
             return g_ring;
         }
 
-        bool upload(uint32_t bytes, Upload& out)
+        bool upload(uint32_t bytes, Upload& out, uint32_t element)
         {
             bytes = (bytes + 15) & ~15u;
             if (!g_ringData || bytes > kRingSize)
@@ -1204,6 +1204,12 @@ namespace DDrawRhi
             for (;;)
             {
                 uint64_t pos = g_head;
+                if (element > 1)
+                {
+                    // The offset in the buffer, not the position, must be a whole number of elements.
+                    const uint32_t over = static_cast<uint32_t>(pos % kRingSize) % element;
+                    pos += over ? element - over : 0;
+                }
                 if (pos % kRingSize + bytes > kRingSize)
                 {
                     pos += kRingSize - pos % kRingSize;     // never split: start the next lap

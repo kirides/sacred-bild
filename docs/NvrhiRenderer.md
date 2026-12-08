@@ -498,3 +498,16 @@ best effort; a take-over pass whose addresses are not found in ReBorn turns itse
   means anything): PresentMon shows "Hardware Composed: Independent Flip" for every setting, also without exclusive mode, and MsUntilDisplayed is 1.8-2.2 ms in all of them. So exclusive
   mode, mailbox, FIFO relaxed and FIFO latest ready gain nothing on Windows 11 with a 360 Hz display; Windows 10 (where windowed flip-model presents are composed) was not available. Present pacing
   with VSync on: 156 fps, 99th percentile 19 ms and half the frames "Composed: Flip" in one run, 208 fps with exclusive mode in another: not worth it on a fast display. AMD Anti-Lag: 154 fps with VSync on, no latency gain.
+- 2026-12-08: cheaper draws, after GD3D11's rules (draw-only calls, one big buffer, no per-draw constant buffers). No volatile
+  constant buffers: each draw's blocks go into the upload ring, read as a StructuredBuffer, and 32 bytes of push constants
+  say where (`ff.hlsl` `DrawConstants`). Vertex and index data stay bound at offset 0 (the ring, the skinned meshes' shared
+  arenas); draws are placed by start vertex, start index and base vertex. NVRHI's D3D12 backend then needed a fix: it kept the
+  old vertex stride when only the pipeline changed (third_party/README.md). The command stream no longer grows a std::vector.
+  RX 7900 XTX, 1600x900, uncapped, render thread's replay time, before -> after: zoom 2.5 D3D12 0.55 -> 0.35 ms (533 draws),
+  Vulkan 0.72 -> 0.44 ms; normal zoom 0.16-0.23 -> 0.11-0.16 ms. GPU time at zoom 2.5 down 7-17 %, frame rate up 1-4 % there
+  (the game thread limits the frame). D3D12 debug layer and Vulkan validation clean. Not measured on the 680M.
+- 2026-12-08, tried and not taken: the per-draw record as a per-instance vertex stream picked by StartInstanceLocation (no push
+  constants). Replay time was about the same or a little lower (0.33 against 0.35 ms), GPU time up to a third higher: the pixel shader's
+  state then arrives as flat varyings and its switches are no longer uniform. ExecuteIndirect: only 1-7 % of draws share
+  pipeline, textures, viewport and buffers with the draw before, so it would need bindless textures first, and about 180
+  pipeline changes among 525 draws would still limit it.

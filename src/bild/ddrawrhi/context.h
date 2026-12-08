@@ -105,7 +105,9 @@ namespace DDrawRhi
             uint32_t offset;
             uint8_t* data;
         };
-        bool upload(uint32_t bytes, Upload& out);
+        // The offset is a multiple of `element` (16 unless given, what the constant blocks need), so a draw can name the
+        // data by an element index (base vertex, start index) with the ring bound once at its start.
+        bool upload(uint32_t bytes, Upload& out, uint32_t element = 16);
         // The ring's buffer (also a structured buffer of 16-byte elements: the draws' constant blocks).
         nvrhi::IBuffer* uploadRing();
 

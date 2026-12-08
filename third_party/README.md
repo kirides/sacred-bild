@@ -83,3 +83,9 @@ Vulkan backend: in 32-bit builds Vulkan's non-dispatchable handles (`VkImage`, `
   binding set is updated (and its resources put back into their shader-resource state), as the Vulkan backend does;
   upstream only re-applied the states of sets that changed, so a texture rewritten between two draws with the same
   bindings was sampled in COPY_DEST.
+
+### Vertex stride (`// sacred-bild: vertex stride`)
+
+- `d3d12-graphics.cpp` `setGraphicsState`: the vertex buffer views are also set again when the new pipeline has another
+  input layout. Their stride comes from the layout, and upstream kept the old one while the same buffers stayed bound,
+  which the renderer does (one buffer at offset 0 for several vertex formats). Vulkan keeps the stride in the pipeline.

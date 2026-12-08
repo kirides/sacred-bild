@@ -6,9 +6,9 @@
 struct IDirect3DDevice7;
 
 // GpuSkin on the NVRHI backend: the same calls as DDraw9::Skin (ddraw9/skin.h), which forwards them here when the device
-// is DDrawRhi's. A mesh's bind-pose vertices live in a device-local vertex buffer, its pieces' triangle lists in shared
-// index arenas; a draw goes through the fixed-function shader's skinning mode (shaders/ff.hlsl) with the bone palette in
-// a constant buffer of its own.
+// is DDrawRhi's. Meshes' bind-pose vertices and their pieces' triangle lists live in shared
+// vertex and index arenas; a draw goes through the fixed-function shader's skinning mode (shaders/ff.hlsl) with the bone palette in
+// the upload ring.
 namespace DDrawRhi::Skin
 {
     struct Mesh;
