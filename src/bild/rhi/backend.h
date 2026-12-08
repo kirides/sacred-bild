@@ -21,6 +21,8 @@ namespace Rhi::Detail
         virtual const std::string& adapterName() const = 0;
         // Whether the adapter has unified memory (see Rhi::unifiedMemory); known once the device exists.
         virtual bool unifiedMemory() const { return false; }
+        // The most textures a bindless table may hold (see Rhi::bindlessTextures); 0: no bindless textures.
+        virtual uint32_t bindlessTextureLimit() const { return 0; }
 
         // The swap chain's images, wrapped for NVRHI; recreated by resize.
         virtual uint32_t imageCount() const = 0;

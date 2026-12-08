@@ -191,6 +191,11 @@ namespace Rhi
         return g_backend && g_backend->unifiedMemory();
     }
 
+    bool bindlessTextures(uint32_t textures)
+    {
+        return g_backend && g_backend->bindlessTextureLimit() >= textures;
+    }
+
     bool backendStats(uint64_t& a, uint64_t& b, uint64_t& c)
     {
         return g_backend && g_backend->stats(a, b, c);

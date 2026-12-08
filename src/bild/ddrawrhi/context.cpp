@@ -1123,7 +1123,7 @@ namespace DDrawRhi
                 if (!g_whiteUploaded)
                 {
                     const uint32_t white = 0xFFFFFFFFu;
-                    g_commands->writeTexture(g_white, 0, 0, &white, 4);
+                    g_cmd.writeTexture(g_white, 0, 0, &white, 4);
                     g_whiteUploaded = true;
                 }
             }
@@ -1133,6 +1133,16 @@ namespace DDrawRhi
         uint32_t epoch()
         {
             return g_epoch;
+        }
+
+        uint64_t recordingSerial()
+        {
+            return g_nextSerial;
+        }
+
+        bool serialDone(uint64_t serial)
+        {
+            return gpuDone(serial, false);
         }
 
         void flush(bool wait)

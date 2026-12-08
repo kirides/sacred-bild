@@ -8,6 +8,7 @@
 
 #include <cstdint>
 #include <string>
+#include <unordered_set>
 
 // DirectDraw 7 / Direct3D 7 on NVRHI ([DDraw] Backend=nvrhi, docs/NvrhiRenderer.md stage 3): what the DirectDraw objects,
 // surfaces and Direct3D 7 devices share. One NVRHI device (src/bild/rhi) and one command list that records the frame:
@@ -68,6 +69,9 @@ namespace DDrawRhi
             void draw(const nvrhi::DrawArguments& args);
             void drawIndexed(const nvrhi::DrawArguments& args);
             void setPushConstants(const void* data, size_t bytes);
+            // Before a draw that reads `texture` through the bindless table, which NVRHI's state tracking doesn't see: puts
+            // it back into the shader-resource state if this list wrote or copied it, or if it is a render target.
+            void sample(nvrhi::ITexture* texture);
             void beginTimerQuery(nvrhi::ITimerQuery* query);
             void endTimerQuery(nvrhi::ITimerQuery* query);
 
@@ -76,13 +80,16 @@ namespace DDrawRhi
             {
                 m_direct = direct;
                 m_stream = stream;
+                m_moved.clear();    // a list leaves its textures in their initial states
             }
 
         private:
             void hold(nvrhi::IResource* resource);
+            void moved(nvrhi::ITexture* texture);
 
             nvrhi::ICommandList* m_direct = nullptr;
             Stream* m_stream = nullptr;
+            std::unordered_set<const nvrhi::ITexture*> m_moved;     // out of the shader-resource state (bindless only)
         };
 
         // The frame's commands, open. Lock held.
@@ -95,6 +102,9 @@ namespace DDrawRhi
         void setPendingFlush(PendingFn fn);
         // Counts the command list's openings: volatile constant buffers must be written again in a new one.
         uint32_t epoch();
+        // The serial of the submission that takes what is being recorded now, and whether the GPU is done with one. Lock held.
+        uint64_t recordingSerial();
+        bool serialDone(uint64_t serial);
         // Executes what is recorded; with `wait`, also waits until the GPU is idle (read-backs). Lock held.
         void flush(bool wait);
 

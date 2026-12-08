@@ -45,7 +45,8 @@ struct DrawConstants
     uint stage0;            // COLOROP | COLORARG1 << 8 | COLORARG2 << 16 | ALPHAOP << 24
     uint stage1;
     uint alphaArgs;         // per stage, 16 bits apart: ALPHAARG1 | ALPHAARG2 << 6 | texture bound << 12
-    uint pad;
+    uint textureSlots;      // BINDLESS: stage 0 | stage 1 << 16, entries of the texture table
+    uint samplerSlots;      //   ... and of the sampler array
 };
 [[vk::push_constant]] ConstantBuffer<DrawConstants> draw : register(b0);
 
@@ -100,10 +101,20 @@ static uint alphaFunc;      // 0: alpha test off, else D3DCMP_*
 static float alphaRef;      // 0..255
 static uint psFlags;        // FLAG_SPECULARON, FLAG_FILTER2D
 
+#ifdef BINDLESS
+// bindless.cpp's sizes. The slots are push constants, uniform over the draw: no NonUniformResourceIndex.
+Texture2D textureTable[8192] : register(t0, space1);
+SamplerState samplerArray[32] : register(s0);
+#define tex0 textureTable[draw.textureSlots & 0xFFFF]
+#define tex1 textureTable[draw.textureSlots >> 16]
+#define samp0 samplerArray[draw.samplerSlots & 0xFFFF]
+#define samp1 samplerArray[draw.samplerSlots >> 16]
+#else
 Texture2D tex0 : register(t0);
 Texture2D tex1 : register(t1);
 SamplerState samp0 : register(s0);
 SamplerState samp1 : register(s1);
+#endif
 
 // Semantics without digits: NVRHI's Direct3D 12 input layouts number a name's elements from 0. The order is the
 // Vulkan locations' (device.cpp lists the attributes in this order).

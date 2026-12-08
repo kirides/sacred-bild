@@ -120,6 +120,14 @@ namespace Rhi::Detail
                         : "split between the CPU and the GPU");
                 }
 
+                // Tier 1 hardware has 128 textures a stage; from tier 2 a table spans the heap and may be partly filled.
+                D3D12_FEATURE_DATA_D3D12_OPTIONS options = {};
+                if (SUCCEEDED(m_d3d->CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS, &options, sizeof(options))))
+                {
+                    m_bindless = options.ResourceBindingTier >= D3D12_RESOURCE_BINDING_TIER_2 ? 1000000u : 0u;
+                }
+                LOG("RHI: Direct3D 12: resource binding tier {}", static_cast<int>(options.ResourceBindingTier));
+
                 m_latency = static_cast<UINT>(settings.maxFrameLatency < 1 ? 1 : settings.maxFrameLatency);
                 if (settings.pipelineCache)
                 {
@@ -184,6 +192,7 @@ namespace Rhi::Detail
             nvrhi::IDevice* device() override { return m_device; }
             const std::string& adapterName() const override { return m_adapterName; }
             bool unifiedMemory() const override { return m_unified; }
+            uint32_t bindlessTextureLimit() const override { return m_bindless; }
             uint32_t imageCount() const override { return kImages; }
             nvrhi::ITexture* image(uint32_t index) override { return index < kImages ? m_images[index].Get() : nullptr; }
             nvrhi::Format format() const override { return nvrhi::Format::RGBA8_UNORM; }
@@ -409,6 +418,7 @@ namespace Rhi::Detail
             Com<ID3D12Device> m_d3d;
             // Before m_device: NVRHI's device uses the library until it is gone.
             bool m_unified = false;
+            uint32_t m_bindless = 0;      // bindlessTextureLimit()
             PipelineCache::Identity m_identity;
             std::vector<uint8_t> m_libraryData;     // the library reads it for as long as it lives
             Com<ID3D12PipelineLibrary> m_library;

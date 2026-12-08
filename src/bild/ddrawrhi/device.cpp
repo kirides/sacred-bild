@@ -1,4 +1,5 @@
 #include "ddrawrhi/device.h"
+#include "ddrawrhi/bindless.h"
 #include "settings/config/render.h"
 #include "ddrawrhi/context.h"
 #include "ddrawrhi/directdraw.h"
@@ -70,9 +71,9 @@ namespace DDrawRhi
         {
             uint32_t vsBase, boneBase;
             uint32_t textureFactor, alpha;
-            uint32_t stage0, stage1, alphaArgs, pad;
+            uint32_t stage0, stage1, alphaArgs, textureSlots, samplerSlots;
         };
-        static_assert(sizeof(DrawConstants) == 32);
+        static_assert(sizeof(DrawConstants) == 36);
 
         enum : uint32_t
         {
@@ -106,6 +107,7 @@ namespace DDrawRhi
         {
             nvrhi::ShaderHandle vs, ps;
             nvrhi::BindingLayoutHandle layout;
+            bool bindless = false;      // layout is Bindless::layout(), with its texture table beside it
             nvrhi::BufferHandle quadIndices;    // 0 1 2 2 1 3 for every 4 vertices (the ground's quads)
             bool quadIndicesWritten = false;
             std::unordered_map<DWORD, nvrhi::InputLayoutHandle> inputLayouts;
@@ -191,6 +193,11 @@ namespace DDrawRhi
             {
                 return;
             }
+            if (g_shared->bindless)
+            {
+                Bindless::forget(texture);
+                return;
+            }
             auto& sets = g_shared->bindingSets;
             ++g_shared->bindingGeneration;
             for (auto it = sets.begin(); it != sets.end();)
@@ -207,18 +214,28 @@ namespace DDrawRhi
             }
             auto shared = std::make_unique<Shared>();
             shared->vs = Rhi::createShader(nvrhi::ShaderType::Vertex, "vsMain", kFixedVSDxil, kFixedVSSpirv);
-            shared->ps = Rhi::createShader(nvrhi::ShaderType::Pixel, "psMain", kFixedPSDxil, kFixedPSSpirv);
-            nvrhi::BindingLayoutDesc layout;
-            layout.visibility = nvrhi::ShaderType::All;
-            layout.bindings = {
-                nvrhi::BindingLayoutItem::StructuredBuffer_SRV(2),      // the upload ring: the draws' constants
-                nvrhi::BindingLayoutItem::PushConstants(0, sizeof(DrawConstants)),
-                nvrhi::BindingLayoutItem::Texture_SRV(0),
-                nvrhi::BindingLayoutItem::Texture_SRV(1),
-                nvrhi::BindingLayoutItem::Sampler(0),
-                nvrhi::BindingLayoutItem::Sampler(1),
-            };
-            shared->layout = Context::device()->createBindingLayout(layout);
+            shared->bindless = Config::render.bindless && Bindless::init(sizeof(DrawConstants));
+            if (shared->bindless)
+            {
+                shared->ps = Rhi::createShader(nvrhi::ShaderType::Pixel, "psMain", kFixedPSBindlessDxil, kFixedPSBindlessSpirv);
+                shared->layout = Bindless::layout();
+            }
+            else
+            {
+                shared->ps = Rhi::createShader(nvrhi::ShaderType::Pixel, "psMain", kFixedPSDxil, kFixedPSSpirv);
+                nvrhi::BindingLayoutDesc layout;
+                layout.visibility = nvrhi::ShaderType::All;
+                layout.bindings = {
+                    nvrhi::BindingLayoutItem::StructuredBuffer_SRV(2),      // the upload ring: the draws' constants
+                    nvrhi::BindingLayoutItem::PushConstants(0, sizeof(DrawConstants)),
+                    nvrhi::BindingLayoutItem::Texture_SRV(0),
+                    nvrhi::BindingLayoutItem::Texture_SRV(1),
+                    nvrhi::BindingLayoutItem::Sampler(0),
+                    nvrhi::BindingLayoutItem::Sampler(1),
+                };
+                shared->layout = Context::device()->createBindingLayout(layout);
+            }
+            LOG("NVRHI backend: textures {}", shared->bindless ? "in one bindless table" : "bound per draw");
             if (!shared->vs || !shared->ps || !shared->layout)
             {
                 LOG("NVRHI backend: the fixed-function shaders could not be created");
@@ -840,7 +857,7 @@ namespace DDrawRhi
     Device::DrawWords Device::drawWords() const
     {
         const DrawConstants c = {m_vsBase, m_boneBase, m_textureFactor, m_alphaState, m_stageState[0], m_stageState[1],
-            m_stageState[2], 0};
+            m_stageState[2], m_textureSlots, m_samplerSlots};
         static_assert(sizeof(c) == sizeof(DrawWords));
         DrawWords words;
         std::memcpy(words.data(), &c, sizeof(c));
@@ -1038,6 +1055,10 @@ namespace DDrawRhi
         desc.inputLayout = inputLayout(fvf);
         desc.primType = type;
         desc.bindingLayouts = {g_shared->layout};
+        if (g_shared->bindless)
+        {
+            desc.bindingLayouts.push_back(Bindless::tableLayout());
+        }
         nvrhi::BlendState::RenderTarget& blend = desc.renderState.blendState.targets[0];
         if (key.blend)
         {
@@ -1154,6 +1175,32 @@ namespace DDrawRhi
         g_shared->lastBindingsGeneration = g_shared->bindingGeneration;
         g_shared->lastBindings = set;
         return set;
+    }
+
+    nvrhi::IBindingSet* Device::bindlessBindings()
+    {
+        uint32_t textures[kShaderStages], samplers[kShaderStages];
+        nvrhi::ITexture* bound[kShaderStages];
+        for (DWORD s = 0; s < kShaderStages; ++s)
+        {
+            nvrhi::ITexture* texture = m_textures[s] ? m_textures[s]->texture() : nullptr;    // uploads CPU changes
+            bound[s] = texture ? texture : Context::whiteTexture();
+            const DWORD* t = m_tss[s];
+            samplers[s] = Bindless::sampler(Context::sampler(t[D3DTSS_ADDRESSU], t[D3DTSS_ADDRESSV], t[D3DTSS_MAGFILTER] != D3DTFG_POINT,
+                t[D3DTSS_MINFILTER] != D3DTFN_POINT, t[D3DTSS_MIPFILTER],
+                t[D3DTSS_ADDRESSU] == D3DTADDRESS_BORDER || t[D3DTSS_ADDRESSV] == D3DTADDRESS_BORDER ? t[D3DTSS_BORDERCOLOR] : 0));
+        }
+        // After both uploads: the state changes the draw needs.
+        Context::Cmd* cmd = Context::commandsKeepPending();
+        for (DWORD s = 0; s < kShaderStages; ++s)
+        {
+            textures[s] = Bindless::texture(bound[s]);
+            cmd->sample(bound[s]);
+        }
+        static_assert(kShaderStages == 2);
+        m_textureSlots = textures[0] | textures[1] << 16;
+        m_samplerSlots = samplers[0] | samplers[1] << 16;
+        return Bindless::bindings();
     }
 
     namespace
@@ -1411,7 +1458,8 @@ namespace DDrawRhi
 
     bool Device::setup(DWORD fvf, nvrhi::PrimitiveType prim, nvrhi::GraphicsState& state)
     {
-        nvrhi::IBindingSet* set = bindings();      // uploads the textures' CPU changes first
+        // Uploads the textures' CPU changes first.
+        nvrhi::IBindingSet* set = g_shared->bindless ? bindlessBindings() : bindings();
         updateConstants(fvf);
         Surface* depth = depthSurface();
         nvrhi::IFramebuffer* fb = m_inWorld ? Context::framebuffer(m_worldColor, depth ? m_worldDepth.Get() : nullptr)
@@ -1427,6 +1475,10 @@ namespace DDrawRhi
         state.pipeline = pso;
         state.framebuffer = fb;
         state.bindings = {set};
+        if (g_shared->bindless)
+        {
+            state.bindings.push_back(Bindless::table());
+        }
         // Direct3D 7's viewport, clipped to the target: the scissor for every draw. Untransformed vertices go through it
         // with Direct3D 9's pixel centers (half a pixel down and right of today's); pretransformed ones are already in
         // target pixels (the shader moves them) and only clipped.

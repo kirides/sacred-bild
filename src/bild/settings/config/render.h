@@ -47,6 +47,9 @@ namespace Config
         // [DDraw] Backend=nvrhi: pretransformed draws with the same state as the one before are drawn as one (the
         // interface's quads and what the batcher leaves).
         bool mergeDraws = true;
+        // [DDraw] Backend=nvrhi: the draws' textures sit in one table the shader indexes, so a texture change binds nothing
+        // (where the GPU can; else, or turned off, every texture pair has a binding set).
+        bool bindless = true;
         // [DDraw] Backend=nvrhi: the GPU pipelines kept between runs (SacredBild-pipelines-<api>.bin next to the game;
         // discarded when SacredBild, the GPU or its driver changed).
         bool pipelineCache = true;

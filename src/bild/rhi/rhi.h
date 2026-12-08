@@ -72,6 +72,9 @@ namespace Rhi
     // Whether the adapter's memory is unified (one pool for the CPU and the GPU: Direct3D 12's UMA architecture, Vulkan
     // memory types that are device-local and host-visible with no device-local-only type beside them).
     bool unifiedMemory();
+    // Whether the device takes one large, partly filled table of textures that draws index (Direct3D 12: resource binding
+    // tier 2; Vulkan: descriptor indexing, core in 1.2, else VK_EXT_descriptor_indexing) of at least `textures` entries.
+    bool bindlessTextures(uint32_t textures);
     // Whether buffers the CPU fills once should be written directly (Settings::directUpload against unifiedMemory()).
     bool directUpload();
     // API-specific counters for [Debug] D3DStats (Vulkan: render passes begun, barrier batches, image barriers).

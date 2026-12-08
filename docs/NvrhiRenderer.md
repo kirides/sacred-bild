@@ -511,3 +511,13 @@ best effort; a take-over pass whose addresses are not found in ReBorn turns itse
   state then arrives as flat varyings and its switches are no longer uniform. ExecuteIndirect: only 1-7 % of draws share
   pipeline, textures, viewport and buffers with the draw before, so it would need bindless textures first, and about 180
   pipeline changes among 525 draws would still limit it.
+- 2026-12-08: bindless textures (`[Render] Bindless`, on; ddrawrhi/bindless.*). One table of 8192 texture descriptors and a static
+  array of 32 samplers; a draw's push constants (now 36 bytes) carry the slots, so one binding set serves every draw. A slot is
+  reused once the GPU has finished the last work that could read it. NVRHI neither tracks states nor holds references for table
+  entries: the command stream records the transition to ShaderResource for textures written since they were last drawn with.
+  Needs D3D12 resource binding tier 2, or Vulkan descriptor indexing (core 1.2 or VK_EXT_descriptor_indexing); otherwise textures
+  are bound per draw as before. RX 7900 XTX, 1600x900, uncapped, render thread's replay time, before -> after: zoom 2.5 D3D12
+  0.34 -> 0.25 ms, Vulkan 0.43 -> 0.33 ms; normal zoom 0.11-0.16 -> 0.09-0.13 ms. GPU time unchanged (Vulkan 1-3 % higher at
+  zoom 2.5). Frame rate unchanged, except about 1 % lower in the zoom 2.5 town (517 -> 511, 513 -> 508 fps; the game thread
+  limits the frame). Clean under the D3D12 debug layer, GPU-based validation (the only check that finds a missing transition: a
+  build without them reported errors at once) and Vulkan validation, also as Vulkan 1.1. Not measured on the 680M.

@@ -278,6 +278,7 @@ void ConfigFile::load(const std::wstring& gameDir)
     Config::render.gearGfx = readInt(ini, L"Render", L"GearGfx", Config::render.gearGfx) != 0;
     Config::render.batchParticles = readInt(ini, L"Render", L"BatchParticles", Config::render.batchParticles) != 0;
     Config::render.mergeDraws = readInt(ini, L"Render", L"MergeDraws", Config::render.mergeDraws) != 0;
+    Config::render.bindless = readInt(ini, L"Render", L"Bindless", Config::render.bindless) != 0;
     Config::render.pipelineCache = readInt(ini, L"Render", L"PipelineCache", Config::render.pipelineCache) != 0;
     Config::render.placedResources = readInt(ini, L"Render", L"PlacedResources", Config::render.placedResources) != 0;
     Config::render.directUpload = std::clamp(readInt(ini, L"Render", L"DirectUpload", Config::render.directUpload), 0, 2);

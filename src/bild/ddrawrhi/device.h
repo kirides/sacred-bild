@@ -172,10 +172,12 @@ namespace DDrawRhi
         // `data` into the upload ring; `at` is its 16-byte element there.
         static bool writeBlock(const void* data, size_t bytes, uint32_t& at);
         // The push constants of the next draw (the blocks and the packed pixel state). After setup().
-        using DrawWords = std::array<uint32_t, 8>;
+        using DrawWords = std::array<uint32_t, 9>;
         DrawWords drawWords() const;
         nvrhi::IGraphicsPipeline* pipeline(DWORD fvf, nvrhi::PrimitiveType type, nvrhi::IFramebuffer* fb);
         nvrhi::IBindingSet* bindings();
+        // The same with [Render] Bindless: the bound textures' and samplers' places (bindless.h), for drawWords().
+        nvrhi::IBindingSet* bindlessBindings();
         // Interleaves strided vertex data into m_scratch in the layout of `fvf`.
         bool gather(DWORD fvf, const D3DDRAWPRIMITIVESTRIDEDDATA& data, DWORD count);
         void capture(StateBlock& block, D3DSTATEBLOCKTYPE type) const;
@@ -219,6 +221,7 @@ namespace DDrawRhi
         uint32_t m_vsBase = 0, m_boneBase = 0;
         uint32_t m_textureFactor = 0, m_alphaState = 0;
         uint32_t m_stageState[3] = {};
+        uint32_t m_textureSlots = 0, m_samplerSlots = 0;    // bindless: the next draw's (setup)
         uint32_t m_paletteId = 0;               // the palette at m_boneBase (0: none)
         uint32_t m_paletteEpoch = 0;
         std::vector<float> m_palette;

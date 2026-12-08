@@ -62,6 +62,8 @@ namespace Rhi::Detail
             bool fifoLatest = false;        // VK_KHR_present_mode_fifo_latest_ready
             bool fifoLatestExt = false;     //   ... its EXT name
             bool fullScreenExclusive = false;   // VK_EXT_full_screen_exclusive (device), with VK_KHR_get_surface_capabilities2 (instance)
+            bool descriptorIndexing = false;    // bindless textures: core features from 1.2, else the extension's
+            bool descriptorIndexingExt = false; //   ... from VK_EXT_descriptor_indexing
         };
 
         // The feature structures of a plan chained for vkGetPhysicalDeviceFeatures2 / vkCreateDevice. Not copyable: it points at itself.
@@ -81,6 +83,7 @@ namespace Rhi::Detail
             vk::PhysicalDeviceAntiLagFeaturesAMD antiLag;
             vk::PhysicalDeviceSwapchainMaintenance1FeaturesKHR swapMaint;
             vk::PhysicalDevicePresentModeFifoLatestReadyFeaturesKHR fifoLatest;
+            vk::PhysicalDeviceDescriptorIndexingFeaturesEXT indexing;
 
             explicit FeatureChain(const Plan& plan)
             {
@@ -132,6 +135,10 @@ namespace Rhi::Detail
                 {
                     link(fifoLatest);
                 }
+                if (plan.descriptorIndexingExt)
+                {
+                    link(indexing);
+                }
             }
             FeatureChain(const FeatureChain&) = delete;
             FeatureChain& operator=(const FeatureChain&) = delete;
@@ -150,6 +157,12 @@ namespace Rhi::Detail
                 p.antiLag = p.antiLag && antiLag.antiLag;
                 p.swapMaint = p.swapMaint && swapMaint.swapchainMaintenance1;
                 p.fifoLatest = p.fifoLatest && fifoLatest.presentModeFifoLatestReady;
+                // What NVRHI's bindless layout asks for, and indexing the array by a push constant.
+                const bool table = p.descriptorIndexingExt
+                    ? indexing.descriptorBindingPartiallyBound && indexing.descriptorBindingSampledImageUpdateAfterBind && indexing.descriptorBindingUpdateUnusedWhilePending
+                    : f12.descriptorBindingPartiallyBound && f12.descriptorBindingSampledImageUpdateAfterBind && f12.descriptorBindingUpdateUnusedWhilePending;
+                p.descriptorIndexing = p.descriptorIndexing && table && f2.features.shaderSampledImageArrayDynamicIndexing;
+                p.descriptorIndexingExt = p.descriptorIndexingExt && p.descriptorIndexing;
             }
 
             void enable(const Plan& p)
@@ -160,6 +173,20 @@ namespace Rhi::Detail
                 (p.synchronization2Ext ? synchronization2.synchronization2 : f13.synchronization2) = VK_TRUE;
                 (p.timelineExt ? timeline.timelineSemaphore : f12.timelineSemaphore) = VK_TRUE;
                 (p.demoteExt ? demote.shaderDemoteToHelperInvocation : f13.shaderDemoteToHelperInvocation) = VK_TRUE;
+                if (p.descriptorIndexing)
+                {
+                    f2.features.shaderSampledImageArrayDynamicIndexing = VK_TRUE;
+                    if (p.descriptorIndexingExt)
+                    {
+                        indexing.descriptorBindingPartiallyBound = indexing.descriptorBindingSampledImageUpdateAfterBind =
+                            indexing.descriptorBindingUpdateUnusedWhilePending = VK_TRUE;
+                    }
+                    else
+                    {
+                        f12.descriptorBindingPartiallyBound = f12.descriptorBindingSampledImageUpdateAfterBind =
+                            f12.descriptorBindingUpdateUnusedWhilePending = VK_TRUE;
+                    }
+                }
             }
         };
 
@@ -232,6 +259,7 @@ namespace Rhi::Detail
             nvrhi::IDevice* device() override { return m_nvrhi; }
             const std::string& adapterName() const override { return m_adapterName; }
             bool unifiedMemory() const override { return m_unified; }
+            uint32_t bindlessTextureLimit() const override { return m_bindless; }
             bool stats(uint64_t& a, uint64_t& b, uint64_t& c) override
             {
                 nvrhi::vulkan::getStats(a, b, c);
@@ -501,6 +529,8 @@ namespace Rhi::Detail
             {
                 const auto available = gpu.enumerateDeviceExtensionProperties();
                 auto has = [&](const char* name) { return hasExtension(available, name); };
+                plan.descriptorIndexingExt = plan.version < VK_API_VERSION_1_2 && has(VK_EXT_DESCRIPTOR_INDEXING_EXTENSION_NAME);
+                plan.descriptorIndexing = plan.version >= VK_API_VERSION_1_2 || plan.descriptorIndexingExt;
                 if (m_opts.presentPacing)
                 {
                     plan.presentId = has(VK_KHR_PRESENT_ID_EXTENSION_NAME) && has(VK_KHR_PRESENT_WAIT_EXTENSION_NAME);
@@ -605,6 +635,18 @@ namespace Rhi::Detail
                     m_plan.presentId ? "present_wait" : m_plan.presentId2 ? "present_wait2" : "off", m_opts.presentPacing ? "on" : "off",
                     m_plan.antiLag ? "AMD anti-lag" : m_plan.nvLatency ? "NV low latency 2" : "off", m_opts.lowLatency ? "on" : "off",
                     m_plan.swapMaint ? "on" : "off", m_opts.swapchainMaintenance ? "on" : "off", m_plan.fifoLatest ? "on" : "off");
+                m_bindless = 0;
+                if (m_plan.descriptorIndexing)
+                {
+                    vk::PhysicalDeviceDescriptorIndexingPropertiesEXT indexing;
+                    vk::PhysicalDeviceProperties2 props2;
+                    props2.pNext = &indexing;
+                    m_gpu.getProperties2(&props2);
+                    m_bindless = std::min(indexing.maxPerStageDescriptorUpdateAfterBindSampledImages,
+                        indexing.maxDescriptorSetUpdateAfterBindSampledImages);
+                }
+                LOG("RHI: Vulkan: bindless textures {} (up to {})",
+                    !m_bindless ? "not available" : m_plan.descriptorIndexingExt ? "by extension" : "core", m_bindless);
                 LOG("RHI: Vulkan: exclusive full screen {} (settings {})", m_plan.fullScreenExclusive ? "available" : "off", m_opts.fullScreenExclusive ? "on" : "off");
                 return true;
             }
@@ -632,6 +674,10 @@ namespace Rhi::Detail
                 if (m_plan.demoteExt)
                 {
                     m_deviceExtensions.push_back(VK_EXT_SHADER_DEMOTE_TO_HELPER_INVOCATION_EXTENSION_NAME);     // HLSL's discard (dxc's SPIR-V)
+                }
+                if (m_plan.descriptorIndexingExt)
+                {
+                    m_deviceExtensions.push_back(VK_EXT_DESCRIPTOR_INDEXING_EXTENSION_NAME);
                 }
                 if (m_plan.presentId)
                 {
@@ -1089,6 +1135,7 @@ namespace Rhi::Detail
             Plan m_plan;
             std::string m_adapterName;
             bool m_unified = false;
+            uint32_t m_bindless = 0;      // bindlessTextureLimit()
             bool m_vsync = true;
             bool m_failed = false;
         };

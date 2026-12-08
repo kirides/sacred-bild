@@ -24,6 +24,7 @@ SHADERS = {
     'ff.hlsl': [
         ('FixedVS', 'vs_6_0', 'vsMain', []),
         ('FixedPS', 'ps_6_0', 'psMain', []),
+        ('FixedPSBindless', 'ps_6_0', 'psMain', ['BINDLESS=1']),
     ],
     'ui.hlsl': [
         ('UiVS', 'vs_6_0', 'vsMain', []),

@@ -78,6 +78,7 @@ set(RHI_SOURCES
 )
 # DirectDraw / Direct3D 7 on the NVRHI device (stage 3 of docs/NvrhiRenderer.md).
 set(DDRAWRHI_SOURCES
+  src/bild/ddrawrhi/bindless.cpp
   src/bild/ddrawrhi/cmd.cpp
   src/bild/ddrawrhi/context.cpp
   src/bild/ddrawrhi/device.cpp
