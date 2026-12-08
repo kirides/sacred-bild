@@ -271,6 +271,10 @@ namespace Sacred::Addr
     // cGCclass_initNetwork sets TinCat's drv_disable_nagle (TCP_NODELAY on the game connection) to
     // "data flow == LAN" (cGCclass::dataFlow == 2): `cmp ebx, 2; sete al` after `xor eax, eax`.
     inline uintptr_t initNetworkNagleTest{};            // ENG 007D310E
+    // cObjectManager::allocate in a network game with no free object ref: asks the server for 1000 (requestRefs,
+    // thiscall that ignores its object), then calls the message pump (this call) until a ref is free.
+    inline uintptr_t objectRefWaitPumpCall{};           // ENG 005FB28F
+    inline Thiscall<void(cObjectManager* self, uint32_t count)> cObjectManager_requestRefs{}; // ENG 00600E20
 
     // cWorldView0 vtable slot 5: draws the isometric world (arg: device).
     inline Thiscall<void(cWorldView* self, IDirect3DDevice7* device)> cWorldView0_render{}; // ENG 00632140

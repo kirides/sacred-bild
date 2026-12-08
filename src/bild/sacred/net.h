@@ -35,7 +35,13 @@ namespace Sacred
 
         // nullptr before the game made it.
         static cNetPlayers* instance() { return *Addr::g_pNetPlayers; }
+
+        uint8_t _00[4];
+        uint8_t refsRequested;      // free object refs are asked of the server and not here yet
+        uint8_t _05[0x2A - 5];
+        uint8_t awaitingRefs;       // the message pump (ENG 007E4390) polls the connection until the refs are here
     };
+    static_assert(offsetof(cNetPlayers, refsRequested) == 4 && offsetof(cNetPlayers, awaitingRefs) == 0x2A);
 }
 
 namespace GameServer

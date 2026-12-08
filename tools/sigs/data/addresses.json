@@ -1080,6 +1080,18 @@
    "451BBE74:sacredreborn.exe": "007D294E",
    "43146D12": "007D247E"
   },
+  "objectRefWaitPumpCall": {
+   "452F85C7": "005FB28F",
+   "451BBE74": "005FB2EF",
+   "451BBE74:sacredreborn.exe": "005FB2EF",
+   "43146D12": "005FB1BF"
+  },
+  "cObjectManager_requestRefs": {
+   "452F85C7": "00600E20",
+   "451BBE74": "00600E80",
+   "451BBE74:sacredreborn.exe": "00600E80",
+   "43146D12": "00600D50"
+  },
   "cTextTable_load": {
    "452F85C7": "0080E680",
    "451BBE74": "0080DBF0"
