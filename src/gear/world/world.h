@@ -119,6 +119,13 @@ namespace World
         uint8_t layer;
     };
     bool installCreateHook();
+
+    // Temporary creatures (creature:set_temporary): the savegame writer leaves them and what they carry out, so they are gone after a
+    // load. The mark is kept for the object as it is now (id, address, type): an id the engine gives out again starts unmarked.
+    bool installSaveFilter();
+    bool setTemporary(uint32_t id, bool on, const char*& error);
+    bool temporary(uint32_t id);
+    void clearTemporary();
     void setCreatedActive(bool on);
     // While on, creations are not recorded (the handlers of the event run: a creature they make must not raise the event again).
     void setCreatedSuppress(bool on);

@@ -1788,6 +1788,32 @@ namespace LuaNative
         return 1;
     }
 
+    // native.set_temporary(id, on) -> true | nil, message
+    int nativeSetTemporary(lua_State* L)
+    {
+        const char* error = nullptr;
+        if (!World::setTemporary(checkId(L, 1), lua_toboolean(L, 2) != 0, error))
+        {
+            return pushFailure(L, error);
+        }
+        lua_pushboolean(L, 1);
+        return 1;
+    }
+
+    // native.is_temporary(id) -> boolean
+    int nativeIsTemporary(lua_State* L)
+    {
+        lua_pushboolean(L, World::temporary(checkId(L, 1)));
+        return 1;
+    }
+
+    // native.clear_temporary(): the game ends or another one is loaded
+    int nativeClearTemporary(lua_State*)
+    {
+        World::clearTemporary();
+        return 0;
+    }
+
     // native.set_talk(id, value) -> true | nil, message
     int nativeSetTalk(lua_State* L)
     {
@@ -2041,6 +2067,9 @@ namespace LuaNative
             {"set_pet", nativeSetPet},
             {"set_tint", nativeSetTint},
             {"set_talk", nativeSetTalk},
+            {"set_temporary", nativeSetTemporary},
+            {"is_temporary", nativeIsTemporary},
+            {"clear_temporary", nativeClearTemporary},
             {"set_texture", nativeSetTexture},
             {"clear_pets", nativeClearPets},
             {"set_max_health", nativeSetMaxHealth},

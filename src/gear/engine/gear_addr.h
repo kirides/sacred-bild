@@ -172,6 +172,9 @@ namespace Gear::Addr
     // ENG 005FBDB0 ("cObjectManager::destroy"): destroys object `id`; the engine calls it with (id, 1, 0, 0) after
     // taking an item out of its inventory (use of a potion, 005BFF60). ret 0x10.
     inline Sacred::Thiscall<void(void* manager, uint32_t id, int a2, int a3, int a4)> cObjectManager_destroy{};
+    // ENG 0060236E, inside cObjectManager::save (00602300, only the savegame writer 00619BF0 calls it): `mov edi, [edx+ebp*4];
+    // test edi, edi` loads the object of id ebp; a null one is written as an empty slot, which the load treats as a free id.
+    inline uintptr_t objectSaveSlotLoad{};
     // ENG 0042BF20 (stdcall (record)): the number an item keeps at +0x120, made from its 0x82-byte data at +0x118
     // (the savegame loader sets it so after reading an item, 005C7690).
     inline Sacred::Thiscall<uint32_t(void* unused, const void* record)> cItem_dataHash{};

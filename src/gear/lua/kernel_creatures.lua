@@ -23,7 +23,7 @@ kernel.creatures = (function()
         set_hp = {'v'}, set_allegiance = {'t'}, set_flags = {'word', 'set', 'clear'}, carry = {'slot', 'item'},
         copy_allegiance = {'source'}, copy_stats = {'source'}, set_level = {'level'}, set_pet = {'t'},
         set_talk = {'on'}, set_tint = {'spec'}, set_texture = {'spec'}, set_name_text = {'text'}, remove = {}, teleport = {'x', 'y', 'layer'},
-        set_modifiers = {'t'},
+        set_modifiers = {'t'}, set_temporary = {'on'},
     }
 
     -- colour and texture specs have integer keys in `parts`: sent as a list of pairs

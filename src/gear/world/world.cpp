@@ -16,6 +16,8 @@
 #include <atomic>
 #include <cstring>
 #include <mutex>
+#include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace
@@ -106,6 +108,23 @@ namespace
         }
     }
 
+    // --- temporary creatures (left out of savegames) ------------------------------------------------------------------------------
+    struct TemporaryMark
+    {
+        uintptr_t object;
+        uint32_t type;
+    };
+    std::mutex g_temporaryLock;
+    std::unordered_map<uint32_t, TemporaryMark> g_temporary;   // id -> what was marked
+    std::unordered_set<uint32_t> g_leftOut;                    // the ids the running save writes as empty
+    bool g_saveFilter = false;
+
+    void forgetTemporary(uint32_t id)
+    {
+        std::lock_guard<std::mutex> lock(g_temporaryLock);
+        g_temporary.erase(id);
+    }
+
     // --- creations the engine itself makes (creature.created) ---------------------------------------------------------------------
     // The engine's create (0x005FBA40) is hooked so that mods can see the creatures it spawns by itself (sector fills, spawn
     // tables, scripts). The hook only records {id, type, position} while a mod listens; the Lua side drains the list on the next
@@ -124,6 +143,7 @@ namespace
     uint32_t __fastcall hookCreate(void* self, void* edx, uint32_t type, WorldPos* pos, int want, int broadcast, int extra)
     {
         const uint32_t id = g_origCreate(self, edx, type, pos, want, broadcast, extra);
+        forgetTemporary(id);
         if (id > kHeroIds && !want && !t_ownCreate && !g_createdSuppress.load(std::memory_order_relaxed) && g_createdActive.load(std::memory_order_relaxed))
         {
             World::Created c{id, type, 0, 0, 0};
@@ -314,6 +334,146 @@ namespace
         constexpr int32_t kLimit = 128 * 64 * 54;
         return at.x >= 0 && at.y >= 0 && at.x < kLimit && at.y < kLimit;
     }
+
+    // The items a marked creature carries are left out with it (they are objects of their own, in nobody else's hands).
+    void collectLeftOut()
+    {
+        std::lock_guard<std::mutex> lock(g_temporaryLock);
+        g_leftOut.clear();
+        if (g_temporary.empty())
+        {
+            return;
+        }
+        void* m = manager();
+        uintptr_t first = 0;
+        const uint32_t n = slots(m, &first);
+        size_t creatures = 0;
+        for (auto it = g_temporary.begin(); it != g_temporary.end();)
+        {
+            const uint32_t id = it->first;
+            uintptr_t o = 0;
+            uint32_t type = 0;
+            if (id >= n || !readAt(first, id * 4, o) || o != it->second.object || !readAt(o, kType, type) || type != it->second.type)
+            {
+                it = g_temporary.erase(it);   // destroyed since: the slot holds nothing or something else
+                continue;
+            }
+            ++it;
+            g_leftOut.insert(id);
+            ++creatures;
+            uint32_t carried[19] = {};
+            if (!callIsCreature(o) || !readAt(o, 0x1A4, carried))
+            {
+                continue;
+            }
+            for (const uint32_t item : carried)
+            {
+                const uintptr_t i = item > kHeroIds ? live(m, item) : 0;
+                uint32_t flags = 0;
+                if (i && readAt(i, kFlags, flags) && (flags & kFlagOwned) && callIsItem(i))
+                {
+                    g_leftOut.insert(item);
+                }
+            }
+        }
+        LOG("World: the savegame leaves out {} temporary creatures ({} objects with what they carry)", creatures, g_leftOut.size());
+    }
+
+    // Called by the stub in cObjectManager::save for every id, from 0 up: whether the slot is written as empty.
+    int __stdcall leaveOutOfSave(uint32_t id)
+    {
+        if (!id)
+        {
+            collectLeftOut();
+        }
+        return !g_leftOut.empty() && g_leftOut.count(id) ? 1 : 0;
+    }
+}
+
+bool World::installSaveFilter()
+{
+    // mov edi, [edx+ebp*4]; test edi, edi
+    constexpr uint8_t kBlock[] = {0x8B, 0x3C, 0xAA, 0x85, 0xFF};
+    const uintptr_t site = Addr::objectSaveSlotLoad;
+    uint8_t found[sizeof(kBlock)] = {};
+    if (!site || !safeCopy(found, reinterpret_cast<const void*>(site), sizeof(found)) || std::memcmp(found, kBlock, sizeof(found)) != 0)
+    {
+        LOG("World: the savegame's object loop was not found: temporary creatures are saved like others");
+        return false;
+    }
+    auto* code = static_cast<uint8_t*>(VirtualAlloc(nullptr, 64, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE));
+    if (!code)
+    {
+        return false;
+    }
+    uint8_t* at = code;
+    const auto emit = [&at](std::initializer_list<uint8_t> bytes) {
+        for (const uint8_t b : bytes)
+        {
+            *at++ = b;
+        }
+    };
+    const auto rel32 = [&at](uintptr_t target) {
+        const uint32_t rel = static_cast<uint32_t>(target - (reinterpret_cast<uintptr_t>(at) + 4));
+        std::memcpy(at, &rel, 4);
+        at += 4;
+    };
+    emit({0x8B, 0x3C, 0xAA});   // mov edi, [edx+ebp*4]
+    emit({0x60, 0x55, 0xE8});   // pushad; push ebp; call leaveOutOfSave
+    rel32(reinterpret_cast<uintptr_t>(&leaveOutOfSave));
+    emit({0x85, 0xC0, 0x61});   // test eax, eax; popad (keeps the flags)
+    emit({0x74, 0x02, 0x33, 0xFF});   // jz +2; xor edi, edi
+    emit({0x85, 0xFF, 0xE9});   // test edi, edi; jmp back
+    rel32(site + sizeof(kBlock));
+    FlushInstructionCache(GetCurrentProcess(), code, 64);
+
+    uint8_t jump[sizeof(kBlock)] = {0xE9};
+    const uint32_t rel = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(code) - (site + sizeof(kBlock)));
+    std::memcpy(jump + 1, &rel, 4);
+    g_saveFilter = Patch::write(site, jump, sizeof(jump));
+    return g_saveFilter;
+}
+
+bool World::setTemporary(uint32_t id, bool on, const char*& error)
+{
+    if (!g_saveFilter)
+    {
+        error = "temporary creatures are not available for this game build";
+        return false;
+    }
+    void* m = available() ? manager() : nullptr;
+    const uintptr_t o = live(m, id);
+    uint32_t type = 0;
+    if (id <= kHeroIds || !o || !callIsCreature(o) || !readAt(o, kType, type))
+    {
+        error = "no such creature (a hero cannot be temporary)";
+        return false;
+    }
+    std::lock_guard<std::mutex> lock(g_temporaryLock);
+    if (on)
+    {
+        g_temporary[id] = {o, type};
+    }
+    else
+    {
+        g_temporary.erase(id);
+    }
+    return true;
+}
+
+bool World::temporary(uint32_t id)
+{
+    void* m = available() ? manager() : nullptr;
+    const uintptr_t o = live(m, id);
+    std::lock_guard<std::mutex> lock(g_temporaryLock);
+    const auto it = g_temporary.find(id);
+    return o && it != g_temporary.end() && it->second.object == o;
+}
+
+void World::clearTemporary()
+{
+    std::lock_guard<std::mutex> lock(g_temporaryLock);
+    g_temporary.clear();
 }
 
 bool World::available()
