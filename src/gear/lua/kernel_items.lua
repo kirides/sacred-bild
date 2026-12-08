@@ -465,7 +465,7 @@ function world.clock()
 end
 
 -- spawn(type, x, y, opts) -> creature | nil, message. `type` is a type id or an object type name;
--- opts.layer (default: the hero's), opts.like (a creature whose faction, aggression, level and health share the new one takes), opts.label (a text kept for the creature, see creature:label()), opts.modifiers (see creature:set_modifiers).
+-- opts.layer (default: the hero's), opts.like (a creature whose faction, aggression, level and health share the new one takes), opts.label (a text kept for the creature, see creature:label()), opts.modifiers (see creature:set_modifiers), opts.temporary (true: never written into a savegame, see creature:set_temporary).
 local function spawn(mod, kind, x, y, opts)
     opts = opts or {}
     assert(type(x) == 'number' and type(y) == 'number', 'x and y must be numbers')
@@ -490,6 +490,14 @@ local function spawn(mod, kind, x, y, opts)
         if ok then ok, why = made:copy_stats(like) end
         if not ok then
             made:remove()
+            return nil, why
+        end
+    end
+    if opts.temporary then
+        local c = wrap(oid)
+        local ok, why = c:set_temporary(true)
+        if not ok then
+            c:remove()
             return nil, why
         end
     end

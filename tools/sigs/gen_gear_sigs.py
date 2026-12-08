@@ -298,6 +298,9 @@ GEAR = [
     # the local id: `call` of the players object, whose +0x14 the dying creature's id is compared with.
     ('survivalRewardCall', 0x005335E7, 'code'),
     ('survivalDeathCall', 0x005887F6, 'code'),
+    # cObjectManager::save: the load of the next slot's object (`mov edi, [edx+ebp*4]; test edi, edi`, ebp the id); temporary creatures
+    # (creature:set_temporary) are written as empty slots from here (src/gear/world/world.cpp).
+    ('objectSaveSlotLoad', 0x0060236E, 'code'),
     # The motion a creature takes for a doing (thiscall (creature, 0 stand / 1, 2 move / 3, 4, 5), ret 4 -> motion id):
     # a Daemon with effect 50 gets the flying ones only with the player's flag (party.cpp gives them to companions too).
     ('cCreature_motionFor', 0x005467A0, 'func'),

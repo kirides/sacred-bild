@@ -159,6 +159,15 @@ end
 function creature_mt:set_talk(on)
     return native.set_talk(self.id, on == false and 0 or 1)
 end
+
+-- set_temporary(on): a temporary creature is never written into a savegame, nor is what it carries: after a load it is gone. For creatures a
+-- mod makes for the moment (extra monsters), so that saves do not grow with them. The mark is not saved. true | nil, message.
+function creature_mt:set_temporary(on)
+    return native.set_temporary(self.id, on ~= false)
+end
+function creature_mt:is_temporary()
+    return native.is_temporary(self.id)
+end
 -- set_tint(spec): the model is drawn with a colour multiplied over it. spec: a colour (0xAARRGGBB; a number below 0x1000000 is taken as
 -- 0xRRGGBB, opaque) for the whole model, or {all = colour, parts = {[1] = colour, ...}} (the meshes of the model in the order the game
 -- draws them: a character is a few meshes, e.g. body, cloth). nil clears it. Needs SacredBild; single player; ends with the savegame.

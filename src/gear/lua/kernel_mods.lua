@@ -3282,6 +3282,7 @@ function kernel.savegame.poll()
         if not kind then return end
         -- Before the working copy is replaced: a mod may still write into the data kept for the game that ends.
         kernel.dispatch('savegame.leaving', kernel.savegame.scope, kind)
+        native.clear_temporary()
         kernel.boss.reset()
         native.clear_pets()
         if native.zone_clear then native.zone_clear() end

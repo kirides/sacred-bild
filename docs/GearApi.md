@@ -1531,6 +1531,7 @@ The number of pickups refused so far.
 | `layer` | `integer` | Default: the hero's layer. (optional) |
 | `like` | `Creature\|integer` | A creature whose allegiance (`creature:copy_allegiance`) and level, stats and health share (`creature:copy_stats`) the new one takes; if that fails the new creature is removed and spawn fails. A plain create has the faction of its type, which can differ from a creature the game placed (a soldier hostile to the hero by its spawn, neutral by its type). (optional) |
 | `label` | `any` | Kept for the creature this session (`creature:label()`). (optional) |
+| `temporary` | `boolean` | true: the creature is never written into a savegame (`creature:set_temporary`). (optional) |
 | `modifiers` | `GearModifiers` | Boss modifiers (`creature:set_modifiers`) set on the new creature; if they are refused the creature is removed again and spawn fails. (optional) |
 
 ### GearModifiers
@@ -1679,6 +1680,20 @@ Marks the creature as one that talks, as the game's own NPCs are: the cursor ove
 - `on`: `boolean` (optional) - Default true.
 - returns `ok` `boolean?`
 - returns `error` `string?`
+
+#### `creature:set_temporary(on) -> boolean?, string?`
+
+A temporary creature is never written into a savegame, nor is what it carries: after a load it is gone, dead or alive. For creatures a mod makes for the moment (extra monsters), so that savegames do not grow with them. The mark is not saved and ends with the game; a mod that wants such creatures back after a load makes them again. Items they dropped are ordinary items and are saved. In a network game the mark reaches every computer, so the host's world savegame leaves the creature out. Heroes cannot be temporary.
+
+- `on`: `boolean` (optional) - Default true.
+- returns `ok` `boolean?`
+- returns `error` `string?`
+
+#### `creature:is_temporary() -> boolean`
+
+Whether the creature is marked as temporary (`set_temporary`).
+
+- returns `boolean`
 
 #### `creature:set_tint(spec) -> boolean?, string?`
 
