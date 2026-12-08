@@ -5,6 +5,7 @@
 #include "diag/d3d_stats.h"
 #include "perf/fast_math.h"
 #include "perf/fast_inflate.h"
+#include "perf/texture_loader.h"
 #include "render/font_shadow.h"
 #include "perf/read_cache.h"
 #include "perf/file_cache.h"
@@ -154,6 +155,7 @@ void Sacred::installHooks()
     OptionsScreen::install();
     Movie::install();
     FastInflate::install();
+    TextureLoader::install();
     FontShadow::install();
     Screenshot::install();
     MapCache::install();

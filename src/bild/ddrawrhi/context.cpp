@@ -321,6 +321,7 @@ namespace DDrawRhi
             nvrhi::BufferHandle g_defaults;
             nvrhi::TextureHandle g_white;
             bool g_whiteUploaded = false;
+            nvrhi::TextureHandle g_clear;       // uploaded with the white one
 
             // The upload ring. Positions are absolute (they only grow); the buffer offset is the position modulo the size.
             // Each presented frame remembers where its data started: the ring waits for the oldest frame before writing
@@ -468,6 +469,9 @@ namespace DDrawRhi
                 g_white = dev->createTexture(nvrhi::TextureDesc().setWidth(1).setHeight(1).setFormat(nvrhi::Format::BGRA8_UNORM)
                     .setDebugName("DDrawRhi white").setInitialState(nvrhi::ResourceStates::ShaderResource).setKeepInitialState(true));
 
+                g_clear = dev->createTexture(nvrhi::TextureDesc().setWidth(1).setHeight(1).setFormat(nvrhi::Format::BGRA8_UNORM)
+                    .setDebugName("DDrawRhi clear").setInitialState(nvrhi::ResourceStates::ShaderResource).setKeepInitialState(true));
+
                 g_blitVS = Rhi::createShader(nvrhi::ShaderType::Vertex, "vsMain", kBlitVSDxil, kBlitVSSpirv);
                 g_copyPS = Rhi::createShader(nvrhi::ShaderType::Pixel, "psCopy", kBlitCopyPSDxil, kBlitCopyPSSpirv);
                 g_fillPS = Rhi::createShader(nvrhi::ShaderType::Pixel, "psFill", kBlitFillPSDxil, kBlitFillPSSpirv);
@@ -498,7 +502,7 @@ namespace DDrawRhi
                 g_uiInputs[0] = dev->createInputLayout(rhw, 3);
                 g_uiInputs[1] = dev->createInputLayout(imgui, 3);
 
-                const bool ok = g_commands && g_ringData && g_defaults && g_white && g_blitVS && g_copyPS && g_fillPS &&
+                const bool ok = g_commands && g_ringData && g_defaults && g_white && g_clear && g_blitVS && g_copyPS && g_fillPS &&
                     g_blitLayout && g_blitConstants && g_uiVS && g_uiPS && g_uiConstants && g_uiInputs[0] && g_uiInputs[1];
                 if (!ok)
                 {
@@ -1095,6 +1099,8 @@ namespace DDrawRhi
                 {
                     const uint32_t white = 0xFFFFFFFFu;
                     g_cmd.writeTexture(g_white, 0, 0, &white, 4);
+                    const uint32_t clear = 0;
+                    g_cmd.writeTexture(g_clear, 0, 0, &clear, 4);
                     g_whiteUploaded = true;
                 }
             }
@@ -1124,6 +1130,8 @@ namespace DDrawRhi
                 {
                     const uint32_t white = 0xFFFFFFFFu;
                     g_cmd.writeTexture(g_white, 0, 0, &white, 4);
+                    const uint32_t clear = 0;
+                    g_cmd.writeTexture(g_clear, 0, 0, &clear, 4);
                     g_whiteUploaded = true;
                 }
             }
@@ -1270,6 +1278,11 @@ namespace DDrawRhi
         nvrhi::ITexture* whiteTexture()
         {
             return g_white;
+        }
+
+        nvrhi::ITexture* clearTexture()
+        {
+            return g_clear;
         }
 
         nvrhi::ISampler* sampler(DWORD addressU, DWORD addressV, bool magLinear, bool minLinear, DWORD mipFilter, DWORD border)

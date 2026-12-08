@@ -521,3 +521,15 @@ best effort; a take-over pass whose addresses are not found in ReBorn turns itse
   zoom 2.5). Frame rate unchanged, except about 1 % lower in the zoom 2.5 town (517 -> 511, 513 -> 508 fps; the game thread
   limits the frame). Clean under the D3D12 debug layer, GPU-based validation (the only check that finds a missing transition: a
   build without them reported errors at once) and Vulkan validation, also as Vulkan 1.1. Not measured on the 680M.
+- 2026-12-08: texture streaming (`[Render] TextureStreaming`, on; perf/texture_loader.cpp, ddrawrhi/texture_stream.*).
+  `cTextureLoader::load` is replaced for the pak textures (types 0-2, 4, 6; others and loose files in PAK\ go to the game):
+  it makes the surface as the game would and returns; one to three worker threads read the entry, unpack it with
+  libdeflate and convert it; the next draw writes it into the surface's GPU texture, until then the surface draws as
+  transparent. No system memory copy: a CPU access reads the entry again (about 5 textures per load of a savegame). A copy out
+  of a texture (the ground mesh's atlas) finishes its load on the spot. The batcher's atlas still holds a second GPU copy
+  of what it merges. The game's manager keeps deciding what stays loaded ([Render] TextureBudgetMB).
+  A mod teleporting the hero across 12 sectors (three runs each, RX 7900 XTX): frames over the hitch limit with texture loads
+  D3D12 7.7 -> 4.7 per walk, their sum 103 -> 54 ms, worst 23 -> 15 ms; Vulkan 8 -> 4. The savegame's first world frame
+  spends 111 -> 68 ms in the world pass (Vulkan 122 -> 74); private memory after the walk ~540 -> ~485 MB. Steady frame
+  rate unchanged. One Vulkan run with streaming and one without had frames of ~230 ms in the world pass, cause unknown.
+  D3D12 debug layer, GPU-based validation and Vulkan validation clean. Not tested: German build, 680M, a long play session.

@@ -140,6 +140,8 @@ namespace DDrawRhi
         // indices 0 at 36, weights (0,0,0,0) at 40.
         nvrhi::IBuffer* vertexDefaults();
         nvrhi::ITexture* whiteTexture();
+        // 1x1, fully transparent: what a streamed texture draws as until it is loaded.
+        nvrhi::ITexture* clearTexture();
 
         // Samplers by Direct3D 7 stage state: address U and V (D3DTADDRESS_*), MAG/MIN filter linear, mip filter.
         nvrhi::ISampler* sampler(DWORD addressU, DWORD addressV, bool magLinear, bool minLinear, DWORD mipFilter, DWORD border);

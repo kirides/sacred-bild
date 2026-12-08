@@ -79,6 +79,7 @@ set(RHI_SOURCES
 # DirectDraw / Direct3D 7 on the NVRHI device (stage 3 of docs/NvrhiRenderer.md).
 set(DDRAWRHI_SOURCES
   src/bild/ddrawrhi/bindless.cpp
+  src/bild/ddrawrhi/texture_stream.cpp
   src/bild/ddrawrhi/cmd.cpp
   src/bild/ddrawrhi/context.cpp
   src/bild/ddrawrhi/device.cpp
@@ -164,6 +165,7 @@ set(DDRAW_SOURCES
   src/bild/render/atlas.cpp
   src/bild/render/font_shadow.cpp
   src/bild/perf/fast_inflate.cpp
+  src/bild/perf/texture_loader.cpp
   src/bild/perf/read_cache.cpp
   src/bild/render/batcher.cpp
   src/bild/settings/form.cpp
@@ -389,7 +391,7 @@ if(SACREDGEAR AND SACREDGEAR_SANDBOX)
   )
   add_dependencies(gear_sandbox version_info gear_kernel)
   target_include_directories(gear_sandbox PRIVATE ${VERSION_INFO_DIR} src/gear src/bild tools/sandbox ${STB_INCLUDE_DIRS})
-  target_link_libraries(gear_sandbox PRIVATE gear_objs sacred_core ${LUAJIT_LIBRARY} RmlUi::RmlUi ZLIB::ZLIB shell32 dxguid gdi32 ole32 psapi nvrhi_all delayimp)
+  target_link_libraries(gear_sandbox PRIVATE gear_objs sacred_core ${LUAJIT_LIBRARY} RmlUi::RmlUi ZLIB::ZLIB shell32 dxguid gdi32 ole32 psapi nvrhi_all libdeflate_decompress delayimp)
   target_link_options(gear_sandbox PRIVATE /DELAYLOAD:d3d12.dll /DELAYLOAD:dxgi.dll)
   target_compile_definitions(gear_sandbox PRIVATE RMLUI_STATIC_LIB)
   target_compile_options(gear_sandbox PRIVATE ${COMMON_OPTIONS})

@@ -50,6 +50,9 @@ namespace Config
         // [DDraw] Backend=nvrhi: the draws' textures sit in one table the shader indexes, so a texture change binds nothing
         // (where the GPU can; else, or turned off, every texture pair has a binding set).
         bool bindless = true;
+        // [DDraw] Backend=nvrhi: the game's pak textures load on SacredBild's own threads, into one GPU texture each
+        // (ddrawrhi/texture_stream.h).
+        bool textureStreaming = true;
         // [DDraw] Backend=nvrhi: the GPU pipelines kept between runs (SacredBild-pipelines-<api>.bin next to the game;
         // discarded when SacredBild, the GPU or its driver changed).
         bool pipelineCache = true;
