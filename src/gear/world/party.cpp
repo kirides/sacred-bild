@@ -543,6 +543,23 @@ namespace
         }
     }
 
+    decltype(Addr::cCreature_loseGear)::Ptr g_origLoseGear = nullptr;
+
+    // A blow from a much stronger enemy knocks a hero down, and the engine then destroys all the hero wears, except for
+    // the creature with the player's flag. Companions are heroes of the same player and keep their gear too.
+    void __fastcall hookLoseGear(void* creature, void* edx, uint32_t flag)
+    {
+        const uintptr_t c = reinterpret_cast<uintptr_t>(creature);
+        uint32_t id = 0, flags = 0;
+        if (!World::networkGame() && readAt(c, kId, id) && heroObject(id) == c && sameOwnerAsLocal(c) &&
+            readAt(c, kCreatureFlags, flags) && !(flags & kFlagPlayerControlled))
+        {
+            LOG("Party: a heavy blow would have destroyed what hero {} wears: kept", id);
+            return;
+        }
+        g_origLoseGear(creature, edx, flag);
+    }
+
     decltype(Addr::cStats_addExperience)::Ptr g_origAddExperience = nullptr;
     double g_share = 0;
     double g_expScale = 1;       // gear.party.experience_scale
@@ -758,6 +775,14 @@ void Party::install()
     if (Addr::cCreature_motionFor)
     {
         Patch::hook(g_origMotionFor, Addr::cCreature_motionFor, hookMotionFor, "cCreature_motionFor");
+    }
+    if (Addr::cCreature_loseGear)
+    {
+        Patch::hook(g_origLoseGear, Addr::cCreature_loseGear, hookLoseGear, "cCreature_loseGear");
+    }
+    else
+    {
+        LOG("Party: the gear loss function was not found: a heavy blow can destroy what companions wear");
     }
     if (Addr::cCreature_die && Addr::g_simTime)
     {
