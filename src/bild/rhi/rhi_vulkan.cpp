@@ -157,11 +157,12 @@ namespace Rhi::Detail
                 p.antiLag = p.antiLag && antiLag.antiLag;
                 p.swapMaint = p.swapMaint && swapMaint.swapchainMaintenance1;
                 p.fifoLatest = p.fifoLatest && fifoLatest.presentModeFifoLatestReady;
-                // What NVRHI's bindless layout asks for, and indexing the array by a push constant.
+                // What NVRHI's bindless layout asks for, and indexing the array by a push constant or (the ground) per pixel.
                 const bool table = p.descriptorIndexingExt
                     ? indexing.descriptorBindingPartiallyBound && indexing.descriptorBindingSampledImageUpdateAfterBind && indexing.descriptorBindingUpdateUnusedWhilePending
                     : f12.descriptorBindingPartiallyBound && f12.descriptorBindingSampledImageUpdateAfterBind && f12.descriptorBindingUpdateUnusedWhilePending;
-                p.descriptorIndexing = p.descriptorIndexing && table && f2.features.shaderSampledImageArrayDynamicIndexing;
+                const bool perPixel = p.descriptorIndexingExt ? indexing.shaderSampledImageArrayNonUniformIndexing : f12.shaderSampledImageArrayNonUniformIndexing;
+                p.descriptorIndexing = p.descriptorIndexing && table && perPixel && f2.features.shaderSampledImageArrayDynamicIndexing;
                 p.descriptorIndexingExt = p.descriptorIndexingExt && p.descriptorIndexing;
             }
 
@@ -180,11 +181,13 @@ namespace Rhi::Detail
                     {
                         indexing.descriptorBindingPartiallyBound = indexing.descriptorBindingSampledImageUpdateAfterBind =
                             indexing.descriptorBindingUpdateUnusedWhilePending = VK_TRUE;
+                        indexing.shaderSampledImageArrayNonUniformIndexing = VK_TRUE;
                     }
                     else
                     {
                         f12.descriptorBindingPartiallyBound = f12.descriptorBindingSampledImageUpdateAfterBind =
                             f12.descriptorBindingUpdateUnusedWhilePending = VK_TRUE;
+                        f12.shaderSampledImageArrayNonUniformIndexing = VK_TRUE;
                     }
                 }
             }

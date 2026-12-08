@@ -526,7 +526,7 @@ best effort; a take-over pass whose addresses are not found in ReBorn turns itse
   it makes the surface as the game would and returns; one to three worker threads read the entry, unpack it with
   libdeflate and convert it; the next draw writes it into the surface's GPU texture, until then the surface draws as
   transparent. No system memory copy: a CPU access reads the entry again (about 5 textures per load of a savegame). A copy out
-  of a texture (the ground mesh's atlas) finishes its load on the spot. The batcher's atlas still holds a second GPU copy
+  of a texture (the ground mesh's atlas, where it still has one) finishes its load on the spot. The batcher's atlas still holds a second GPU copy
   of what it merges. The game's manager keeps deciding what stays loaded ([Render] TextureBudgetMB).
   A mod teleporting the hero across 12 sectors (three runs each, RX 7900 XTX): frames over the hitch limit with texture loads
   D3D12 7.7 -> 4.7 per walk, their sum 103 -> 54 ms, worst 23 -> 15 ms; Vulkan 8 -> 4. The savegame's first world frame
@@ -538,3 +538,13 @@ best effort; a take-over pass whose addresses are not found in ReBorn turns itse
   pipeline changes (186 a frame), vertex or index buffer (67), viewport (52). Upper bound, by dropping every draw that would
   fold into the one before: replay 0.27 -> 0.22 ms (D3D12), 0.35 -> 0.31 ms (Vulkan), frame rate unchanged. Draw-only
   arguments would also need the per-draw record as an instance stream, which cost up to a third more GPU time before.
+
+- 2026-12-09: the ground mesh needs no texture atlas with bindless textures. Each ground vertex carries its two texture
+  table slots (28 -> 32 bytes), the ground shaders (GROUND_SLOTS) sample them with NonUniformResourceIndex (Vulkan:
+  shaderSampledImageArrayNonUniformIndexing), and the mesh holds a reference on the game's own surfaces (at most 900),
+  which are already placed resources (D3D12MA, VMA). No copies into 4096x4096 pages and no size limit per texture. The
+  D3D9 backend and `[Render] Bindless=0` keep the atlas. RX 7900 XTX, three runs each: ground draws unchanged (about 15
+  a frame, one atlas page never split them), frame rate and replay within 1 % (Vulkan town at zoom 2.5: GPU 0.361 ->
+  0.368 ms, fps 538 -> 532), memory unchanged, hitches while walking unchanged, the savegame's first world pass 79 -> 71 ms
+  (D3D12), 85 -> 80 ms (Vulkan). D3D12 debug layer, GPU-based validation and Vulkan validation (also as 1.1) clean.
+  The sprite batcher still builds atlas pages.

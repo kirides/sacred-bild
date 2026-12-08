@@ -101,12 +101,22 @@ static uint alphaFunc;      // 0: alpha test off, else D3DCMP_*
 static float alphaRef;      // 0..255
 static uint psFlags;        // FLAG_SPECULARON, FLAG_FILTER2D
 
+#ifdef GROUND_SLOTS
+// GroundMesh's quads name their textures themselves (the flat `slots`), so one draw samples many.
+static uint pixelSlots;
+#endif
+
 #ifdef BINDLESS
 // bindless.cpp's sizes. The slots are push constants, uniform over the draw: no NonUniformResourceIndex.
 Texture2D textureTable[8192] : register(t0, space1);
 SamplerState samplerArray[32] : register(s0);
+#ifdef GROUND_SLOTS
+#define tex0 textureTable[NonUniformResourceIndex(pixelSlots & 0xFFFF)]
+#define tex1 textureTable[NonUniformResourceIndex(pixelSlots >> 16)]
+#else
 #define tex0 textureTable[draw.textureSlots & 0xFFFF]
 #define tex1 textureTable[draw.textureSlots >> 16]
+#endif
 #define samp0 samplerArray[draw.samplerSlots & 0xFFFF]
 #define samp1 samplerArray[draw.samplerSlots >> 16]
 #else
@@ -130,6 +140,9 @@ struct VSIn
     float4 tc3 : TEXD;
     uint boneIndices : BONES;   // FLAG_SKIN: four palette indices, one per byte
     float4 weights : WEIGHTS;
+#ifdef GROUND_SLOTS
+    uint slots : SLOTS;
+#endif
 };
 
 struct VSOut
@@ -139,6 +152,9 @@ struct VSOut
     float4 specular : COLOR1;
     float2 uv0 : TEXCOORD0;
     float2 uv1 : TEXCOORD1;
+#ifdef GROUND_SLOTS
+    nointerpolation uint slots : SLOTS;
+#endif
 };
 
 float4 unpackColor(uint c)
@@ -288,6 +304,9 @@ VSOut vsMain(VSIn v)
     }
     o.uv0 = texCoord(0, v);
     o.uv1 = texCoord(1, v);
+#ifdef GROUND_SLOTS
+    o.slots = v.slots;
+#endif
     return o;
 }
 
@@ -430,6 +449,9 @@ bool alphaPasses(float alpha)
 
 float4 psMain(VSOut i) : SV_Target
 {
+#ifdef GROUND_SLOTS
+    pixelSlots = i.slots;
+#endif
     stage0 = (draw.stage0.xxxx >> uint4(0, 8, 16, 24)) & 255;
     stage1 = (draw.stage1.xxxx >> uint4(0, 8, 16, 24)) & 255;
     stage0b = uint4(draw.alphaArgs & 63, (draw.alphaArgs >> 6) & 63, (draw.alphaArgs >> 12) & 1, 0);

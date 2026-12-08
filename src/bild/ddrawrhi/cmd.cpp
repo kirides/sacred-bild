@@ -167,6 +167,14 @@ namespace DDrawRhi::Context
         put(m_stream->bytes, texture);
     }
 
+    void Cmd::sampleMoved()
+    {
+        while (!m_moved.empty())
+        {
+            sample(const_cast<nvrhi::ITexture*>(*m_moved.begin()));     // takes it out of the set
+        }
+    }
+
     void Cmd::writeBuffer(nvrhi::IBuffer* buffer, const void* data, size_t bytes, uint64_t offset)
     {
         if (m_direct)

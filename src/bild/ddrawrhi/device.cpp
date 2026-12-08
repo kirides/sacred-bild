@@ -94,7 +94,7 @@ namespace DDrawRhi
 
         // Not a Direct3D 7 vertex format: the input layout and constants of the ground mode (ground.h).
         constexpr DWORD kGroundFvf = 0x7FFF0000;
-        constexpr UINT kGroundStride = 28;
+        constexpr UINT kGroundStride = 32;
         constexpr uint32_t kQuadsPerDraw = 16384;     // 16-bit indices
         // ... and of the skinning mode (skin.h), without and with a per-vertex diffuse stream (in slot 2).
         constexpr DWORD kSkinFvf = 0x7FFE0000;
@@ -106,6 +106,7 @@ namespace DDrawRhi
         struct Shared
         {
             nvrhi::ShaderHandle vs, ps;
+            nvrhi::ShaderHandle groundVs, groundPs;     // bindless only
             nvrhi::BindingLayoutHandle layout;
             bool bindless = false;      // layout is Bindless::layout(), with its texture table beside it
             nvrhi::BufferHandle quadIndices;    // 0 1 2 2 1 3 for every 4 vertices (the ground's quads)
@@ -219,6 +220,10 @@ namespace DDrawRhi
             {
                 shared->ps = Rhi::createShader(nvrhi::ShaderType::Pixel, "psMain", kFixedPSBindlessDxil, kFixedPSBindlessSpirv);
                 shared->layout = Bindless::layout();
+                // The ground's quads name their textures themselves.
+                shared->groundVs = Rhi::createShader(nvrhi::ShaderType::Vertex, "vsMain", kFixedVSGroundDxil, kFixedVSGroundSpirv);
+                shared->groundPs = Rhi::createShader(nvrhi::ShaderType::Pixel, "psMain", kFixedPSGroundDxil, kFixedPSGroundSpirv);
+                shared->bindless = shared->groundVs && shared->groundPs;
             }
             else
             {
@@ -303,6 +308,10 @@ namespace DDrawRhi
                 fallback("TEXD", nvrhi::Format::RGBA32_FLOAT, 20);
                 fallback("BONES", nvrhi::Format::R32_UINT, 36);
                 fallback("WEIGHTS", nvrhi::Format::RGBA32_FLOAT, 40);
+                if (g_shared->bindless)
+                {
+                    own("SLOTS", nvrhi::Format::R32_UINT, 28);     // the ground shaders' own input
+                }
                 return finish();
             }
             switch (fvf & D3DFVF_POSITION_MASK)
@@ -1050,8 +1059,9 @@ namespace DDrawRhi
         }
 
         nvrhi::GraphicsPipelineDesc desc;
-        desc.VS = g_shared->vs;
-        desc.PS = g_shared->ps;
+        const bool groundSlots = g_shared->bindless && fvf == kGroundFvf;
+        desc.VS = groundSlots ? g_shared->groundVs : g_shared->vs;
+        desc.PS = groundSlots ? g_shared->groundPs : g_shared->ps;
         desc.inputLayout = inputLayout(fvf);
         desc.primType = type;
         desc.bindingLayouts = {g_shared->layout};
@@ -1175,6 +1185,11 @@ namespace DDrawRhi
         g_shared->lastBindingsGeneration = g_shared->bindingGeneration;
         g_shared->lastBindings = set;
         return set;
+    }
+
+    bool Device::bindlessTextures() const
+    {
+        return g_shared && g_shared->bindless;
     }
 
     nvrhi::IBindingSet* Device::bindlessBindings()
@@ -1571,6 +1586,10 @@ namespace DDrawRhi
         if (!setup(kGroundFvf, nvrhi::PrimitiveType::TriangleList, state))
         {
             return true;
+        }
+        if (g_shared->bindless)
+        {
+            cmd->sampleMoved();     // the textures the quads name
         }
         const DrawWords words = drawWords();
         for (uint32_t done = 0; done < quads;)

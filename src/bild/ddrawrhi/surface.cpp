@@ -946,10 +946,7 @@ namespace DDrawRhi
             if (src.m_stream && sameSize && src.m_format == m_format && !key)
             {
                 // A streamed source has only its GPU texture. A copy wants it now (the ground mesh's atlas).
-                if (src.pending())
-                {
-                    TextureStream::finish(*src.m_stream);
-                }
+                src.finishLoading();
                 std::scoped_lock lock(Context::lock());
                 if (!src.streamUpload())
                 {
@@ -1279,6 +1276,14 @@ namespace DDrawRhi
         }
         const TextureStream::Job::State state = m_stream->state.load(std::memory_order_acquire);
         return state == TextureStream::Job::Queued || state == TextureStream::Job::Loading;
+    }
+
+    void Surface::finishLoading()
+    {
+        if (pending())
+        {
+            TextureStream::finish(*m_stream);
+        }
     }
 
     bool Surface::streamUpload()

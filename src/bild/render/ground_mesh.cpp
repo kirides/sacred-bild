@@ -39,7 +39,10 @@ namespace
     constexpr int kCornerByte[4] = {0, 1, 3, 2};
     constexpr size_t kUvFloats = cWorldView::tileUvCells * 8;
 
-    // Atlas pages of ground textures: 256x256 sheets with a one-texel gutter (wrap addressing), on a fixed grid.
+    // With bindless textures the quads name the game's textures themselves; the cache holds a reference on each, so the
+    // texture and its table entry stay while quads name it. Beyond this many the cache starts over.
+    constexpr size_t kMaxHeldTextures = 900;
+    // Otherwise, atlas pages of ground textures: 256x256 sheets with a one-texel gutter (wrap addressing), on a fixed grid.
     constexpr int kAtlasSize = 4096;
     constexpr int kAtlasCell = 258;
     constexpr int kAtlasCellsPerRow = kAtlasSize / kAtlasCell;
@@ -54,10 +57,13 @@ namespace
         int used = 0;
     };
 
-    // A ground texture's place: page -1 = no texture (the game draws such tiles untextured as well).
+    // A ground texture's place: page -1 = no texture (the game draws such tiles untextured as well). Bindless: no page,
+    // the texture's entry of the table (0: the white texture, for no texture) and the reference held on it.
     struct TextureSlot
     {
         int page = -1;
+        uint32_t entry = 0;
+        IDirectDrawSurface7* held = nullptr;
         float scaleU = 1, scaleV = 1, offsetU = 0, offsetV = 0;
     };
 
@@ -115,6 +121,8 @@ namespace
         IDirect3DDevice7* real = nullptr;
         std::vector<std::unique_ptr<SectorCache>> caches;
         std::unordered_map<uint32_t, TextureSlot> textures;
+        bool bindless = false;                          // no atlas: Vertex::slots
+        IDirectDrawSurface7* anyTexture = nullptr;      // bindless: one of the held ones, bound so the stages count as textured
         AtlasPage pages[kMaxPages];
         IDirectDraw7* ddraw = nullptr;
         // What every cached quad depends on besides its tile.
@@ -209,7 +217,15 @@ namespace
             releaseCache(*c);
         }
         g.caches.clear();
+        for (auto& [handle, slot] : g.textures)
+        {
+            if (slot.held)
+            {
+                slot.held->Release();
+            }
+        }
         g.textures.clear();
+        g.anyTexture = nullptr;
         for (AtlasPage& page : g.pages)
         {
             page.used = 0;
@@ -339,7 +355,21 @@ namespace
         cTexture* texture = manager ? manager->get(handle) : nullptr;
         IDirectDrawSurface7* surface = texture ? texture->surface : nullptr;
         TextureSlot slot;
-        if (surface)
+        if (surface && g.bindless)
+        {
+            if (g.textures.size() >= kMaxHeldTextures)
+            {
+                return Build::AtlasFull;
+            }
+            if (!Ground::textureSlot(g.real, surface, slot.entry))
+            {
+                return Build::Unsupported;
+            }
+            surface->AddRef();
+            slot.held = surface;
+            g.anyTexture = surface;
+        }
+        else if (surface)
         {
             DDSURFACEDESC2 desc = {};
             desc.dwSize = sizeof(desc);
@@ -416,6 +446,7 @@ namespace
     {
         float u[4], v[4];
         int page;
+        uint32_t entry;
     };
 
     Build corners(uint32_t defIndex, uint32_t cell, Corners& out)
@@ -427,6 +458,7 @@ namespace
             return b;
         }
         out.page = slot->page;
+        out.entry = slot->entry;
         // Cells past the table read on into the view, as the game's do; the table holds 18.
         cell = std::min<uint32_t>(cell, cWorldView::tileUvCells - 1);
         for (int i = 0; i < 4; ++i)
@@ -450,6 +482,7 @@ namespace
             v.v0 = stage0.v[i];
             v.u1 = stage1 ? stage1->u[i] : 0.0f;
             v.v1 = stage1 ? stage1->v[i] : 0.0f;
+            v.slots = stage0.entry | (stage1 ? stage1->entry << 16 : 0u);
             gr.vertices.push_back(v);
         }
         for (int i = 0; i < 4; ++i)
@@ -627,7 +660,7 @@ namespace
         case Build::Ok:
             return true;
         case Build::AtlasFull:
-            LOG("Ground mesh: atlas pages full ({} textures), starting over", g.textures.size());
+            LOG("Ground mesh: {} full ({} textures), starting over", g.bindless ? "texture list" : "atlas pages", g.textures.size());
             g.startOver = true;
             return false;
         case Build::Unsupported:
@@ -787,10 +820,11 @@ namespace
                         continue;
                     }
                     // Stage 1 only for two-texture layers; elsewhere the game leaves it as it is.
-                    proxy->SetTexture(0, gr.page0 >= 0 ? g.pages[gr.page0].surface : nullptr);
+                    // Bindless: the quads name their textures, the bound one only turns the stages' texturing on.
+                    proxy->SetTexture(0, g.bindless ? g.anyTexture : gr.page0 >= 0 ? g.pages[gr.page0].surface : nullptr);
                     if (twoTextures)
                     {
-                        proxy->SetTexture(1, gr.page1 >= 0 ? g.pages[gr.page1].surface : nullptr);
+                        proxy->SetTexture(1, g.bindless ? g.anyTexture : gr.page1 >= 0 ? g.pages[gr.page1].surface : nullptr);
                     }
                     Ground::Draw d = {gr.mesh, 0, gr.uploaded, invZoom, slotX[s] * invZoom, slotY[s] * invZoom, kGroundZ};
                     if (!proxy->drawDirect(&drawCallback, &d))
@@ -917,9 +951,10 @@ namespace
             cells += p.used;
         }
         const double f = std::max<double>(g.frames, 1);
+        const std::string textures = g.bindless ? Fmt::format("{} textures held", g.textures.size())
+                                                : Fmt::format("atlas {} pages / {} textures", pages, cells);
         LOG("Ground mesh: {} sectors cached ({} groups, {} quads), {:.0f} draws per frame, {} tiles built, {} sector "
-            "restarts, atlas {} pages / {} textures", g.caches.size(), groups, quads, g.draws / f, g.tilesBuilt,
-            g.sectorResets, pages, cells);
+            "restarts, {}", g.caches.size(), groups, quads, g.draws / f, g.tilesBuilt, g.sectorResets, textures);
         g.frames = g.draws = g.tilesBuilt = g.sectorResets = 0;
     }
 }
@@ -982,6 +1017,8 @@ void GroundMesh::beginFrame(cWorldView* view, IDirect3DDevice7* device)
         // A new device: the buffers belonged to the old one.
         resetAll();
         g.real = proxy->real();
+        g.bindless = Ground::available(g.real) && Ground::bindless(g.real);
+        LOG("Ground mesh: textures {}", g.bindless ? "named by the quads (bindless)" : "copied into atlas pages");
         if (!Ground::available(g.real))
         {
             disable("the device can't run its vertex shader");
@@ -1018,7 +1055,7 @@ void GroundMesh::beginFrame(cWorldView* view, IDirect3DDevice7* device)
     {
         if (g.mapData || g.startOver)
         {
-            LOG("Ground mesh: {}, building the ground again", g.startOver ? "atlas full" : "new map data");
+            LOG("Ground mesh: {}, building the ground again", g.startOver ? "textures full" : "new map data");
         }
         resetAll();
         g.startOver = false;

@@ -26,7 +26,7 @@ namespace DDraw9
     {
 #include "ddraw9/ground_shaders.inc"
 
-        static_assert(sizeof(Ground::Vertex) == 28);
+        static_assert(sizeof(Ground::Vertex) == 32);
 
         constexpr UINT kTransformRegister = 250;
         constexpr UINT kMaxQuadsPerDraw = 16384;    // 16-bit indices from the draw's base vertex
@@ -289,6 +289,16 @@ namespace DDraw9
             DDrawRhi::Ground::releaseMesh(mesh->rhi);
             delete mesh;
         }
+    }
+
+    bool Ground::bindless(IDirect3DDevice7* device)
+    {
+        return !Device::from(device) && DDrawRhi::Ground::bindless(device);
+    }
+
+    bool Ground::textureSlot(IDirect3DDevice7* device, IDirectDrawSurface7* surface, uint32_t& slot)
+    {
+        return !Device::from(device) && DDrawRhi::Ground::textureSlot(device, surface, slot);
     }
 
     uint32_t Ground::capacity(const Mesh* mesh)

@@ -121,6 +121,8 @@ namespace DDrawRhi
         bool stream(const TextureStream::Source& source);
         // A streamed texture whose pixels are not there yet (it draws as transparent).
         bool pending() const;
+        // Waits for a streamed texture's pixels (or reads them on this thread).
+        void finishLoading();
 
         // IUnknown
         STDMETHOD(QueryInterface)(REFIID riid, LPVOID* out) override;

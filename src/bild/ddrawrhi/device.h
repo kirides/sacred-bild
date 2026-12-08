@@ -29,6 +29,8 @@ namespace DDrawRhi
         static HRESULT create(DirectDraw* ddraw, REFCLSID type, Surface* target, Device** out);
         // The device behind an IDirect3DDevice7 pointer if it is one of these, else null.
         static Device* from(const void* iface);
+        // The draws' textures sit in the bindless table (bindless.h).
+        bool bindlessTextures() const;
 
         // GroundMesh's quads (ground.h): `quads` quads of `buffer` from `firstQuad` on, 28-byte DDraw9::Ground::Vertex,
         // drawn with the current state as the game's pretransformed quads at `scale` and `offset` with depth `z`. False

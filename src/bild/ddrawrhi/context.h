@@ -72,6 +72,8 @@ namespace DDrawRhi
             // Before a draw that reads `texture` through the bindless table, which NVRHI's state tracking doesn't see: puts
             // it back into the shader-resource state if this list wrote or copied it, or if it is a render target.
             void sample(nvrhi::ITexture* texture);
+            // The same for every texture this list wrote or copied: before a draw whose vertices name their textures.
+            void sampleMoved();
             void beginTimerQuery(nvrhi::ITimerQuery* query);
             void endTimerQuery(nvrhi::ITimerQuery* query);
 
