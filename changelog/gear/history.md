@@ -1,3 +1,7 @@
+## v0.28.1 (2026-12-08)
+
+- Fixed: companions no longer lose everything they wear when a much stronger enemy knocks them down. The game destroyed the worn items of every hero except the one you play.
+
 ## v0.28.0 (2026-12-07)
 
 - New: mods can save and load in LAN and Internet campaigns the way the game does it: the host saves through the savegame window and loads a network savegame from the create game screen (`gear.game.network_saves`).
