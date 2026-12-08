@@ -443,12 +443,15 @@ namespace DDrawRhi
                 ring.isVertexBuffer = true;
                 ring.isIndexBuffer = true;
                 ring.cpuAccess = nvrhi::CpuAccessMode::Write;
-                ring.initialState = nvrhi::ResourceStates::VertexBuffer | nvrhi::ResourceStates::IndexBuffer;
+                ring.structStride = 16;     // ff.hlsl reads the draws' constants from it
+                ring.initialState = nvrhi::ResourceStates::VertexBuffer | nvrhi::ResourceStates::IndexBuffer |
+                    nvrhi::ResourceStates::ShaderResource;
                 ring.keepInitialState = true;
                 g_ring = dev->createBuffer(ring);
                 g_ringData = g_ring ? static_cast<uint8_t*>(dev->mapBuffer(g_ring, nvrhi::CpuAccessMode::Write)) : nullptr;
 
                 nvrhi::BufferDesc defaults = ring;
+                defaults.structStride = 0;
                 defaults.byteSize = 64;
                 defaults.debugName = "DDrawRhi vertex defaults";
                 defaults.isIndexBuffer = false;
@@ -1184,6 +1187,11 @@ namespace DDrawRhi
             {
                 commands()->writeBuffer(target.buffer, data, bytes, offset);
             }
+        }
+
+        nvrhi::IBuffer* uploadRing()
+        {
+            return g_ring;
         }
 
         bool upload(uint32_t bytes, Upload& out)

@@ -165,9 +165,15 @@ namespace DDrawRhi
     private:
         // Everything but the buffers and the draw call: textures (uploaded), constants, pipeline, framebuffer, viewport
         // and scissor. False if there is nothing to draw into or the pipeline failed.
-        bool setup(Context::Cmd* cmd, DWORD fvf, nvrhi::PrimitiveType prim, nvrhi::GraphicsState& state);
-        // The vertex and pixel shader constants from the Direct3D 7 state, written when they changed.
-        void updateConstants(Context::Cmd* cmd, DWORD fvf);
+        bool setup(DWORD fvf, nvrhi::PrimitiveType prim, nvrhi::GraphicsState& state);
+        // The shader constants from the Direct3D 7 state, when they changed: the vertex block into the upload ring, the
+        // pixel state packed for the draw's push constants.
+        void updateConstants(DWORD fvf);
+        // `data` into the upload ring; `at` is its 16-byte element there.
+        static bool writeBlock(const void* data, size_t bytes, uint32_t& at);
+        // The push constants of the next draw (the blocks and the packed pixel state). After setup().
+        using DrawWords = std::array<uint32_t, 8>;
+        DrawWords drawWords() const;
         nvrhi::IGraphicsPipeline* pipeline(DWORD fvf, nvrhi::PrimitiveType type, nvrhi::IFramebuffer* fb);
         nvrhi::IBindingSet* bindings();
         // Interleaves strided vertex data into m_scratch in the layout of `fvf`.
@@ -208,18 +214,21 @@ namespace DDrawRhi
         bool m_worldView = false;
         bool m_psFilter = false;                // the pixel constants were written with the 2D filter
         float m_worldScale = 1.0f;
-        nvrhi::BufferHandle m_boneConstants;
-        uint32_t m_paletteId = 0;               // the palette in m_boneConstants (0: none)
+        // The current blocks in the upload ring (16-byte elements), good for the command list they were written in, and
+        // the packed pixel state.
+        uint32_t m_vsBase = 0, m_boneBase = 0;
+        uint32_t m_textureFactor = 0, m_alphaState = 0;
+        uint32_t m_stageState[3] = {};
+        uint32_t m_paletteId = 0;               // the palette at m_boneBase (0: none)
         uint32_t m_paletteEpoch = 0;
         std::vector<float> m_palette;
-        nvrhi::BufferHandle m_vsConstants;
-        nvrhi::BufferHandle m_psConstants;
         std::vector<uint8_t> m_scratch;
         std::vector<WORD> m_indexScratch;
         struct Pending
         {
             bool active = false;
             DWORD fvf = 0, stride = 0;
+            DrawWords words = {};
             std::vector<uint8_t> vertices;
             std::vector<WORD> indices;
             nvrhi::GraphicsState state;     // without buffers until drawn

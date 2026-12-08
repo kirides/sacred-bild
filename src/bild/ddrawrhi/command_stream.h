@@ -2,6 +2,8 @@
 #include <nvrhi/nvrhi.h>
 
 #include <cstdint>
+#include <cstring>
+#include <memory>
 #include <vector>
 
 // What the game's threads record for the NVRHI backend ([Render] AsyncRecording, docs/NvrhiRenderer.md): a stream of the
@@ -10,9 +12,56 @@
 // state tracking, descriptor work and the driver.
 namespace DDrawRhi::Context
 {
+    // A growing byte buffer that is only appended to. Not a std::vector: its insert and resize cost the game's thread
+    // more than the copies themselves, with several of them a draw.
+    class Bytes
+    {
+    public:
+        uint8_t* grab(size_t bytes)
+        {
+            if (m_size + bytes > m_capacity)
+            {
+                grow(m_size + bytes);
+            }
+            uint8_t* at = m_data.get() + m_size;
+            m_size += bytes;
+            return at;
+        }
+        void reserve(size_t bytes)
+        {
+            if (bytes > m_capacity)
+            {
+                grow(bytes);
+            }
+        }
+        const uint8_t* data() const { return m_data.get(); }
+        size_t size() const { return m_size; }
+        void clear() { m_size = 0; }
+
+    private:
+        void grow(size_t needed)
+        {
+            size_t capacity = m_capacity ? m_capacity : 64 * 1024;
+            while (capacity < needed)
+            {
+                capacity *= 2;
+            }
+            std::unique_ptr<uint8_t[]> data(new uint8_t[capacity]);
+            if (m_size)
+            {
+                std::memcpy(data.get(), m_data.get(), m_size);
+            }
+            m_data = std::move(data);
+            m_capacity = capacity;
+        }
+
+        std::unique_ptr<uint8_t[]> m_data;
+        size_t m_size = 0, m_capacity = 0;
+    };
+
     struct Stream
     {
-        std::vector<uint8_t> bytes;                                 // the calls, back to back
+        Bytes bytes;                                                // the calls, back to back
         std::vector<nvrhi::RefCountPtr<nvrhi::IResource>> holds;    // keeps what the calls name alive until replayed
         const nvrhi::IResource* recent[8] = {};                     // the last distinct resources held (draws repeat them)
         uint32_t recentNext = 0;

@@ -26,17 +26,15 @@ namespace DDrawRhi::Context
         };
 
         template <class T>
-        void put(std::vector<uint8_t>& out, const T& value)
+        void put(Bytes& out, const T& value)
         {
             static_assert(std::is_trivially_copyable_v<T>);
-            const auto* p = reinterpret_cast<const uint8_t*>(&value);
-            out.insert(out.end(), p, p + sizeof(T));
+            std::memcpy(out.grab(sizeof(T)), &value, sizeof(T));
         }
 
-        void putBytes(std::vector<uint8_t>& out, const void* data, size_t bytes)
+        void putBytes(Bytes& out, const void* data, size_t bytes)
         {
-            const auto* p = static_cast<const uint8_t*>(data);
-            out.insert(out.end(), p, p + bytes);
+            std::memcpy(out.grab(bytes), data, bytes);
         }
 
         struct Reader
@@ -234,7 +232,7 @@ namespace DDrawRhi::Context
             m_direct->setGraphicsState(state);
             return;
         }
-        std::vector<uint8_t>& out = m_stream->bytes;
+        Bytes& out = m_stream->bytes;
         hold(state.pipeline);
         hold(state.framebuffer);
         hold(state.indexBuffer.buffer);

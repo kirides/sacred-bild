@@ -106,6 +106,8 @@ namespace DDrawRhi
             uint8_t* data;
         };
         bool upload(uint32_t bytes, Upload& out);
+        // The ring's buffer (also a structured buffer of 16-byte elements: the draws' constant blocks).
+        nvrhi::IBuffer* uploadRing();
 
         // A vertex or index buffer the CPU fills once or appends to and the GPU then only reads (ground quads, skinned
         // meshes). With Rhi::directUpload() (unified memory) it lives in CPU-visible memory the GPU reads, mapped for good,

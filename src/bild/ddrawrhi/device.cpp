@@ -17,6 +17,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <cstring>
 #include <mutex>
 #include <unordered_map>
@@ -29,7 +30,7 @@ namespace DDrawRhi
     {
         const void* g_deviceVtable = nullptr;
 
-        // ff.hlsl's constant buffers, in HLSL's packing.
+        // ff.hlsl's constant blocks, 16-byte elements (it reads them by index).
         struct LightConstants
         {
             float diffuse[4];
@@ -58,30 +59,20 @@ namespace DDrawRhi
             uint32_t materialSources;
             uint32_t lightCount;
             uint32_t texCoords[4];
-            LightConstants lights[8];
             float groundTransform[4];
             float skinColor[4];
+            LightConstants lights[8];       // last: only the first lightCount are written
         };
         static_assert(sizeof(VertexConstants) == 1376);
 
-        struct BoneConstants
+        // A draw's push constants: ff.hlsl's DrawConstants.
+        struct DrawConstants
         {
-            float rows[DDraw9::Skin::kMaxBones * 3][4];
+            uint32_t vsBase, boneBase;
+            uint32_t textureFactor, alpha;
+            uint32_t stage0, stage1, alphaArgs, pad;
         };
-
-        struct PixelConstants
-        {
-            uint32_t stage0[4];
-            uint32_t stage0b[4];
-            uint32_t stage1[4];
-            uint32_t stage1b[4];
-            float textureFactor[4];
-            uint32_t alphaFunc;
-            float alphaRef;
-            uint32_t flags;
-            uint32_t pad;
-        };
-        static_assert(sizeof(PixelConstants) == 96);
+        static_assert(sizeof(DrawConstants) == 32);
 
         enum : uint32_t
         {
@@ -93,7 +84,6 @@ namespace DDrawRhi
             kFlagNormalize = 0x020,
             kFlagLocalViewer = 0x040,
             kFlagSpecularOn = 0x080,
-            kFlagFilter2D = 0x1000,     // pixel constants: ff.hlsl's filter2D for stage 0
             kFlagColorVertex = 0x100,
             kFlagGround = 0x200,
             kFlagSkin = 0x400,
@@ -206,9 +196,8 @@ namespace DDrawRhi
             nvrhi::BindingLayoutDesc layout;
             layout.visibility = nvrhi::ShaderType::All;
             layout.bindings = {
-                nvrhi::BindingLayoutItem::VolatileConstantBuffer(0),
-                nvrhi::BindingLayoutItem::VolatileConstantBuffer(1),
-                nvrhi::BindingLayoutItem::VolatileConstantBuffer(2),
+                nvrhi::BindingLayoutItem::StructuredBuffer_SRV(2),      // the upload ring: the draws' constants
+                nvrhi::BindingLayoutItem::PushConstants(0, sizeof(DrawConstants)),
                 nvrhi::BindingLayoutItem::Texture_SRV(0),
                 nvrhi::BindingLayoutItem::Texture_SRV(1),
                 nvrhi::BindingLayoutItem::Sampler(0),
@@ -651,14 +640,7 @@ namespace DDrawRhi
             }
         }
         auto* device = new Device(ddraw);
-        nvrhi::IDevice* dev = Context::device();
-        // Vulkan keeps a fixed number of versions per buffer for the frames in flight (Direct3D 12 suballocates freely):
-        // enough for a frame's state changes several frames over (5.5 MB and 0.8 MB).
-        device->m_vsConstants = dev->createBuffer(nvrhi::utils::CreateVolatileConstantBufferDesc(sizeof(VertexConstants), "ff vertex constants", 4096));
-        device->m_psConstants = dev->createBuffer(nvrhi::utils::CreateVolatileConstantBufferDesc(sizeof(PixelConstants), "ff pixel constants", 8192));
-        device->m_boneConstants = dev->createBuffer(nvrhi::utils::CreateVolatileConstantBufferDesc(sizeof(BoneConstants), "ff bones", 2048));
-        const HRESULT hr = device->m_vsConstants && device->m_psConstants && device->m_boneConstants ? device->bindTarget(target)
-                                                                                                  : DDERR_GENERIC;
+        const HRESULT hr = device->bindTarget(target);
         if (FAILED(hr))
         {
             device->Release();
@@ -828,16 +810,30 @@ namespace DDrawRhi
         m_worldView = on;
     }
 
-    void Device::updateConstants(Context::Cmd* cmd, DWORD fvf)
+    bool Device::writeBlock(const void* data, size_t bytes, uint32_t& at)
     {
-        if (m_paletteEpoch != m_epoch)
+        Context::Upload block;
+        if (!Context::upload(static_cast<uint32_t>(bytes), block))
         {
-            // Bound with every draw: written once per command list (the palette is written again by the next skinned draw).
-            static const BoneConstants none = {};
-            cmd->writeBuffer(m_boneConstants, &none, sizeof(none));
-            m_paletteEpoch = m_epoch;
-            m_paletteId = 0;
+            return false;
         }
+        std::memcpy(block.data, data, bytes);
+        at = block.offset / 16;
+        return true;
+    }
+
+    Device::DrawWords Device::drawWords() const
+    {
+        const DrawConstants c = {m_vsBase, m_boneBase, m_textureFactor, m_alphaState, m_stageState[0], m_stageState[1],
+            m_stageState[2], 0};
+        static_assert(sizeof(c) == sizeof(DrawWords));
+        DrawWords words;
+        std::memcpy(words.data(), &c, sizeof(c));
+        return words;
+    }
+
+    void Device::updateConstants(DWORD fvf)
+    {
         const bool ground = fvf == kGroundFvf;
         const bool skin = skinKey(fvf) && m_skin;
         const bool rhw = ground || (!skin && Fvf::pretransformed(fvf));
@@ -858,7 +854,8 @@ namespace DDrawRhi
         if (m_vsDirty)
         {
             m_vsDirty = false;
-            VertexConstants c = {};
+            VertexConstants c;
+            std::memset(&c, 0, offsetof(VertexConstants, lights));
             const D3DMATRIX& view = m_transforms[D3DTRANSFORMSTATE_VIEW];
             const D3DMATRIX worldView = multiply(m_transforms[D3DTRANSFORMSTATE_WORLD], view);
             std::memcpy(c.worldView, &worldView, sizeof(c.worldView));
@@ -927,6 +924,7 @@ namespace DDrawRhi
                     }
                     const D3DLIGHT7& l = slot.light;
                     LightConstants& out = c.lights[c.lightCount++];
+                    out = {};
                     colorValue(l.dcvDiffuse, out.diffuse);
                     colorValue(l.dcvSpecular, out.specular);
                     colorValue(l.dcvAmbient, out.ambient);
@@ -959,33 +957,27 @@ namespace DDrawRhi
                     out.spot[2] = std::cos(l.dvPhi * 0.5f);
                 }
             }
-            cmd->writeBuffer(m_vsConstants, &c, sizeof(c));
+            writeBlock(&c, offsetof(VertexConstants, lights) + c.lightCount * sizeof(LightConstants), m_vsBase);
         }
         if (m_psDirty)
         {
             m_psDirty = false;
-            PixelConstants c = {};
             const DWORD* s0 = m_tss[0];
             const DWORD* s1 = m_tss[1];
-            c.stage0[0] = s0[D3DTSS_COLOROP];
-            c.stage0[1] = s0[D3DTSS_COLORARG1];
-            c.stage0[2] = s0[D3DTSS_COLORARG2];
-            c.stage0[3] = s0[D3DTSS_ALPHAOP];
-            c.stage0b[0] = s0[D3DTSS_ALPHAARG1];
-            c.stage0b[1] = s0[D3DTSS_ALPHAARG2];
-            c.stage0b[2] = m_textures[0] ? 1 : 0;
-            c.stage1[0] = s0[D3DTSS_COLOROP] == D3DTOP_DISABLE ? D3DTOP_DISABLE : s1[D3DTSS_COLOROP];
-            c.stage1[1] = s1[D3DTSS_COLORARG1];
-            c.stage1[2] = s1[D3DTSS_COLORARG2];
-            c.stage1[3] = s1[D3DTSS_ALPHAOP];
-            c.stage1b[0] = s1[D3DTSS_ALPHAARG1];
-            c.stage1b[1] = s1[D3DTSS_ALPHAARG2];
-            c.stage1b[2] = m_textures[1] ? 1 : 0;
-            colorDword(m_rs[D3DRENDERSTATE_TEXTUREFACTOR], c.textureFactor);
-            c.alphaFunc = m_rs[D3DRENDERSTATE_ALPHATESTENABLE] ? m_rs[D3DRENDERSTATE_ALPHAFUNC] : 0;
-            c.alphaRef = static_cast<float>(m_rs[D3DRENDERSTATE_ALPHAREF] & 0xFF);
-            c.flags = (m_rs[D3DRENDERSTATE_SPECULARENABLE] ? kFlagSpecularOn : 0) | (m_psFilter ? kFlagFilter2D : 0);
-            cmd->writeBuffer(m_psConstants, &c, sizeof(c));
+            const auto ops = [](DWORD colorOp, const DWORD* s) {
+                return (colorOp & 255) | (s[D3DTSS_COLORARG1] & 255) << 8 | (s[D3DTSS_COLORARG2] & 255) << 16 |
+                    (s[D3DTSS_ALPHAOP] & 255) << 24;
+            };
+            const auto args = [](const DWORD* s, const Surface* texture) {
+                return (s[D3DTSS_ALPHAARG1] & 63) | (s[D3DTSS_ALPHAARG2] & 63) << 6 | (texture ? 1u << 12 : 0u);
+            };
+            m_stageState[0] = ops(s0[D3DTSS_COLOROP], s0);
+            m_stageState[1] = ops(s0[D3DTSS_COLOROP] == D3DTOP_DISABLE ? D3DTOP_DISABLE : s1[D3DTSS_COLOROP], s1);
+            m_stageState[2] = args(s0, m_textures[0]) | args(s1, m_textures[1]) << 16;
+            m_textureFactor = m_rs[D3DRENDERSTATE_TEXTUREFACTOR];
+            m_alphaState = (m_rs[D3DRENDERSTATE_ALPHATESTENABLE] ? m_rs[D3DRENDERSTATE_ALPHAFUNC] & 15 : 0) |
+                (m_rs[D3DRENDERSTATE_SPECULARENABLE] ? 16u : 0u) | (m_psFilter ? 32u : 0u) |
+                (m_rs[D3DRENDERSTATE_ALPHAREF] & 0xFF) << 8;
         }
     }
 
@@ -1134,9 +1126,8 @@ namespace DDrawRhi
         }
         nvrhi::BindingSetDesc desc;
         desc.bindings = {
-            nvrhi::BindingSetItem::ConstantBuffer(0, m_vsConstants),
-            nvrhi::BindingSetItem::ConstantBuffer(1, m_psConstants),
-            nvrhi::BindingSetItem::ConstantBuffer(2, m_boneConstants),
+            nvrhi::BindingSetItem::StructuredBuffer_SRV(2, Context::uploadRing()),
+            nvrhi::BindingSetItem::PushConstants(0, sizeof(DrawConstants)),
             nvrhi::BindingSetItem::Texture_SRV(0, key.textures[0]),
             nvrhi::BindingSetItem::Texture_SRV(1, key.textures[1]),
             nvrhi::BindingSetItem::Sampler(0, key.samplers[0]),
@@ -1221,6 +1212,7 @@ namespace DDrawRhi
             };
             state.indexBuffer = nvrhi::IndexBufferBinding().setBuffer(idx.buffer).setFormat(nvrhi::Format::R16_UINT).setOffset(idx.offset);
             cmd->setGraphicsState(state);
+            cmd->setPushConstants(m_pending.words.data(), sizeof(DrawWords));
             cmd->drawIndexed(nvrhi::DrawArguments().setVertexCount(static_cast<uint32_t>(m_pending.indices.size())));
         }
         m_pending.vertices.clear();
@@ -1262,11 +1254,12 @@ namespace DDrawRhi
         state.viewport.scissorRects.resize(0);
         state.vertexBuffers.resize(0);
         state.indexBuffer = nvrhi::IndexBufferBinding();
-        if (!setup(Context::commandsKeepPending(), source.fvf, nvrhi::PrimitiveType::TriangleList, state))
+        if (!setup(source.fvf, nvrhi::PrimitiveType::TriangleList, state))
         {
             return true;
         }
-        if (m_pending.active && (m_pending.fvf != source.fvf || m_pending.stride != source.stride ||
+        const DrawWords words = drawWords();
+        if (m_pending.active && (m_pending.fvf != source.fvf || m_pending.stride != source.stride || m_pending.words != words ||
             m_pending.epoch != Context::epoch() || !sameState(m_pending.state, state) ||
             m_pending.vertices.size() / source.stride + source.count > 0xFFFF))
         {
@@ -1277,6 +1270,7 @@ namespace DDrawRhi
             m_pending.active = true;
             m_pending.fvf = source.fvf;
             m_pending.stride = source.stride;
+            m_pending.words = words;
             m_pending.state = state;
             m_pending.epoch = Context::epoch();
             g_pendingDevice = this;
@@ -1382,7 +1376,7 @@ namespace DDrawRhi
         }
 
         nvrhi::GraphicsState& state = freshDrawState();
-        if (!setup(cmd, source.fvf, prim, state))
+        if (!setup(source.fvf, prim, state))
         {
             return D3D_OK;
         }
@@ -1395,6 +1389,8 @@ namespace DDrawRhi
             state.indexBuffer = nvrhi::IndexBufferBinding().setBuffer(idx.buffer).setFormat(nvrhi::Format::R16_UINT).setOffset(idx.offset);
         }
         cmd->setGraphicsState(state);
+        const DrawWords words = drawWords();
+        cmd->setPushConstants(words.data(), sizeof(words));
         if (indices)
         {
             cmd->drawIndexed(nvrhi::DrawArguments().setVertexCount(indexCount));
@@ -1406,10 +1402,10 @@ namespace DDrawRhi
         return D3D_OK;
     }
 
-    bool Device::setup(Context::Cmd* cmd, DWORD fvf, nvrhi::PrimitiveType prim, nvrhi::GraphicsState& state)
+    bool Device::setup(DWORD fvf, nvrhi::PrimitiveType prim, nvrhi::GraphicsState& state)
     {
         nvrhi::IBindingSet* set = bindings();      // uploads the textures' CPU changes first
-        updateConstants(cmd, fvf);
+        updateConstants(fvf);
         Surface* depth = depthSurface();
         nvrhi::IFramebuffer* fb = m_inWorld ? Context::framebuffer(m_worldColor, depth ? m_worldDepth.Get() : nullptr)
                                             : Context::framebuffer(m_target->gpu(), depth ? depth->gpu() : nullptr);
@@ -1513,10 +1509,11 @@ namespace DDrawRhi
             m_vsDirty = true;
         }
         nvrhi::GraphicsState& state = freshDrawState();
-        if (!setup(cmd, kGroundFvf, nvrhi::PrimitiveType::TriangleList, state))
+        if (!setup(kGroundFvf, nvrhi::PrimitiveType::TriangleList, state))
         {
             return true;
         }
+        const DrawWords words = drawWords();
         state.indexBuffer = nvrhi::IndexBufferBinding().setBuffer(g_shared->quadIndices).setFormat(nvrhi::Format::R16_UINT);
         for (uint32_t done = 0; done < quads;)
         {
@@ -1526,6 +1523,7 @@ namespace DDrawRhi
                 nvrhi::VertexBufferBinding().setBuffer(Context::vertexDefaults()).setSlot(1).setOffset(0),
             };
             cmd->setGraphicsState(state);
+            cmd->setPushConstants(words.data(), sizeof(words));
             cmd->drawIndexed(nvrhi::DrawArguments().setVertexCount(n * 6));
             done += n;
         }
@@ -1611,19 +1609,24 @@ namespace DDrawRhi
         if (draw.paletteId != m_paletteId || m_paletteEpoch != m_epoch)
         {
             m_palette.assign(draw.palette, draw.palette + paletteFloats);
-            BoneConstants b = {};
+            Context::Upload block;
+            if (!Context::upload(static_cast<uint32_t>(paletteFloats * sizeof(float)), block))
+            {
+                return false;
+            }
+            auto* rows = reinterpret_cast<float*>(block.data);     // write-combined: only written, in order
             for (uint32_t i = 0; i < draw.bones; ++i)
             {
                 const float* m = draw.palette + size_t(i) * 12;
                 for (int r = 0; r < 3; ++r)
                 {
-                    b.rows[i * 3 + r][0] = m[r * 3];
-                    b.rows[i * 3 + r][1] = m[r * 3 + 1];
-                    b.rows[i * 3 + r][2] = m[r * 3 + 2];
-                    b.rows[i * 3 + r][3] = m[9 + r];
+                    *rows++ = m[r * 3];
+                    *rows++ = m[r * 3 + 1];
+                    *rows++ = m[r * 3 + 2];
+                    *rows++ = m[9 + r];
                 }
             }
-            cmd->writeBuffer(m_boneConstants, &b, sizeof(b));
+            m_boneBase = block.offset / 16;
             m_paletteId = draw.paletteId;
             m_paletteEpoch = m_epoch;
         }
@@ -1631,7 +1634,7 @@ namespace DDrawRhi
         m_skin = &draw;
         m_vsDirty = true;       // the draw's own flags and color
         nvrhi::GraphicsState& state = freshDrawState();
-        const bool ready = setup(cmd, key, nvrhi::PrimitiveType::TriangleList, state);
+        const bool ready = setup(key, nvrhi::PrimitiveType::TriangleList, state);
         m_skin = nullptr;
         m_constantsFvf = ~0u;   // the next draw writes its own
         if (!ready)
@@ -1649,6 +1652,8 @@ namespace DDrawRhi
         state.indexBuffer = nvrhi::IndexBufferBinding().setBuffer(indices).setFormat(nvrhi::Format::R16_UINT)
             .setOffset(uint64_t(firstIndex) * sizeof(WORD));
         cmd->setGraphicsState(state);
+        const DrawWords words = drawWords();
+        cmd->setPushConstants(words.data(), sizeof(words));
         cmd->drawIndexed(nvrhi::DrawArguments().setVertexCount(indexCount));
         return true;
     }
