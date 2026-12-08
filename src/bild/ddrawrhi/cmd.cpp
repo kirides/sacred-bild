@@ -335,6 +335,7 @@ namespace DDrawRhi::Context
         Reader in = {stream.bytes.data()};
         const uint8_t* end = in.p + stream.bytes.size();
         nvrhi::GraphicsState state;
+        uint32_t draws = 0;
         while (in.p < end)
         {
             switch (in.get<Op>())
@@ -410,9 +411,11 @@ namespace DDrawRhi::Context
                 break;
             }
             case Op::Draw:
+                ++draws;
                 list->draw(in.get<nvrhi::DrawArguments>());
                 break;
             case Op::DrawIndexed:
+                ++draws;
                 list->drawIndexed(in.get<nvrhi::DrawArguments>());
                 break;
             case Op::PushConstants:
@@ -429,5 +432,6 @@ namespace DDrawRhi::Context
                 break;
             }
         }
+        counters().draws += draws;
     }
 }

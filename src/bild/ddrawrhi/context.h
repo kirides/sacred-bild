@@ -37,6 +37,9 @@ namespace DDrawRhi
         {
             std::atomic<uint32_t> tempTextures{0}, readBacks{0}, waits{0}, textures{0};
             std::atomic<uint64_t> textureMicros{0};     // spent making the surfaces' textures
+            // The render thread's time and the game's wait for it in present (QPC ticks), and the draws it replayed.
+            std::atomic<uint64_t> replayTicks{0}, executeTicks{0}, presentTicks{0}, gameWaitTicks{0};
+            std::atomic<uint32_t> draws{0};
         };
         Counters& counters();
         bool available();

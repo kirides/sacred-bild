@@ -666,6 +666,12 @@ namespace DDrawRhi
                         k.textures.exchange(0) / double(t.frames), k.textureMicros.exchange(0) / 1000.0 / t.frames,
                         k.readBacks.exchange(0) / double(t.frames),
                         k.waits.exchange(0) / double(t.frames));
+                    LARGE_INTEGER frequency;
+                    QueryPerformanceFrequency(&frequency);
+                    const double ms = 1000.0 / static_cast<double>(frequency.QuadPart) / t.frames;
+                    LOG("NVRHI backend: render thread replay {:.3f} ms, execute {:.3f} ms, present {:.3f} ms, game waited {:.3f} ms, "
+                        "{:.0f} draws a frame", k.replayTicks.exchange(0) * ms, k.executeTicks.exchange(0) * ms,
+                        k.presentTicks.exchange(0) * ms, k.gameWaitTicks.exchange(0) * ms, k.draws.exchange(0) / double(t.frames));
                     uint64_t passes = 0, batches = 0, images = 0;
                     if (Rhi::backendStats(passes, batches, images))
                     {
@@ -858,6 +864,13 @@ namespace DDrawRhi
                 Rhi::present();
             }
 
+            uint64_t ticks()
+            {
+                LARGE_INTEGER t;
+                QueryPerformanceCounter(&t);
+                return static_cast<uint64_t>(t.QuadPart);
+            }
+
             void renderThread()
             {
                 Presenter p;
@@ -892,14 +905,18 @@ namespace DDrawRhi
                             // Uploads (texture writes) come from 8 MB chunks, see commandsKeepPending.
                             list = dev->createCommandList(nvrhi::CommandListParameters().setUploadChunkSize(8u << 20));
                         }
+                        const uint64_t start = ticks();
                         list->open();
                         replay(*job.stream, list);
                         list->close();
+                        counters().replayTicks += ticks() - start;
                         job.list = std::move(list);
                     }
                     if (job.list)
                     {
+                        const uint64_t executeStart = ticks();
                         dev->executeCommandList(job.list);
+                        counters().executeTicks += ticks() - executeStart;
                         nvrhi::EventQueryHandle query;
                         {
                             std::scoped_lock lock(g_jobMutex);
@@ -929,7 +946,9 @@ namespace DDrawRhi
                     }
                     if (job.present)
                     {
+                        const uint64_t showStart = ticks();
                         show(p, job.present, job.rect);
+                        counters().presentTicks += ticks() - showStart;
                     }
                     if (job.idle)
                     {
@@ -1632,7 +1651,9 @@ namespace DDrawRhi
             // No more frames queued than the frame latency allows: the game waits here as it waited in Present.
             const int limit = std::clamp(Config::display.maxFrameLatency, 1, 3) + 1;
             std::unique_lock jobs(g_jobMutex);
+            const uint64_t waitStart = ticks();
             g_doneCv.wait(jobs, [&] { return g_pendingPresents <= limit - 1; });
+            counters().gameWaitTicks += ticks() - waitStart;
             return DD_OK;
         }
     }
