@@ -1,3 +1,7 @@
+## v0.10.2 (2026-12-08)
+
+- Fixed: LAN and Internet games no longer freeze for good while loading when the world already holds tens of thousands of objects and a hero brings many items along. The game asked the server for more free object numbers and then never listened for the answer.
+
 ## v0.10.1 (2026-12-06)
 
 - Fixed: The game slowing down after a few minutes of play, worst near villages: once the ground tile cache was full, every newly visible tile made the game search all 32768 entries for the oldest one (a quarter of a millisecond each, several times a frame). The oldest eighth is now cleared in one go, so a miss costs about a microsecond.

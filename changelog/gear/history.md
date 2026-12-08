@@ -1,3 +1,7 @@
+## v0.29.0 (2026-12-08)
+
+- New: mods can make temporary creatures (`creature:set_temporary`, or `temporary = true` in `gear.world.spawn`). They and what they carry are never written into savegames, so saves do not grow with them; after a load they are gone.
+
 ## v0.28.1 (2026-12-08)
 
 - Fixed: companions no longer lose everything they wear when a much stronger enemy knocks them down. The game destroyed the worn items of every hero except the one you play.
