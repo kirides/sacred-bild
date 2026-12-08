@@ -533,3 +533,8 @@ best effort; a take-over pass whose addresses are not found in ReBorn turns itse
   spends 111 -> 68 ms in the world pass (Vulkan 122 -> 74); private memory after the walk ~540 -> ~485 MB. Steady frame
   rate unchanged. One Vulkan run with streaming and one without had frames of ~230 ms in the world pass, cause unknown.
   D3D12 debug layer, GPU-based validation and Vulkan validation clean. Not tested: German build, 680M, a long play session.
+- 2026-12-08, measured and not built: ExecuteIndirect now that textures no longer split draws. Zoom 2.5 town: 534 draws a
+  frame fall into about 201 runs with the same pipeline, viewport and buffers (about 150 of them a single draw); the breaks are
+  pipeline changes (186 a frame), vertex or index buffer (67), viewport (52). Upper bound, by dropping every draw that would
+  fold into the one before: replay 0.27 -> 0.22 ms (D3D12), 0.35 -> 0.31 ms (Vulkan), frame rate unchanged. Draw-only
+  arguments would also need the per-draw record as an instance stream, which cost up to a third more GPU time before.
