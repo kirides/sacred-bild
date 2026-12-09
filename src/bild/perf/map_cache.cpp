@@ -1,5 +1,6 @@
 #include "map_cache.h"
 #include "map_evict.h"
+#include "render/static_placeholders.h"
 #include "diag/d3d_stats.h"
 #include "settings/config/render.h"
 #include "log.h"
@@ -87,7 +88,7 @@ namespace
         }
     }
 
-    uint8_t* lookup(Cache& c, cMapData* owner, void* edx, uint32_t id)
+    uint8_t* lookup(Cache& c, cMapData* owner, void* edx, uint32_t id, bool* read = nullptr)
     {
         if (id == 0)
         {
@@ -139,6 +140,10 @@ namespace
                 ix->size = map.size;
             }
             uint8_t* record = c.original(owner, edx, id);
+            if (read)
+            {
+                *read = record != nullptr;
+            }
             if (map.size != ix->size + 1)
             {
                 ix->nodes.clear();  // a node was evicted: it may be one the index knows
@@ -157,7 +162,17 @@ namespace
     }
 
     uint8_t* __fastcall hookLayers(cMapData* owner, void* edx, uint32_t id) { return lookup(g_layers, owner, edx, id); }
-    uint8_t* __fastcall hookRecords(cMapData* owner, void* edx, uint32_t id) { return lookup(g_records, owner, edx, id); }
+    uint8_t* __fastcall hookRecords(cMapData* owner, void* edx, uint32_t id)
+    {
+        bool read = false;
+        uint8_t* record = lookup(g_records, owner, edx, id, &read);
+        if (read)
+        {
+            // Outside the cache's lock: the placeholder check looks up another record.
+            StaticPlaceholders::recordLoaded(owner, id, record, reinterpret_cast<StaticPlaceholders::Lookup>(&hookRecords));
+        }
+        return record;
+    }
 }
 
 namespace
@@ -208,5 +223,6 @@ void MapCache::install()
     g_layers.batchEvict = findEviction();
     Patch::hook(g_layers.original, Addr::layerRecordCache, &hookLayers, "layerRecordCache");
     Patch::hook(g_records.original, Addr::recordCache, &hookRecords, "recordCache");
+    StaticPlaceholders::setMapCacheHook(true);
     LOG("Record caches: hash index in front of the tree lookups{}", g_layers.batchEvict ? ", the layer cache evicts an eighth at a time" : "");
 }
