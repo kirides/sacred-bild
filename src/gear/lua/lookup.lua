@@ -312,7 +312,7 @@ local MAX_ROWS = 60
 -- scrolling list, a foot with the note and the button), so nothing is placed by hand and nothing reaches outside the frame.
 local MARKUP = [[<rml><head><style>
 body { width: 100%; }
-.lk { position: absolute; display: flex; flex-direction: column; width: 440dp; padding: 8dp; background-color: #0c0c14f2; font-size: 13dp; color: #e6e6e6; }
+.lk { position: absolute; display: flex; flex-direction: column; width: 440dp; padding: 8dp; font-size: 13dp; color: #e6e6e6; }
 .lk-title { flex: none; margin: 2dp 4dp 4dp 4dp; font-size: 15dp; color: #f0c860; }
 .lk-hint { flex: none; margin: 0 4dp 6dp 4dp; font-size: 11dp; color: #a9a9b4; }
 input.lk-field { flex: none; display: block; box-sizing: border-box; width: auto; margin: 0 4dp 8dp 4dp; padding: 4dp 6dp; background-color: #0c0c14; border: 1dp #8c7440; color: #ffffff; }
