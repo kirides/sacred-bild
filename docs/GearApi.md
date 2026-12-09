@@ -1703,6 +1703,20 @@ Draws the creature's model with a colour multiplied over it. `spec`: a colour (0
 - returns `ok` `boolean?`
 - returns `error` `string?`
 
+#### `creature:set_model(model) -> boolean?, string?`
+
+Gives the creature the model of another creature type (an id or a name such as an Ice Elf's): its mesh and clips come from that type, while its own type keeps deciding its stats, class and abilities (a companion stays a hero). A model that lacks a clip the creature's action wants plays the engine's fallback (idle or walk), and equipment shows only where the model has the bones it hangs on. nil: its own model again. The mesh is loaded again at once. Single player; ends with the savegame, so a mod sets it again after a load.
+
+- `model`: `integer|string` (optional)
+- returns `ok` `boolean?`
+- returns `error` `string?`
+
+#### `creature:model() -> integer?`
+
+The creature type whose model `set_model` gave the creature, nil if it has its own.
+
+- returns `integer?`
+
 #### `creature:set_texture(spec) -> boolean?, string?`
 
 Draws the creature's model with other textures. `spec`: an image id for the whole model, or `{all = id, parts = {[n] = id}}` for single meshes in the order the game draws them (as `set_tint`'s parts). An id is `gear.ui.texture_image(name)` (a texture of the game's Texture.pak) or the `picture` of a `gear.ui.texture.load(path)` handle (an image file of the mod: PNG, TGA, JPG or DDS, both sides a power of two; keep the handle as long as the creature uses it). The texture replaces the mesh's own one, so it needs the same texture layout (the skin of a model of the same family); opaque images only. nil clears it. Needs SacredBild; single player; the textures end with the savegame, so a mod sets them again after a load.
@@ -6172,6 +6186,12 @@ A texture of the game's Texture.pak by its file name (`GUI_MOVE_RUNDUM.TGA`, any
 
 - `name`: `string`
 - returns `id` `integer?`
+
+#### `gear.ui.texture_names() -> string[]`
+
+The names of every texture of the game's Texture.pak (upper case, sorted): the names `texture_image` takes. About 15000, models' skins among them.
+
+- returns `string[]`
 
 #### `gear.ui.images(filter) -> GearImageInfo[]`
 
