@@ -282,6 +282,8 @@ namespace Sacred::Addr
     // cGCclass_initNetwork sets TinCat's drv_disable_nagle (TCP_NODELAY on the game connection) to
     // "data flow == LAN" (cGCclass::dataFlow == 2): `cmp ebx, 2; sete al` after `xor eax, eax`.
     inline uintptr_t initNetworkNagleTest{};            // ENG 007D310E
+    // cObjectManager::areaCollect (005FF7C0): `jg` after `cmp eax, 0x50` that skips a neighbour sector (area_sectors.cpp).
+    inline uintptr_t areaNeighbourJump{};               // ENG 005FF8DD
     // cObjectManager::allocate in a network game with no free object ref: asks the server for 1000 (requestRefs,
     // thiscall that ignores its object), then calls the message pump (this call) until a ref is free.
     inline uintptr_t objectRefWaitPumpCall{};           // ENG 005FB28F

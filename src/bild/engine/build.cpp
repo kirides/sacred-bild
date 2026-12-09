@@ -34,6 +34,7 @@
 #include "ui/ui_anchor.h"
 #include "ui/ui_windows.h"
 #include "ui/ui_canvas.h"
+#include "game/area_sectors.h"
 #include "game/pets.h"
 #include "diag/world_passes.h"
 #include "net/connection.h"
@@ -172,6 +173,7 @@ void Sacred::installHooks()
     {
         LOG("Game hooks installed");
     }
+    AreaSectors::install();
     Pets::install();
     if (Config::debug.d3dStats)
     {
