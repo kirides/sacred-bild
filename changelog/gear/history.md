@@ -1,3 +1,14 @@
+## v0.30.1 (2026-12-09)
+
+- Fixed: a creature or hero with another body (`creature:set_model`) could freeze or be unable to walk after taking up another weapon, or play a walk while standing. Where the new body has no clip for the weapon style, it now plays the same action one-handed or bare-handed.
+- Fixed: spells and combat arts of such a creature now play the new body's clips, not the hero's own.
+
+## v0.30.0 (2026-12-09)
+
+- New: `creature:set_model(type)` and `creature:model()`: a creature (a hero too) takes the mesh and the animations of another creature type, for example a hero that looks like an Ice Elf or an Orc. Its stats, class and abilities stay, and so do its hit box and its own attacks. Bodies that have no clip for an action stand still for it.
+- New: `gear.ui.texture_names()` lists the textures of the game's Texture.pak, for skin pickers (`creature:set_texture` uses them).
+- Improved: the search/choose dialog of `gear.lookup` is laid out with flex boxes in the game's thin tooltip frame, nothing clips outside it, and Up / Down / Enter / Escape work in it.
+
 ## v0.29.0 (2026-12-08)
 
 - New: mods can make temporary creatures (`creature:set_temporary`, or `temporary = true` in `gear.world.spawn`). They and what they carry are never written into savegames, so saves do not grow with them; after a load they are gone.

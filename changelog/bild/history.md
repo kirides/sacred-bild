@@ -1,3 +1,16 @@
+## v0.11.2 (2026-12-10)
+
+- Fixed: inside Shaddar's Tower, zooming out showed the tower cut off in a straight line with white squares above it. The map has placeholder objects where the indoor roof pieces were never made; each one now shows the roof piece it stands in for, so the tower keeps its full roof.
+
+## v0.11.1 (2026-12-09)
+
+- Fixed: area attacks like Multi-Hit could miss enemies standing just across an invisible map border until the hero moved. They now always look at the neighbouring areas too (`[Game] AreaSectors`, on by default).
+
+## v0.11.0 (2026-12-09)
+
+- Improved: faster drawing with the NVRHI backend (`[DDraw] Backend=nvrhi`): textures sit in one table the shader indexes, so a texture change binds nothing (`bindless`), pak textures stream in on SacredBild's own threads (`textureStreaming`), the ground needs no texture atlas, and draws write their vertices, indices and constants in bulk. Both new options are on by default.
+- Improved: the NVRHI D3DStats log also shows the render thread's time and the game's wait for it.
+
 ## v0.10.2 (2026-12-08)
 
 - Fixed: LAN and Internet games no longer freeze for good while loading when the world already holds tens of thousands of objects and a hero brings many items along. The game asked the server for more free object numbers and then never listened for the answer.
