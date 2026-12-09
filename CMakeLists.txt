@@ -118,7 +118,7 @@ set(DDRAW_SOURCES
   src/bild/perf/file_cache.cpp
   src/bild/render/ground_quads.cpp
   src/bild/render/sprite_quads.cpp
-  src/bild/render/tower_roof.cpp
+  src/bild/render/static_placeholders.cpp
   src/bild/render/world_statics.cpp
   src/bild/render/ground_mesh.cpp
   src/bild/render/ground_textures.cpp
