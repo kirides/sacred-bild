@@ -99,6 +99,10 @@ namespace DDrawRhi
         // Not a Direct3D 7 vertex format: the input layout and constants of the ground mode (ground.h).
         constexpr DWORD kGroundFvf = 0x7FFF0000;
         constexpr UINT kGroundStride = 32;
+        // ... and of [Render] GroundOnePass's tiles (DDraw9::Ground::OnePassVertex).
+        constexpr DWORD kGroundOneFvf = 0x7FFB0000;
+        constexpr UINT kGroundOneStride = 64;
+        bool groundKey(DWORD fvf) { return fvf == kGroundFvf || fvf == kGroundOneFvf; }
         constexpr uint32_t kQuadsPerDraw = 16384;     // 16-bit indices
         // ... and of the skinning mode (skin.h), without and with a per-vertex diffuse stream (in slot 2).
         constexpr DWORD kSkinFvf = 0x7FFE0000;
@@ -209,7 +213,8 @@ namespace DDrawRhi
             {
                 return it->second;
             }
-            const UINT stride = fvf == kGroundFvf ? kGroundStride : skinKey(fvf) ? kSkinStride : Fvf::stride(fvf);
+            const UINT stride = fvf == kGroundFvf ? kGroundStride : fvf == kGroundOneFvf ? kGroundOneStride : skinKey(fvf) ? kSkinStride
+                : Fvf::stride(fvf);
             UINT offset = 0;
             std::vector<nvrhi::VertexAttributeDesc> attrs;
             auto own = [&](const char* name, nvrhi::Format format, UINT at) {
@@ -257,6 +262,24 @@ namespace DDrawRhi
                     instance("DRAWB", nvrhi::Format::RGBA32_UINT, 16);
                     instance("DRAWC", nvrhi::Format::R32_UINT, 32);
                 }
+                return finish();
+            }
+            if (fvf == kGroundOneFvf)
+            {
+                own("POSITION", nvrhi::Format::RG32_FLOAT, 0);
+                fallback("NORMAL", nvrhi::Format::RGB32_FLOAT, 0);
+                own("DIFFUSE", nvrhi::Format::R32_UINT, 8);
+                fallback("SPECULAR", nvrhi::Format::R32_UINT, 16);
+                fallback("TEXA", nvrhi::Format::RGBA32_FLOAT, 20);
+                fallback("TEXB", nvrhi::Format::RGBA32_FLOAT, 20);
+                fallback("TEXC", nvrhi::Format::RGBA32_FLOAT, 20);
+                fallback("TEXD", nvrhi::Format::RGBA32_FLOAT, 20);
+                fallback("BONES", nvrhi::Format::R32_UINT, 36);
+                fallback("WEIGHTS", nvrhi::Format::RGBA32_FLOAT, 40);
+                own("UVA", nvrhi::Format::RGBA32_FLOAT, 12);
+                own("UVB", nvrhi::Format::RGBA32_FLOAT, 28);
+                own("UVC", nvrhi::Format::RGBA32_FLOAT, 44);
+                own("ROLES", nvrhi::Format::R32_UINT, 60);
                 return finish();
             }
             if (fvf == kGroundFvf)
@@ -841,7 +864,7 @@ namespace DDrawRhi
 
     void Device::updateConstants(DWORD fvf)
     {
-        const bool ground = fvf == kGroundFvf;
+        const bool ground = groundKey(fvf);
         const bool skin = skinKey(fvf) && m_skin;
         const bool rhw = ground || (!skin && Fvf::pretransformed(fvf));
         // [Render] SpriteFilter: the world view's flat art (ground, sprites: pretransformed) with a point-sampled
@@ -1057,8 +1080,10 @@ namespace DDrawRhi
         }
 
         nvrhi::GraphicsPipelineDesc desc;
-        desc.VS = fvf == kSkinStreamFvf ? g_shared->binding->skinStreamShader(false) : g_shared->binding->vertexShader(fvf == kGroundFvf);
-        desc.PS = fvf == kSkinStreamFvf ? g_shared->binding->skinStreamShader(true) : g_shared->binding->pixelShader(fvf == kGroundFvf);
+        desc.VS = fvf == kSkinStreamFvf ? g_shared->binding->skinStreamShader(false) : fvf == kGroundOneFvf
+            ? g_shared->binding->groundOnePassShader(false) : g_shared->binding->vertexShader(fvf == kGroundFvf);
+        desc.PS = fvf == kSkinStreamFvf ? g_shared->binding->skinStreamShader(true) : fvf == kGroundOneFvf
+            ? g_shared->binding->groundOnePassShader(true) : g_shared->binding->pixelShader(fvf == kGroundFvf);
         desc.inputLayout = inputLayout(fvf);
         desc.primType = type;
         g_shared->binding->addLayouts(desc);
@@ -1966,8 +1991,8 @@ namespace DDrawRhi
         if (m_worldView && Config::render.instanceSkinned && Config::render.batchSkinned && g_shared->binding->skinStreamShader(false) &&
             depthSurface())
         {
-            const bool rhw = fvf == kGroundFvf || (!skinKey(fvf) && Fvf::pretransformed(fvf));
-            if (rhw && fvf != kGroundFvf)
+            const bool rhw = groundKey(fvf) || (!skinKey(fvf) && Fvf::pretransformed(fvf));
+            if (rhw && !groundKey(fvf))
             {
                 if (m_rs[D3DRENDERSTATE_ALPHATESTENABLE] && m_rs[D3DRENDERSTATE_ZENABLE] == D3DZB_FALSE)
                 {
@@ -2058,7 +2083,7 @@ namespace DDrawRhi
             return false;
         }
         nvrhi::Viewport vp;
-        if (fvf == kGroundFvf || (!skinKey(fvf) && Fvf::pretransformed(fvf)))
+        if (groundKey(fvf) || (!skinKey(fvf) && Fvf::pretransformed(fvf)))
         {
             vp = nvrhi::Viewport(0.0f, static_cast<float>(tw) * s, 0.0f, static_cast<float>(th) * s, 0.0f, 1.0f);
         }
@@ -2075,7 +2100,7 @@ namespace DDrawRhi
     }
 
     bool Device::drawGround(nvrhi::IBuffer* buffer, uint32_t firstQuad, uint32_t quads, float scale, float offsetX,
-        float offsetY, float z)
+        float offsetY, float z, bool onePass)
     {
         std::scoped_lock lock(m_lock);
         if (!m_target || !buffer)
@@ -2088,6 +2113,15 @@ namespace DDrawRhi
         }
         // What the fixed-function pipeline would do with pretransformed vertices that the ground mode doesn't.
         if (m_rs[D3DRENDERSTATE_FOGENABLE])
+        {
+            return false;
+        }
+        // [Render] GroundOnePass: the shader blends the layers as the game's passes do (ff.hlsl's groundOnePass), which is
+        // what this state says; anything else is drawn by the passes.
+        if (onePass && (!m_rs[D3DRENDERSTATE_ALPHABLENDENABLE] || m_rs[D3DRENDERSTATE_SRCBLEND] != D3DBLEND_SRCALPHA ||
+            m_rs[D3DRENDERSTATE_DESTBLEND] != D3DBLEND_INVSRCALPHA || m_rs[D3DRENDERSTATE_ALPHATESTENABLE] ||
+            m_rs[D3DRENDERSTATE_ZENABLE] != D3DZB_FALSE ||
+            (Config::render.spriteFilter && m_tss[0][D3DTSS_MAGFILTER] == D3DTFG_POINT)))
         {
             return false;
         }
@@ -2134,7 +2168,15 @@ namespace DDrawRhi
             m_vsDirty = true;
         }
         nvrhi::GraphicsState& state = freshDrawState();
-        if (!setup(kGroundFvf, nvrhi::PrimitiveType::TriangleList, state))
+        // One pass: premultiplied (ONE, INVSRCALPHA) for the pipeline, the game's state put back after.
+        const DWORD src = m_rs[D3DRENDERSTATE_SRCBLEND];
+        if (onePass)
+        {
+            m_rs[D3DRENDERSTATE_SRCBLEND] = D3DBLEND_ONE;
+        }
+        const bool ready = setup(onePass ? kGroundOneFvf : kGroundFvf, nvrhi::PrimitiveType::TriangleList, state);
+        m_rs[D3DRENDERSTATE_SRCBLEND] = src;
+        if (!ready)
         {
             return true;
         }

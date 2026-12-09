@@ -19,6 +19,8 @@ namespace DDrawRhi
             {
                 m_vs = Rhi::createShader(nvrhi::ShaderType::Vertex, "vsMain", kFixedVSDxil, kFixedVSSpirv);
                 m_ps = Rhi::createShader(nvrhi::ShaderType::Pixel, "psMain", kFixedPSDxil, kFixedPSSpirv);
+                m_oneVs = Rhi::createShader(nvrhi::ShaderType::Vertex, "vsMain", kFixedVSGroundOneDxil, kFixedVSGroundOneSpirv);
+                m_onePs = Rhi::createShader(nvrhi::ShaderType::Pixel, "psMain", kFixedPSGroundOneDxil, kFixedPSGroundOneSpirv);
                 nvrhi::BindingLayoutDesc layout;
                 layout.visibility = nvrhi::ShaderType::All;
                 layout.bindings = {
@@ -38,6 +40,7 @@ namespace DDrawRhi
             bool bindless() const override { return false; }
             nvrhi::IShader* vertexShader(bool) const override { return m_vs; }
             nvrhi::IShader* pixelShader(bool) const override { return m_ps; }
+            nvrhi::IShader* groundOnePassShader(bool pixel) const override { return pixel ? m_onePs.Get() : m_oneVs.Get(); }
             void addLayouts(nvrhi::GraphicsPipelineDesc& desc) const override { desc.bindingLayouts = {m_layout}; }
             void addBindings(nvrhi::GraphicsState& state, nvrhi::IBindingSet* set) const override { state.bindings = {set}; }
             void beforeGroundDraw(Context::Cmd*) override {}
@@ -140,7 +143,7 @@ namespace DDrawRhi
                 return out;
             }
 
-            nvrhi::ShaderHandle m_vs, m_ps;
+            nvrhi::ShaderHandle m_vs, m_ps, m_oneVs, m_onePs;
             nvrhi::BindingLayoutHandle m_layout;
             size_t m_pushConstantBytes = 0;
             void (*m_flushPending)();
@@ -168,6 +171,8 @@ namespace DDrawRhi
                 m_groundPs = Rhi::createShader(nvrhi::ShaderType::Pixel, "psMain", kFixedPSGroundDxil, kFixedPSGroundSpirv);
                 m_skinVs = Rhi::createShader(nvrhi::ShaderType::Vertex, "vsMain", kFixedVSSkinStreamDxil, kFixedVSSkinStreamSpirv);
                 m_skinPs = Rhi::createShader(nvrhi::ShaderType::Pixel, "psMain", kFixedPSSkinStreamDxil, kFixedPSSkinStreamSpirv);
+                m_oneVs = Rhi::createShader(nvrhi::ShaderType::Vertex, "vsMain", kFixedVSGroundOneDxil, kFixedVSGroundOneSpirv);
+                m_onePs = Rhi::createShader(nvrhi::ShaderType::Pixel, "psMain", kFixedPSGroundOneBindlessDxil, kFixedPSGroundOneBindlessSpirv);
             }
 
             bool ok() const { return m_vs && m_ps && m_groundVs && m_groundPs; }
@@ -184,6 +189,7 @@ namespace DDrawRhi
                 return ground && Config::render.groundBindless ? m_groundPs.Get() : m_ps.Get();
             }
             nvrhi::IShader* skinStreamShader(bool pixel) const override { return pixel ? m_skinPs.Get() : m_skinVs.Get(); }
+            nvrhi::IShader* groundOnePassShader(bool pixel) const override { return pixel ? m_onePs.Get() : m_oneVs.Get(); }
 
             void addLayouts(nvrhi::GraphicsPipelineDesc& desc) const override
             {
@@ -234,7 +240,7 @@ namespace DDrawRhi
             void forgetOwner(const void*) override {}
 
         private:
-            nvrhi::ShaderHandle m_vs, m_ps, m_groundVs, m_groundPs, m_skinVs, m_skinPs;
+            nvrhi::ShaderHandle m_vs, m_ps, m_groundVs, m_groundPs, m_skinVs, m_skinPs, m_oneVs, m_onePs;
             uint32_t m_generation = 0;
         };
     }

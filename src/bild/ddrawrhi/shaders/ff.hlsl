@@ -172,6 +172,14 @@ struct VSIn
 #ifdef GROUND_SLOTS
     uint slots : SLOTS;
 #endif
+#ifdef GROUND_ONEPASS
+    // [Render] GroundOnePass: a tile's base texture and blend layers in one quad (render/ground_mesh.cpp): up to six
+    // texture coordinates and what each sample is (groundOnePass).
+    float4 uvA : UVA;
+    float4 uvB : UVB;
+    float4 uvC : UVC;
+    uint roles : ROLES;
+#endif
 #ifdef SKIN_STREAM
     uint4 drawA : DRAWA;        // per instance: DrawConstants 0-3, 4-7, 8
     uint4 drawB : DRAWB;
@@ -188,6 +196,12 @@ struct VSOut
     float2 uv1 : TEXCOORD1;
 #ifdef GROUND_SLOTS
     nointerpolation uint slots : SLOTS;
+#endif
+#ifdef GROUND_ONEPASS
+    float4 uvA : TEXCOORD2;
+    float4 uvB : TEXCOORD3;
+    float4 uvC : TEXCOORD4;
+    nointerpolation uint roles : ROLES;
 #endif
 #ifdef SKIN_STREAM
     nointerpolation uint4 drawA : DRAWA;
@@ -354,6 +368,12 @@ VSOut vsMain(VSIn v)
 #ifdef GROUND_SLOTS
     o.slots = v.slots;
 #endif
+#ifdef GROUND_ONEPASS
+    o.uvA = v.uvA;
+    o.uvB = v.uvB;
+    o.uvC = v.uvC;
+    o.roles = v.roles;
+#endif
     return o;
 }
 
@@ -494,8 +514,57 @@ bool alphaPasses(float alpha)
     }
 }
 
+#ifdef GROUND_ONEPASS
+// Sample j of a one-pass tile: from atlas page 0 (stage 0's texture) or page 1 (stage 1's), bit 16 + j of the roles.
+// No mipmaps on the pages: SampleLevel, which also stays valid in the branch.
+float4 groundSample(uint roles, uint j, float2 uv)
+{
+    float4 t;
+    [branch] if (((roles >> (16 + j)) & 1) != 0)
+        t = tex1.SampleLevel(samp0, uv, 0);
+    else
+        t = tex0.SampleLevel(samp0, uv, 0);
+    return t;
+}
+
+// The game's ground passes for one tile, blended here instead of in the target. Each sample's role (2 bits): 1 a base or
+// one-texture layer (texture * light, its alpha * the light's: stage 0 MODULATE for both), 2 a two-texture layer's color
+// (texture * light), 3 its mask (alpha of the texture: stage 1 SELECTARG1), 0 the end. Each layer goes over what is
+// below with its alpha (SRCALPHA, INVSRCALPHA); the result is premultiplied and drawn with ONE, INVSRCALPHA, so the
+// target ends up as it would after the passes (to the rounding of the passes' 8-bit targets).
+float4 groundOnePass(VSOut i)
+{
+    const uint r = i.roles;
+    const float4 d = i.diffuse;
+    const float2 uv[6] = {i.uvA.xy, i.uvA.zw, i.uvB.xy, i.uvB.zw, i.uvC.xy, i.uvC.zw};
+    float3 color = 0;
+    float through = 1;          // how much of the target shows through
+    float3 pending = 0;
+    [unroll] for (uint j = 0; j < 6; ++j)
+    {
+        const uint role = (r >> (2 * j)) & 3;
+        if (role == 0)
+            break;
+        const float4 t = groundSample(r, j, uv[j]);
+        if (role == 2)
+        {
+            pending = t.rgb * d.rgb;
+            continue;
+        }
+        const float3 c = role == 1 ? t.rgb * d.rgb : pending;
+        const float a = role == 1 ? t.a * d.a : t.a;
+        color = color * (1.0 - a) + c * a;
+        through *= 1.0 - a;
+    }
+    return float4(color, 1.0 - through);
+}
+#endif
+
 float4 psMain(VSOut i) : SV_Target
 {
+#ifdef GROUND_ONEPASS
+    return groundOnePass(i);
+#endif
 #ifdef SKIN_STREAM
     streamed = unpackDraw(i.drawA, i.drawB, i.drawC);
 #endif

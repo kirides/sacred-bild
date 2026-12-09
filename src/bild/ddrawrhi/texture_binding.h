@@ -40,6 +40,8 @@ namespace DDrawRhi
         virtual nvrhi::IShader* pixelShader(bool ground) const = 0;
         // The skinned pieces' batch shaders (DrawConstants from an instance stream); null where there are none.
         virtual nvrhi::IShader* skinStreamShader(bool pixel) const { (void)pixel; return nullptr; }
+        // [Render] GroundOnePass: a tile's passes in one quad (ff.hlsl's GROUND_ONEPASS).
+        virtual nvrhi::IShader* groundOnePassShader(bool pixel) const = 0;
         virtual void addLayouts(nvrhi::GraphicsPipelineDesc& desc) const = 0;
 
         // Everything the next draw needs of `stages` bound, `owner` (the device) the binding sets belong to. The

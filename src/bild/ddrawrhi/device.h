@@ -39,7 +39,7 @@ namespace DDrawRhi
         // drawn with the current state as the game's pretransformed quads at `scale` and `offset` with depth `z`. False
         // (nothing drawn) if the state needs what the ground mode doesn't do.
         bool drawGround(nvrhi::IBuffer* buffer, uint32_t firstQuad, uint32_t quads, float scale, float offsetX,
-            float offsetY, float z);
+            float offsetY, float z, bool onePass = false);
         // GpuSkin's pieces (skin.h): `vertexCount` DDraw9::Skin::Vertex of `vertices` from `firstVertex` on, the triangle list at `firstIndex`
         // of `indices`, skinned by `draw`'s palette and lit with the current state. False (nothing drawn: the caller
         // skins on the CPU) if the state needs what the skinning mode doesn't do.
