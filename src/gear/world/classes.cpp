@@ -77,6 +77,7 @@ namespace
     }
 
     // Puts the object's type field away for the length of a scope and writes the model's type in.
+    thread_local int t_swap = 0;
     struct TypeSwap
     {
         uintptr_t object = 0;
@@ -92,6 +93,7 @@ namespace
             {
                 object = reinterpret_cast<uintptr_t>(creature);
                 std::memcpy(reinterpret_cast<void*>(object + kType), &model, 4);
+                t_swap++;
             }
         }
         ~TypeSwap()
@@ -99,6 +101,7 @@ namespace
             if (object)
             {
                 std::memcpy(reinterpret_cast<void*>(object + kType), &saved, 4);
+                t_swap--;
             }
         }
         TypeSwap(const TypeSwap&) = delete;
@@ -126,6 +129,73 @@ namespace
         {
             return false;
         }
+    }
+
+    // Starting a clip for a spell or combat art (0x593770) and cObject3D::playAnim: they pick the clip by the object's type too.
+    decltype(Addr::cCreature_playMotionArt)::Ptr g_origPlayArt = nullptr;
+    uint32_t __fastcall hookPlayArt(void* creature, void* edx, uint32_t motion, float a, uint32_t b)
+    {
+        TypeSwap swap(creature);
+        return g_origPlayArt(creature, edx, motion, a, b);
+    }
+    decltype(Addr::cObject3D_playAnim)::Ptr g_origPlayAnim = nullptr;
+    uint32_t __fastcall hookPlayAnim(void* object, void* edx, uint32_t motion, float a, uint32_t b)
+    {
+        TypeSwap swap(object);
+        return g_origPlayAnim(object, edx, motion, a, b);
+    }
+
+    // The motion slots of a model (Models.tmp): per action one slot for each weapon style (bare, one handed, two handed, axe, staff,
+    // dagger, throwing, bow, two weapons, one and two handed blade, whip, crossbow); attacks have five slots a style. A hero asks for the
+    // slot of its weapon, which a creature's body mostly has no clip for: it then stands frozen or cannot walk at all. The substitutes
+    // keep the action: the same action one handed, bare handed, any style of it, then the closest other action.
+    size_t motionSubstitutes(uint32_t motion, uint32_t (&out)[64])
+    {
+        size_t n = 0;
+        const auto add = [&](uint32_t m) { if (m != motion && n < 64) out[n++] = m; };
+        const auto group = [&](uint32_t first) {
+            add(first + 1);
+            add(first);
+            for (uint32_t i = 2; i < 13; i++) add(first + i);
+        };
+        constexpr uint32_t kIdle = 1, kFightIdle = 14, kWalk = 27, kRun = 40, kDefend = 53, kAttack = 79, kAttackEnd = 144;
+        if (motion >= kIdle && motion < kFightIdle) { group(kIdle); group(kFightIdle); }
+        else if (motion >= kFightIdle && motion < kWalk) { group(kFightIdle); group(kIdle); }
+        else if (motion >= kWalk && motion < kRun) { group(kWalk); group(kRun); }
+        else if (motion >= kRun && motion < kDefend) { group(kRun); group(kWalk); }
+        else if (motion >= kDefend && motion < kDefend + 13) { group(kDefend); group(kFightIdle); group(kIdle); }
+        else if (motion >= kAttack)
+        {
+            if (motion < kAttackEnd)
+            {
+                const uint32_t variant = (motion - kAttack) % 5;
+                add(kAttack + 5 + variant);
+                add(kAttack + variant);
+            }
+            for (uint32_t m = kAttack; m < kAttack + 20; m++) add(m);
+            for (uint32_t m = kAttack + 20; m < kAttackEnd; m += 5) add(m);
+        }
+        return n;
+    }
+
+    decltype(Addr::cModelManager_getMotion)::Ptr g_origGetMotion = nullptr;
+    uint32_t* __fastcall hookGetMotion(void* manager, void* edx, uint32_t* out, const char* name, uint32_t motion)
+    {
+        uint32_t* r = g_origGetMotion(manager, edx, out, name, motion);
+        if (t_swap && out && !out[3] && motion < 0x100)
+        {
+            uint32_t other[64];
+            const size_t n = motionSubstitutes(motion, other);
+            for (size_t i = 0; i < n && !out[3]; i++)
+            {
+                r = g_origGetMotion(manager, edx, out, name, other[i]);
+            }
+            if (!out[3])
+            {
+                r = g_origGetMotion(manager, edx, out, name, motion);   // nothing fits: the engine's own answer
+            }
+        }
+        return r;
     }
 
     uint32_t __fastcall hookLoadModel(void* object, void* edx, uint32_t load)
@@ -319,6 +389,9 @@ bool Classes::install()
     {
         ok = Patch::hook(g_origLoadModel, Addr::cObject3D_loadModel, hookLoadModel, "cObject3D_loadModel") && ok;
     }
+    if (Addr::cCreature_playMotionArt) ok = Patch::hook(g_origPlayArt, Addr::cCreature_playMotionArt, hookPlayArt, "cCreature_playMotionArt") && ok;
+    if (Addr::cObject3D_playAnim) ok = Patch::hook(g_origPlayAnim, Addr::cObject3D_playAnim, hookPlayAnim, "cObject3D_playAnim") && ok;
+    if (Addr::cModelManager_getMotion) ok = Patch::hook(g_origGetMotion, Addr::cModelManager_getMotion, hookGetMotion, "cModelManager_getMotion") && ok;
     ok = installAliases() && ok;
     return ok;
 }

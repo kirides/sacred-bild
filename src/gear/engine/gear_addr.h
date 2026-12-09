@@ -416,6 +416,12 @@ namespace Gear::Addr
     // ENG 0044C330: thiscall (object, load), ret 4: the object's Granny model (+0x40 / +0x44) loaded (1) or freed (0); the model's name comes from
     // the type at +0x10 (src/gear/world/classes.cpp swaps it while it runs, for a creature that has a model of its own).
     inline Sacred::Thiscall<uint32_t(void* object, uint32_t load)> cObject3D_loadModel{};
+    // ENG 00593770 / 0044A6C0: thiscall (object, motion, float, x), ret 0xC: two more places that start a clip by the object's type (spells and
+    // combat arts; cObject3D::playAnim, virtual)
+    inline Sacred::Thiscall<uint32_t(void* object, uint32_t motion, float a, uint32_t b)> cCreature_playMotionArt{};
+    inline Sacred::Thiscall<uint32_t(void* object, uint32_t motion, float a, uint32_t b)> cObject3D_playAnim{};
+    // ENG 004118B0: thiscall (model manager, uint32_t out[5], model name, motion), ret 0xC: the clip of a motion of a model; out[3] is 0 if it has none
+    inline Sacred::Thiscall<uint32_t*(void* manager, uint32_t* out, const char* name, uint32_t motion)> cModelManager_getMotion{};
     // ENG 00626C50 + 0x30: the object under a physical pixel as the cursor ranks it (thiscall (world view, x, y, exclude id, rect*), ret 0x10);
     // the function starts 0x30 bytes before (SacredBild detours its entry).
     inline uintptr_t cWorldView_pick{};
