@@ -1269,6 +1269,20 @@ namespace LuaNative
         return 1;
     }
 
+    // native.texture_names() -> {name, ...}: the textures of the game's Texture.pak, sorted
+    int nativeTextureNames(lua_State* L)
+    {
+        const auto names = Ui::textureNames();
+        lua_createtable(L, static_cast<int>(names.size()), 0);
+        int i = 0;
+        for (const auto& name : names)
+        {
+            lua_pushlstring(L, name.data(), name.size());
+            lua_rawseti(L, -2, ++i);
+        }
+        return 1;
+    }
+
     // native.world_cursor(exclude id) -> object id (0: none), world x, y, layer, pixel x, y | nil
     int nativeWorldCursor(lua_State* L)
     {
@@ -2050,6 +2064,7 @@ namespace LuaNative
             {"set_name_text", nativeSetNameText},
             {"clock", nativeClock},
             {"texture_image", nativeTextureImage},
+            {"texture_names", nativeTextureNames},
             {"world_cursor", nativeWorldCursor},
             {"art_in_flight", nativeArtInFlight},
             {"item_define_type", nativeItemDefineType},

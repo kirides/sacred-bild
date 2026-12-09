@@ -2483,6 +2483,21 @@ bool Ui::install()
     return ok;
 }
 
+std::vector<std::string> Ui::textureNames()
+{
+    std::vector<std::string> out;
+    if (!g_host)
+    {
+        loadTextureIndex();
+        out.reserve(g_textureIndex.size());
+        for (const auto& entry : g_textureIndex)
+        {
+            out.push_back(entry.first);
+        }
+    }
+    return out;
+}
+
 uint32_t Ui::textureImage(const std::string& name)
 {
     std::string key = name;

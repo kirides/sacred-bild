@@ -203,6 +203,10 @@ function GearUi.tooltip_anchor(w, h, opts) end
 ---@return integer? id
 function GearUi.texture_image(name) end
 
+--- The names of every texture of the game's Texture.pak (upper case, sorted): the names `texture_image` takes. About 15000, models' skins among them.
+---@return string[]
+function GearUi.texture_names() end
+
 --- The UI images whose sheet name contains `filter` (any case), all of them without a filter.
 ---@param filter? string
 ---@return GearImageInfo[]
