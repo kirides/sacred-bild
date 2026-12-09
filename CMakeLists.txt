@@ -129,6 +129,7 @@ set(DDRAW_SOURCES
   src/bild/controller/aim_assist.cpp
   src/bild/controller/targeting.cpp
   src/bild/controller/radial.cpp
+  src/bild/game/area_sectors.cpp
   src/bild/game/pets.cpp
   src/bild/controller/controller.cpp
   src/bild/controller/hero_move.cpp

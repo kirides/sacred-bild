@@ -5,6 +5,7 @@
 #include "config/debug.h"
 #include "config/display.h"
 #include "config/launcher.h"
+#include "config/game.h"
 #include "config/net.h"
 #include "config/render.h"
 #include "config/screenshot.h"
@@ -321,6 +322,7 @@ void ConfigFile::load(const std::wstring& gameDir)
     Config::render.atlasPages = readInt(ini, L"Render", L"AtlasPages", Config::render.atlasPages);
     Config::render.atlasMaxTextureSize = readInt(ini, L"Render", L"AtlasMaxTextureSize", Config::render.atlasMaxTextureSize);
     Config::screenshot.jpeg = _wcsicmp(readString(ini, L"Screenshot", L"Format", L"png").c_str(), L"jpg") == 0;
+    Config::game.areaSectors = readInt(ini, L"Game", L"AreaSectors", Config::game.areaSectors) != 0;
     Config::net.relay = readInt(ini, L"Net", L"Relay", Config::net.relay) != 0;
     Config::net.port = readInt(ini, L"Net", L"Port", Config::net.port);
     Config::net.hosts = ascii(readString(ini, L"Net", L"Hosts", L""));

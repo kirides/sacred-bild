@@ -164,6 +164,8 @@ SACRED = [
     # network
     ('g_pGameClient', 0x0182EBF0, 'data'),
     ('initNetworkNagleTest', 0x007D310E, 'code'),
+    # the area collector (005FF7C0): its 'neighbour sector near enough' jump (area_sectors.cpp)
+    ('areaNeighbourJump', 0x005FF8DD, 'code'),
     # the wait for free object refs in cObjectManager::allocate (object_refs.cpp)
     ('objectRefWaitPumpCall', 0x005FB28F, 'code'),
     ('cObjectManager_requestRefs', 0x00600E20, 'call', 0x005FB269),
