@@ -116,6 +116,16 @@ namespace DDrawRhi
         // in one upload and one copy instead of nine Blts. False if the formats or kinds don't allow it.
         bool copyWithGutter(Surface& src, LONG x, LONG y, bool clampEdges);
         bool uploadPending() const { return m_dirty.load(std::memory_order_relaxed); }
+        // [Render] TrimSprites: which texels of a texture are not fully transparent, one bit each (row by row,
+        // `words` 64-bit words a row), as far as its pixels went through the CPU. `gen` is 0 while unknown (the
+        // texture changed some other way) and else unique to this content, for caches.
+        struct AlphaMask
+        {
+            uint32_t gen = 0;
+            UINT words = 0;
+            std::vector<uint64_t> bits;
+        };
+        const AlphaMask& alphaMask() const { return m_alpha; }
         // [Render] TextureStreaming: this texture's pixels are the entry `source`, loaded by the workers; the system memory
         // copy goes away. False (nothing changed) if the surface is not a texture of the entry's size and format.
         bool stream(const TextureStream::Source& source);
@@ -197,7 +207,11 @@ namespace DDrawRhi
         Surface(DirectDraw* ddraw, Kind kind, const DDSURFACEDESC2& desc, d9::D3DFORMAT format);
         ~Surface();
         HRESULT init();
-        void changed() { m_uniqueness.fetch_add(1, std::memory_order_relaxed); }
+        void changed()
+        {
+            m_uniqueness.fetch_add(1, std::memory_order_relaxed);
+            m_alpha.gen = 0;
+        }
 
         // CPU access to `rect` (null: all) of the surface; bits point at the rectangle's top left pixel.
         HRESULT map(const RECT* rect, bool readOnly, Mapping& out);
@@ -241,6 +255,9 @@ namespace DDrawRhi
         bool m_gpuOnly = false;                         // no system memory copy (see create)
         bool m_fontPage = false;                        // setFontPage
         std::vector<uint8_t> m_cpu;
+        AlphaMask m_alpha;                              // alphaMask
+        // The mask of all of the texture from BGRA8 rows; of the rectangle at (x, y), the rest kept.
+        void alphaFrom(const uint8_t* bgra, size_t pitch, UINT x, UINT y, UINT w, UINT h, bool keepRest);
         std::shared_ptr<TextureStream::Job> m_stream;   // streamed: no m_cpu
         std::atomic<bool> m_streamUploaded{false};      // m_stream's pixels are in m_gpu: texture() needs no lock
         UINT m_cpuPitch = 0;

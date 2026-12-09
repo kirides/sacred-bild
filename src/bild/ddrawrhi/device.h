@@ -179,6 +179,8 @@ namespace DDrawRhi
         // and scissor. False if there is nothing to draw into or the pipeline failed.
         bool setup(DWORD fvf, nvrhi::PrimitiveType prim, nvrhi::GraphicsState& state);
         bool setupState(DWORD fvf, nvrhi::PrimitiveType prim, nvrhi::GraphicsState& state);
+        // [Render] TrimSprites: a sprite quad held as its texture's outline; false if it is drawn as it is.
+        bool trimSprite(D3DPRIMITIVETYPE type, const VertexSource& source, const WORD* indices, DWORD indexCount);
         // The shader constants from the Direct3D 7 state, when they changed: the vertex block into the upload ring, the
         // pixel state packed for the draw's push constants.
         void updateConstants(DWORD fvf);

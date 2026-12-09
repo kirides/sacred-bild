@@ -2,6 +2,7 @@
 #include "ddrawrhi/context.h"
 #include "ddrawrhi/directdraw.h"
 #include "ddraw9/format.h"
+#include "settings/config/render.h"
 #include "log.h"
 
 #include <algorithm>
@@ -1159,8 +1160,50 @@ namespace DDrawRhi
         return DDERR_NOTFLIPPABLE;
     }
 
+    void Surface::alphaFrom(const uint8_t* bgra, size_t pitch, UINT x, UINT y, UINT w, UINT h, bool keepRest)
+    {
+        static std::atomic<uint32_t> s_gen{0};
+        if (!Config::render.trimSprites)
+        {
+            return;
+        }
+        const UINT words = (width() + 63) / 64;
+        const bool had = m_alpha.words == words && m_alpha.bits.size() == size_t(words) * height();
+        if (keepRest && had && !m_alpha.gen)
+        {
+            return;     // the rest is not known: stays unknown
+        }
+        if (!had)
+        {
+            // What was never written counts as opaque (only cells written through here are drawn from).
+            m_alpha.words = words;
+            m_alpha.bits.assign(size_t(words) * height(), ~uint64_t(0));
+        }
+        for (UINT row = 0; row < h; ++row)
+        {
+            const uint8_t* in = bgra + size_t(row) * pitch + 3;
+            uint64_t* out = m_alpha.bits.data() + size_t(y + row) * words;
+            for (UINT col = 0; col < w; ++col)
+            {
+                const UINT at = x + col;
+                const uint64_t bit = uint64_t(1) << (at & 63);
+                if (in[col * 4])
+                {
+                    out[at >> 6] |= bit;
+                }
+                else
+                {
+                    out[at >> 6] &= ~bit;
+                }
+            }
+        }
+        uint32_t gen = s_gen.fetch_add(1, std::memory_order_relaxed) + 1;
+        m_alpha.gen = gen ? gen : s_gen.fetch_add(1, std::memory_order_relaxed) + 1;
+    }
+
     bool Surface::copyWithGutter(Surface& src, LONG x, LONG y, bool clampEdges)
     {
+        const bool alphaKnown = m_alpha.gen != 0 || m_alpha.bits.empty();
         const UINT w = src.width(), h = src.height();
         if (m_kind != Kind::Texture || !m_cpu.empty() || !m_gpu || src.m_kind != Kind::Texture ||
             (src.m_cpu.empty() && !src.m_stream) || src.m_format != m_format || DDrawRhi::gpuFormat(m_format) != nvrhi::Format::BGRA8_UNORM || x < 1 || y < 1 ||
@@ -1203,6 +1246,27 @@ namespace DDrawRhi
                 cmd->copyTexture(m_gpu, to, src.m_gpu, from);
             }
             changed();
+            if (alphaKnown && src.m_alpha.gen && Config::render.trimSprites)
+            {
+                // The source's mask into this one's cell.
+                if (m_alpha.bits.empty())
+                {
+                    m_alpha.words = (width() + 63) / 64;
+                    m_alpha.bits.assign(size_t(m_alpha.words) * height(), ~uint64_t(0));
+                }
+                thread_local std::vector<uint8_t> rowBgra;
+                rowBgra.assign(size_t(w) * 4, 0);
+                m_alpha.gen = 1;    // known while the rows go in
+                for (UINT row = 0; row < h; ++row)
+                {
+                    const uint64_t* in = src.m_alpha.bits.data() + size_t(row) * src.m_alpha.words;
+                    for (UINT col = 0; col < w; ++col)
+                    {
+                        rowBgra[col * 4 + 3] = (in[col >> 6] >> (col & 63)) & 1 ? 0xFF : 0;
+                    }
+                    alphaFrom(rowBgra.data(), 0, static_cast<UINT>(x), static_cast<UINT>(y) + row, w, 1, true);
+                }
+            }
             return true;
         }
         const UINT gw = w + 2, gh = h + 2;
@@ -1246,6 +1310,18 @@ namespace DDrawRhi
         from.height = gh;
         cmd->copyTexture(m_gpu, to, temp, from);
         changed();
+        if (alphaKnown)
+        {
+            if (m_alpha.bits.empty() || m_alpha.words != (width() + 63) / 64)
+            {
+                alphaFrom(reinterpret_cast<const uint8_t*>(pixels.data() + gw + 1), size_t(gw) * 4, static_cast<UINT>(x), static_cast<UINT>(y), w, h, false);
+            }
+            else
+            {
+                m_alpha.gen = 1;
+                alphaFrom(reinterpret_cast<const uint8_t*>(pixels.data() + gw + 1), size_t(gw) * 4, static_cast<UINT>(x), static_cast<UINT>(y), w, h, true);
+            }
+        }
         return true;
     }
 
@@ -1300,6 +1376,7 @@ namespace DDrawRhi
             return true;
         case TextureStream::Job::Ready:
             Context::commands()->writeTexture(m_gpu, 0, 0, m_stream->upload.data(), width() * 4);
+            alphaFrom(m_stream->upload.data(), size_t(width()) * 4, 0, 0, width(), height(), false);
             std::vector<uint8_t>().swap(m_stream->upload);
             m_stream->state.store(TextureStream::Job::Uploaded, std::memory_order_relaxed);
             m_streamUploaded.store(true, std::memory_order_release);
@@ -1359,6 +1436,7 @@ namespace DDrawRhi
                                 converted.data(), w * 4))
                         {
                             Context::commands()->writeTexture(m_gpu, 0, 0, converted.data(), w * 4);
+                            alphaFrom(converted.data(), size_t(w) * 4, 0, 0, w, h, false);
                         }
                     }
                     else

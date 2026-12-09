@@ -295,6 +295,7 @@ void ConfigFile::load(const std::wstring& gameDir)
     Config::render.directPresent = readInt(ini, L"Render", L"DirectPresent", Config::render.directPresent) != 0;
     Config::render.asyncRecording = readInt(ini, L"Render", L"AsyncRecording", Config::render.asyncRecording) != 0;
     Config::render.spriteFilter = readInt(ini, L"Render", L"SpriteFilter", Config::render.spriteFilter) != 0;
+    Config::render.trimSprites = readInt(ini, L"Render", L"TrimSprites", Config::render.trimSprites) != 0;
     {
         Config::render.worldScale = std::clamp(static_cast<float>(_wtof(readString(ini, L"Render", L"WorldScale", L"1").c_str())), 1.0f, 3.0f);
         const std::wstring smaa = readString(ini, L"Render", L"SMAA", L"Off");

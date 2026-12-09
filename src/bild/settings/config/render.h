@@ -88,6 +88,10 @@ namespace Config
         // [DDraw] Backend=nvrhi: the world's point-sampled 2D art (ground tiles, sprites) magnified with an edge-directed
         // filter in the manner of xBR (smooth diagonals instead of stair steps when zoomed in). Off: point sampling.
         bool spriteFilter = false;
+        // [DDraw] Backend=nvrhi: the world's sprites drawn as their texture's outline (a stack of a few rectangles
+        // around the texels that aren't fully transparent) instead of the whole quad: the same picture, about half the
+        // blended pixels.
+        bool trimSprites = false;
         // Filtering of the game world's textures: 0 the game's own point sampling, 1 sharp bilinear (crisp texels, soft
         // edges; Direct3D 9 backend, point sampling elsewhere), 2 bilinear (smoother when zoomed in). The interface
         // follows [UI] LinearFilter.
