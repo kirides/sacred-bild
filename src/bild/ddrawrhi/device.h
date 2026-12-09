@@ -6,7 +6,9 @@
 
 #include <nvrhi/nvrhi.h>
 
+#include <algorithm>
 #include <array>
+#include <cstring>
 #include <memory>
 #include <optional>
 #include <vector>
@@ -229,13 +231,42 @@ namespace DDrawRhi
         std::vector<float> m_palette;
         std::vector<uint8_t> m_scratch;
         std::vector<WORD> m_indexScratch;
+        // Plain storage that grows without initialising what it adds (drawMerged writes every element it asks for).
+        template <class T>
+        class PodBuffer
+        {
+        public:
+            size_t size() const { return m_size; }
+            const T* data() const { return m_data.get(); }
+            void clear() { m_size = 0; }
+            T* grow(size_t n)
+            {
+                if (m_size + n > m_capacity)
+                {
+                    const size_t capacity = std::max(m_capacity * 2, std::max<size_t>(m_size + n, 4096));
+                    std::unique_ptr<T[]> data(new T[capacity]);
+                    if (m_size)
+                    {
+                        std::memcpy(data.get(), m_data.get(), m_size * sizeof(T));
+                    }
+                    m_data = std::move(data);
+                    m_capacity = capacity;
+                }
+                T* at = m_data.get() + m_size;
+                m_size += n;
+                return at;
+            }
+        private:
+            std::unique_ptr<T[]> m_data;
+            size_t m_size = 0, m_capacity = 0;
+        };
         struct Pending
         {
             bool active = false;
             DWORD fvf = 0, stride = 0;
             DrawWords words = {};
-            std::vector<uint8_t> vertices;
-            std::vector<WORD> indices;
+            PodBuffer<uint8_t> vertices;
+            PodBuffer<WORD> indices;
             nvrhi::GraphicsState state;     // without buffers until drawn
             uint32_t epoch = 0;
         };

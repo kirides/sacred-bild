@@ -1222,35 +1222,47 @@ namespace DDrawRhi
         }
         const size_t base = m_pending.vertices.size() / source.stride;
         const size_t bytes = size_t(source.count) * source.stride;
-        m_pending.vertices.insert(m_pending.vertices.end(), static_cast<const uint8_t*>(source.data),
-            static_cast<const uint8_t*>(source.data) + bytes);
+        std::memcpy(m_pending.vertices.grow(bytes), source.data, bytes);
         const auto at = [&](DWORD i) { return static_cast<WORD>(base + (indices ? indices[i] : i)); };
+        // Whole triangles only, written in place (the list's usual case: a straight rebase of the indices).
+        const DWORD triangles = type == D3DPT_TRIANGLELIST ? n / 3 : n - 2;
+        WORD* out = m_pending.indices.grow(size_t(triangles) * 3);
         if (type == D3DPT_TRIANGLELIST)
         {
-            for (DWORD i = 0; i + 2 < n + 0 && i + 2 < n; i += 3)
+            const DWORD count = triangles * 3;
+            const WORD b = static_cast<WORD>(base);
+            if (indices)
             {
-                m_pending.indices.push_back(at(i));
-                m_pending.indices.push_back(at(i + 1));
-                m_pending.indices.push_back(at(i + 2));
+                for (DWORD i = 0; i < count; ++i)
+                {
+                    out[i] = static_cast<WORD>(b + indices[i]);
+                }
+            }
+            else
+            {
+                for (DWORD i = 0; i < count; ++i)
+                {
+                    out[i] = static_cast<WORD>(b + i);
+                }
             }
         }
         else if (type == D3DPT_TRIANGLESTRIP)
         {
             // Odd triangles turned, as Direct3D keeps a strip's winding.
-            for (DWORD i = 0; i + 2 < n; ++i)
+            for (DWORD i = 0; i < triangles; ++i, out += 3)
             {
-                m_pending.indices.push_back(at(i % 2 ? i + 1 : i));
-                m_pending.indices.push_back(at(i % 2 ? i : i + 1));
-                m_pending.indices.push_back(at(i + 2));
+                out[0] = at(i % 2 ? i + 1 : i);
+                out[1] = at(i % 2 ? i : i + 1);
+                out[2] = at(i + 2);
             }
         }
         else
         {
-            for (DWORD i = 1; i + 1 < n; ++i)
+            for (DWORD i = 1; i <= triangles; ++i, out += 3)
             {
-                m_pending.indices.push_back(at(0));
-                m_pending.indices.push_back(at(i));
-                m_pending.indices.push_back(at(i + 1));
+                out[0] = at(0);
+                out[1] = at(i);
+                out[2] = at(i + 1);
             }
         }
         return true;
