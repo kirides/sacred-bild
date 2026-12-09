@@ -29,6 +29,7 @@
 #include "diag/skin_check.h"
 #include "perf/sound_lock.h"
 #include "render/sprite_quads.h"
+#include "render/tower_roof.h"
 #include "render/world_statics.h"
 #include "render/world_labels.h"
 #include "ui/ui_anchor.h"
@@ -164,6 +165,7 @@ void Sacred::installHooks()
     SoundLock::install();
     GroundQuads::install();
     SpriteQuads::install();
+    TowerRoof::install();   // reads the code WorldStatics patches: before it
     WorldStatics::install();
     GpuSkin::install();
     GrannyParallel::install();
