@@ -1,6 +1,7 @@
 #include "memfault.h"
 #include "bild_gear.h"
 #include "world.h"
+#include "classes.h"
 #include "engine/gear_addr.h"
 #include "log.h"
 #include "netmsg.h"
@@ -1244,6 +1245,7 @@ bool World::setPet(uint32_t id, double scale, bool untargetable, const char*& er
 
 void World::clearPets()
 {
+    Classes::clearModels();
     if (petApi())
     {
         g_petClear();

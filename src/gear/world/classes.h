@@ -42,6 +42,15 @@ namespace Classes
     // Removes the ability from hero `id`; false if it had none.
     bool forget(uint32_t id, uint32_t ability, const char*& error);
 
+    // A model of its own for one creature (`creature:set_model`): a hero keeps its type (stats, class, abilities) but its mesh and clips come from the
+    // model of creature type `model` (0: its own again). The engine takes both from the type at +0x10, so the hooks of the model loader and the motion
+    // player show the creature that type while they run. The mesh is loaded again now. Not kept in the savegame: set it again after a load.
+    bool setModel(uint32_t id, uint32_t model, const char*& error);
+    // The model type set for `id`, 0 if none.
+    uint32_t modelOf(uint32_t id);
+    // Forgets every model of its own (the game ends or another one is loaded).
+    void clearModels();
+
     // The models' slot tables. `type` is a creature type; slots are 0..255. motionRecord is the record index (0: none) or -1 if
     // the model was not found. hasMotion follows the engine's own lookup (fallbacks included): 1 yes, 0 no, -1 unknown.
     int motionRecord(uint32_t type, uint32_t slot);

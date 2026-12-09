@@ -1838,6 +1838,23 @@ namespace LuaNative
         return 1;
     }
 
+    // native.set_model(id, type) -> true | nil, message; native.model_of(id) -> type (0: none)
+    int nativeSetModel(lua_State* L)
+    {
+        const char* error = "no such creature";
+        if (!Classes::setModel(checkId(L, 1), static_cast<uint32_t>(luaL_optnumber(L, 2, 0)), error))
+        {
+            return pushFailure(L, error);
+        }
+        lua_pushboolean(L, 1);
+        return 1;
+    }
+    int nativeModelOf(lua_State* L)
+    {
+        lua_pushnumber(L, Classes::modelOf(checkId(L, 1)));
+        return 1;
+    }
+
     // native.clear_pets()
     int nativeClearPets(lua_State*)
     {
@@ -2072,6 +2089,8 @@ namespace LuaNative
             {"clear_temporary", nativeClearTemporary},
             {"set_texture", nativeSetTexture},
             {"clear_pets", nativeClearPets},
+            {"set_model", nativeSetModel},
+            {"model_of", nativeModelOf},
             {"set_max_health", nativeSetMaxHealth},
             {"set_gold", nativeSetGold},
             {"gait", nativeGait},

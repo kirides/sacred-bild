@@ -382,6 +382,19 @@ function Creature:is_temporary() end
 ---@return string? error
 function Creature:set_tint(spec) end
 
+--- Gives the creature the model of another creature type (an id or a name such as an Ice Elf's): its mesh and clips come from that type, while its own
+--- type keeps deciding its stats, class and abilities (a companion stays a hero). A model that lacks a clip the creature's action wants plays the
+--- engine's fallback (idle or walk), and equipment shows only where the model has the bones it hangs on. nil: its own model again. The mesh is
+--- loaded again at once. Single player; ends with the savegame, so a mod sets it again after a load.
+---@param model integer|string?
+---@return boolean? ok
+---@return string? error
+function Creature:set_model(model) end
+
+--- The creature type whose model `set_model` gave the creature, nil if it has its own.
+---@return integer?
+function Creature:model() end
+
 --- Draws the creature's model with other textures. `spec`: an image id for the whole model, or `{all = id, parts = {[n] = id}}` for single
 --- meshes in the order the game draws them (as `set_tint`'s parts). An id is `gear.ui.texture_image(name)` (a texture of the game's
 --- Texture.pak) or the `picture` of a `gear.ui.texture.load(path)` handle (an image file of the mod: PNG, TGA, JPG or DDS, both sides a
