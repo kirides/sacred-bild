@@ -30,51 +30,101 @@ struct Light
     float4 spot;            // falloff, cos(theta / 2), cos(phi / 2), unused
 };
 
-cbuffer VertexConstants : register(b0)
-{
-    row_major float4x4 worldView;
-    row_major float4x4 projection;
-    row_major float4x4 normalMatrix;     // inverse transpose of worldView (upper 3x3 used)
-    row_major float4x4 texTransform[2];
-    float4 target;              // render target width, height, 1 / width, 1 / height
-    float4 materialDiffuse;
-    float4 materialAmbient;
-    float4 materialSpecular;
-    float4 materialEmissive;
-    float4 ambient;             // AMBIENT render state
-    float power;
-    uint vsFlags;
-    uint materialSources;       // 2 bits each: diffuse, specular, ambient, emissive (0 material, 1 color 1, 2 color 2)
-    uint lightCount;
-    uint4 texCoords;            // per stage: coordinate set (bits 0-15), transform count (bits 16-23), projected (bit 24)
-    Light lights[8];
-    float4 groundTransform;     // FLAG_GROUND: target pixels = position * x + (y, z); depth w
-    float4 skinColor;           // FLAG_SKINCOLOR
-};
+// No constant buffers: the device writes the vertex shader's constants and bone palettes into the frame's upload ring,
+// which is bound once as `data` (16-byte elements); each draw's push constants (root constants) say where its blocks are
+// and carry the pixel shader's whole state. A change of constants is then a few words recorded with the draw, with no
+// buffer written or bound, and the pixel state stays uniform (the combiner switches don't diverge).
+StructuredBuffer<uint4> data : register(t2);
 
-// FLAG_SKIN: 59 bones, 3 rows each: out = (dot(row0, v), dot(row1, v), dot(row2, v)) with v = (x, y, z, 1).
-cbuffer BoneConstants : register(b2)
+struct DrawConstants
 {
-    float4 bones[177];
+    uint vsBase;            // the vertex block: device.cpp's VertexConstants (16-byte elements of `data`)
+    uint boneBase;          // FLAG_SKIN: the palette, 3 rows a bone
+    uint textureFactor;     // D3DCOLOR
+    uint alpha;             // alpha function | specular << 4 | 2D filter << 5 | reference << 8
+    uint stage0;            // COLOROP | COLORARG1 << 8 | COLORARG2 << 16 | ALPHAOP << 24
+    uint stage1;
+    uint alphaArgs;         // per stage, 16 bits apart: ALPHAARG1 | ALPHAARG2 << 6 | texture bound << 12
+    uint textureSlots;      // BINDLESS: stage 0 | stage 1 << 16, entries of the texture table
+    uint samplerSlots;      //   ... and of the sampler array
 };
+[[vk::push_constant]] ConstantBuffer<DrawConstants> draw : register(b0);
 
-cbuffer PixelConstants : register(b1)
+#define vsBase draw.vsBase
+#define boneBase draw.boneBase
+
+float4 vsVector(uint at) { return asfloat(data[vsBase + at]); }
+float4x4 vsMatrix(uint at) { return float4x4(vsVector(at), vsVector(at + 1), vsVector(at + 2), vsVector(at + 3)); }
+
+#define worldView vsMatrix(0)
+#define projection vsMatrix(4)
+#define normalMatrix vsMatrix(8)        // inverse transpose of worldView (upper 3x3 used)
+#define target vsVector(20)             // render target width, height, 1 / width, 1 / height
+#define materialDiffuse vsVector(21)
+#define materialAmbient vsVector(22)
+#define materialSpecular vsVector(23)
+#define materialEmissive vsVector(24)
+#define sceneAmbient vsVector(25)       // AMBIENT render state
+#define power asfloat(data[vsBase + 26].x)
+#define vsFlags (data[vsBase + 26].y)
+#define materialSources (data[vsBase + 26].z)   // 2 bits each: diffuse, specular, ambient, emissive (0 material, 1 color 1, 2 color 2)
+#define lightCount (data[vsBase + 26].w)
+#define texCoords (data[vsBase + 27])   // per stage: coordinate set (bits 0-15), transform count (bits 16-23), projected (bit 24)
+#define groundTransform vsVector(28)    // FLAG_GROUND: target pixels = position * x + (y, z); depth w
+#define skinColor vsVector(29)          // FLAG_SKINCOLOR
+// Texture transforms at 12 and 16, the lights (7 elements each, as many as lightCount) from 30 on.
+
+Light loadLight(uint i)
 {
-    uint4 stage0;               // COLOROP, COLORARG1, COLORARG2, ALPHAOP
-    uint4 stage0b;              // ALPHAARG1, ALPHAARG2, texture bound, unused
-    uint4 stage1;
-    uint4 stage1b;
-    float4 textureFactor;
-    uint alphaFunc;             // 0: alpha test off, else D3DCMP_*
-    float alphaRef;             // 0..255
-    uint psFlags;               // FLAG_SPECULARON
-    uint pad;
-};
+    const uint at = 30 + i * 7;
+    Light l;
+    l.diffuse = vsVector(at);
+    l.specular = vsVector(at + 1);
+    l.ambient = vsVector(at + 2);
+    l.position = vsVector(at + 3);
+    l.direction = vsVector(at + 4);
+    l.attenuation = vsVector(at + 5);
+    l.spot = vsVector(at + 6);
+    return l;
+}
 
+// FLAG_SKIN: out = (dot(row0, v), dot(row1, v), dot(row2, v)) with v = (x, y, z, 1).
+float4 boneRow(uint at) { return asfloat(data[boneBase + at]); }
+
+// The pixel state, unpacked in psMain from the draw's constants (device.cpp packs them).
+static uint4 stage0;        // COLOROP, COLORARG1, COLORARG2, ALPHAOP
+static uint4 stage0b;       // ALPHAARG1, ALPHAARG2, texture bound, unused
+static uint4 stage1;
+static uint4 stage1b;
+static float4 textureFactor;
+static uint alphaFunc;      // 0: alpha test off, else D3DCMP_*
+static float alphaRef;      // 0..255
+static uint psFlags;        // FLAG_SPECULARON, FLAG_FILTER2D
+
+#ifdef GROUND_SLOTS
+// GroundMesh's quads name their textures themselves (the flat `slots`), so one draw samples many.
+static uint pixelSlots;
+#endif
+
+#ifdef BINDLESS
+// bindless.cpp's sizes. The slots are push constants, uniform over the draw: no NonUniformResourceIndex.
+Texture2D textureTable[8192] : register(t0, space1);
+SamplerState samplerArray[32] : register(s0);
+#ifdef GROUND_SLOTS
+#define tex0 textureTable[NonUniformResourceIndex(pixelSlots & 0xFFFF)]
+#define tex1 textureTable[NonUniformResourceIndex(pixelSlots >> 16)]
+#else
+#define tex0 textureTable[draw.textureSlots & 0xFFFF]
+#define tex1 textureTable[draw.textureSlots >> 16]
+#endif
+#define samp0 samplerArray[draw.samplerSlots & 0xFFFF]
+#define samp1 samplerArray[draw.samplerSlots >> 16]
+#else
 Texture2D tex0 : register(t0);
 Texture2D tex1 : register(t1);
 SamplerState samp0 : register(s0);
 SamplerState samp1 : register(s1);
+#endif
 
 // Semantics without digits: NVRHI's Direct3D 12 input layouts number a name's elements from 0. The order is the
 // Vulkan locations' (device.cpp lists the attributes in this order).
@@ -90,6 +140,9 @@ struct VSIn
     float4 tc3 : TEXD;
     uint boneIndices : BONES;   // FLAG_SKIN: four palette indices, one per byte
     float4 weights : WEIGHTS;
+#ifdef GROUND_SLOTS
+    uint slots : SLOTS;
+#endif
 };
 
 struct VSOut
@@ -99,6 +152,9 @@ struct VSOut
     float4 specular : COLOR1;
     float2 uv0 : TEXCOORD0;
     float2 uv1 : TEXCOORD1;
+#ifdef GROUND_SLOTS
+    nointerpolation uint slots : SLOTS;
+#endif
 };
 
 float4 unpackColor(uint c)
@@ -126,7 +182,7 @@ float2 texCoord(uint stage, VSIn v)
     if (((info >> 16) & 0xFF) != 0)
     {
         // Two coordinates go in as (u, v, 1, 0): the matrix's third row is the translation, as in Direct3D 9.
-        float4 t = mul(float4(tc.xy, 1.0, 0.0), texTransform[stage]);
+        float4 t = mul(float4(tc.xy, 1.0, 0.0), vsMatrix(12 + stage * 4));
         if (((info >> 24) & 1) != 0 && t.w != 0.0)
             t.xy /= t.w;
         return t.xy;
@@ -168,8 +224,9 @@ VSOut vsMain(VSIn v)
             {
                 const uint b = ((v.boneIndices >> (k * 8)) & 0xFF) * 3;
                 const float w = v.weights[k];
-                position += w * float3(dot(bones[b], bind), dot(bones[b + 1], bind), dot(bones[b + 2], bind));
-                normal += w * float3(dot(bones[b].xyz, v.normal), dot(bones[b + 1].xyz, v.normal), dot(bones[b + 2].xyz, v.normal));
+                const float4 r0 = boneRow(b), r1 = boneRow(b + 1), r2 = boneRow(b + 2);
+                position += w * float3(dot(r0, bind), dot(r1, bind), dot(r2, bind));
+                normal += w * float3(dot(r0.xyz, v.normal), dot(r1.xyz, v.normal), dot(r2.xyz, v.normal));
             }
             if ((vsFlags & FLAG_SKINNORMALIZE) != 0 && dot(normal, normal) > 0.0)
                 normal = normalize(normal);
@@ -194,7 +251,7 @@ VSOut vsMain(VSIn v)
             float3 diffuse = float3(0, 0, 0), specular = float3(0, 0, 0), ambientSum = float3(0, 0, 0);
             for (uint i = 0; i < lightCount; ++i)
             {
-                const Light l = lights[i];
+                const Light l = loadLight(i);
                 const uint type = (uint)l.position.w;
                 float3 toLight;
                 float atten = 1.0;
@@ -235,7 +292,7 @@ VSOut vsMain(VSIn v)
                     }
                 }
             }
-            o.diffuse.rgb = saturate(mEmissive.rgb + ambient.rgb * mAmbient.rgb + ambientSum * mAmbient.rgb + diffuse * mDiffuse.rgb);
+            o.diffuse.rgb = saturate(mEmissive.rgb + sceneAmbient.rgb * mAmbient.rgb + ambientSum * mAmbient.rgb + diffuse * mDiffuse.rgb);
             o.diffuse.a = saturate(mDiffuse.a);
             o.specular = float4(saturate(specular * mSpecular.rgb), 0.0);
         }
@@ -247,6 +304,9 @@ VSOut vsMain(VSIn v)
     }
     o.uv0 = texCoord(0, v);
     o.uv1 = texCoord(1, v);
+#ifdef GROUND_SLOTS
+    o.slots = v.slots;
+#endif
     return o;
 }
 
@@ -389,6 +449,17 @@ bool alphaPasses(float alpha)
 
 float4 psMain(VSOut i) : SV_Target
 {
+#ifdef GROUND_SLOTS
+    pixelSlots = i.slots;
+#endif
+    stage0 = (draw.stage0.xxxx >> uint4(0, 8, 16, 24)) & 255;
+    stage1 = (draw.stage1.xxxx >> uint4(0, 8, 16, 24)) & 255;
+    stage0b = uint4(draw.alphaArgs & 63, (draw.alphaArgs >> 6) & 63, (draw.alphaArgs >> 12) & 1, 0);
+    stage1b = uint4((draw.alphaArgs >> 16) & 63, (draw.alphaArgs >> 22) & 63, (draw.alphaArgs >> 28) & 1, 0);
+    textureFactor = unpackColor(draw.textureFactor);
+    alphaFunc = draw.alpha & 15;
+    alphaRef = float((draw.alpha >> 8) & 255);
+    psFlags = ((draw.alpha & 16) != 0 ? FLAG_SPECULARON : 0) | ((draw.alpha & 32) != 0 ? FLAG_FILTER2D : 0);
     float4 current = i.diffuse;
     if (stage0.x > 1)
     {

@@ -4,6 +4,7 @@
 #include <cstdint>
 
 struct IDirect3DDevice7;
+struct IDirectDrawSurface7;
 
 // The ground drawn by the Direct3D 9 backend from static vertex buffers (ground.hlsl). The game side (GroundMesh) keeps
 // each sector's tiles in buffers of its own, in the sector's isometric space; a draw places them on the screen the way
@@ -18,6 +19,8 @@ namespace DDraw9::Ground
         DWORD diffuse;
         float u0, v0;
         float u1, v1;
+        // NVRHI with bindless textures: the stages' entries of the texture table (stage 0 | stage 1 << 16).
+        uint32_t slots;
     };
 
     struct Mesh;    // a vertex buffer on the device that created it, appended to as tiles come into view
@@ -35,6 +38,11 @@ namespace DDraw9::Ground
 
     // True if `device` is the backend's and it can run the shader.
     bool available(IDirect3DDevice7* device);
+    // True if the quads can name their textures themselves (`Vertex::slots`), so they need no atlas.
+    bool bindless(IDirect3DDevice7* device);
+    // The entry of the texture table for `surface`, loading it first if it still is; the caller keeps a reference on
+    // the surface as long as quads name the entry.
+    bool textureSlot(IDirect3DDevice7* device, IDirectDrawSurface7* surface, uint32_t& slot);
     // A buffer for up to `capacity` quads.
     Mesh* createMesh(IDirect3DDevice7* device, uint32_t capacity);
     void releaseMesh(Mesh* mesh);

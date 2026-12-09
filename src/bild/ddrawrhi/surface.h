@@ -1,6 +1,7 @@
 #pragma once
 #include "ddraw9/d3d9_api.h"
 #include "spin_lock.h"
+#include "ddrawrhi/texture_stream.h"
 
 #include <nvrhi/nvrhi.h>
 
@@ -115,6 +116,13 @@ namespace DDrawRhi
         // in one upload and one copy instead of nine Blts. False if the formats or kinds don't allow it.
         bool copyWithGutter(Surface& src, LONG x, LONG y, bool clampEdges);
         bool uploadPending() const { return m_dirty.load(std::memory_order_relaxed); }
+        // [Render] TextureStreaming: this texture's pixels are the entry `source`, loaded by the workers; the system memory
+        // copy goes away. False (nothing changed) if the surface is not a texture of the entry's size and format.
+        bool stream(const TextureStream::Source& source);
+        // A streamed texture whose pixels are not there yet (it draws as transparent).
+        bool pending() const;
+        // Waits for a streamed texture's pixels (or reads them on this thread).
+        void finishLoading();
 
         // IUnknown
         STDMETHOD(QueryInterface)(REFIID riid, LPVOID* out) override;
@@ -206,6 +214,10 @@ namespace DDrawRhi
         HRESULT copyFrom(Surface& src, const RECT& srcRect, const RECT& dstRect, const DDCOLORKEY* key);
         HRESULT uploadToRenderTarget(Surface& src, const RECT& srcRect, const RECT& dstRect);
         HRESULT present(Surface& src, const RECT* srcRect);
+        // A streamed texture: moves the loaded pixels into the GPU texture; false while there are none.
+        bool streamUpload();
+        // A streamed texture wanted by the CPU: reads it into a system memory copy; from then on an ordinary texture.
+        bool materialize();
         void releaseDcTemp();
 
         LONG m_refs = 1;
@@ -229,6 +241,8 @@ namespace DDrawRhi
         bool m_gpuOnly = false;                         // no system memory copy (see create)
         bool m_fontPage = false;                        // setFontPage
         std::vector<uint8_t> m_cpu;
+        std::shared_ptr<TextureStream::Job> m_stream;   // streamed: no m_cpu
+        std::atomic<bool> m_streamUploaded{false};      // m_stream's pixels are in m_gpu: texture() needs no lock
         UINT m_cpuPitch = 0;
         std::atomic<bool> m_dirty{false};
 

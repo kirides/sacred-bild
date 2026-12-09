@@ -798,6 +798,42 @@
    "451BBE74:sacredreborn.exe": "0065EA20",
    "43146D12": "0065E320"
   },
+  "cTextureManager_makeRoom": {
+   "452F85C7": "006575A0",
+   "451BBE74": "00657860",
+   "451BBE74:sacredreborn.exe": "00657860",
+   "43146D12": "00657110"
+  },
+  "cTextureManager_purge": {
+   "452F85C7": "0065F180",
+   "451BBE74": "0065F400",
+   "451BBE74:sacredreborn.exe": "0065F400",
+   "43146D12": "0065ED00"
+  },
+  "cTextureLoader_load": {
+   "452F85C7": "00656DD0",
+   "451BBE74": "00657090",
+   "451BBE74:sacredreborn.exe": "00657090",
+   "43146D12": "00656940"
+  },
+  "g_pDxDriver": {
+   "452F85C7": "00CDCA1C",
+   "451BBE74": "00CDA99C",
+   "451BBE74:sacredreborn.exe": "00CDA99C",
+   "43146D12": "00CDA894"
+  },
+  "dxDriver7_textureFormat": {
+   "452F85C7": "00646FF0",
+   "451BBE74": "00647120",
+   "451BBE74:sacredreborn.exe": "00647120",
+   "43146D12": "00646A60"
+  },
+  "dxDriver7_createSurface": {
+   "452F85C7": "00644AB0",
+   "451BBE74": "00644BE0",
+   "451BBE74:sacredreborn.exe": "00644BE0",
+   "43146D12": "00644520"
+  },
   "cEngine_renderThreadRun": {
    "452F85C7": "0060E350",
    "451BBE74": "0060E3F0",

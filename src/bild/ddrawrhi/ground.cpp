@@ -1,5 +1,7 @@
 // GroundMesh's buffers and draws on the NVRHI backend (ground.h).
 #include "ddrawrhi/ground.h"
+#include "ddrawrhi/bindless.h"
+#include "ddrawrhi/surface.h"
 #include "ddrawrhi/context.h"
 #include "ddrawrhi/device.h"
 #include "log.h"
@@ -17,12 +19,36 @@ namespace DDrawRhi::Ground
     namespace
     {
         constexpr uint32_t kQuadBytes = 4 * sizeof(DDraw9::Ground::Vertex);
-        static_assert(sizeof(DDraw9::Ground::Vertex) == 28);
+        static_assert(sizeof(DDraw9::Ground::Vertex) == 32);
     }
 
     bool available(IDirect3DDevice7* device)
     {
         return Device::from(device) != nullptr;
+    }
+
+    bool bindless(IDirect3DDevice7* device)
+    {
+        const Device* dev = Device::from(device);
+        return dev && dev->bindlessTextures();
+    }
+
+    bool textureSlot(IDirect3DDevice7* device, IDirectDrawSurface7* surface, uint32_t& slot)
+    {
+        Surface* s = Surface::from(surface);
+        if (!bindless(device) || !s || s->kind() != Surface::Kind::Texture)
+        {
+            return false;
+        }
+        s->finishLoading();     // the ground doesn't wait for a streamed texture on the screen
+        std::scoped_lock lock(Context::lock());
+        nvrhi::ITexture* texture = s->texture();
+        if (!texture || texture == Context::clearTexture())
+        {
+            return false;
+        }
+        slot = Bindless::texture(texture);
+        return slot != 0;       // 0 is the white texture: the table is full
     }
 
     Mesh* createMesh(IDirect3DDevice7* device, uint32_t capacity)

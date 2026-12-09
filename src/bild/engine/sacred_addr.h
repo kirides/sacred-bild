@@ -136,6 +136,17 @@ namespace Sacred::Addr
     inline Global<cTextureManager*> g_pTextureManager{};  // ENG 013E7838
     inline Thiscall<cTexture*(cTextureManager* self, uint32_t handle, int flags)> cTextureManager_get{}; // ENG 0065ED90
     inline Thiscall<uint32_t(cTextureManager* self, uint32_t budgetBytes)> cTextureManager_init{}; // ENG 0065E7A0
+    // What the texture loader does (ddrawrhi/texture_stream.cpp does it in its place): cTextureLoader_load fills the
+    // texture from the Texture*.pak entry its index names. It first lets the manager make room, then has dxDriver make
+    // a surface (type 1: texture) in the format textureFormat picks for 16 or 32 bits (the description is a
+    // DDPIXELFORMAT with flags and alpha mask set); without one it purges the manager and tries once more.
+    inline Thiscall<bool(void* loader, cTexture* texture)> cTextureLoader_load{};                    // ENG 00656DD0
+    inline Thiscall<int(cTextureManager* self, int, int, int, int)> cTextureManager_makeRoom{};      // ENG 006575A0
+    inline Thiscall<int(cTextureManager* self, int)> cTextureManager_purge{};                        // ENG 0065F180
+    inline Global<dxDriver7*> g_pDxDriver{};                                                         // ENG 00CDCA1C
+    inline Thiscall<int(dxDriver7* self, int bits, void* pixelFormat)> dxDriver7_textureFormat{};    // ENG 00646FF0
+    inline Thiscall<IDirectDrawSurface7*(dxDriver7* self, int type, int width, int height, int count,
+        void* pixelFormat)> dxDriver7_createSurface{};                                               // ENG 00644AB0
 
     // cEngine
     // ENG 0060E350; loops until shutdown

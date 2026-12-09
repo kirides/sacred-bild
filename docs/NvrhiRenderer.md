@@ -498,3 +498,62 @@ best effort; a take-over pass whose addresses are not found in ReBorn turns itse
   means anything): PresentMon shows "Hardware Composed: Independent Flip" for every setting, also without exclusive mode, and MsUntilDisplayed is 1.8-2.2 ms in all of them. So exclusive
   mode, mailbox, FIFO relaxed and FIFO latest ready gain nothing on Windows 11 with a 360 Hz display; Windows 10 (where windowed flip-model presents are composed) was not available. Present pacing
   with VSync on: 156 fps, 99th percentile 19 ms and half the frames "Composed: Flip" in one run, 208 fps with exclusive mode in another: not worth it on a fast display. AMD Anti-Lag: 154 fps with VSync on, no latency gain.
+- 2026-12-08: cheaper draws, after GD3D11's rules (draw-only calls, one big buffer, no per-draw constant buffers). No volatile
+  constant buffers: each draw's blocks go into the upload ring, read as a StructuredBuffer, and 32 bytes of push constants
+  say where (`ff.hlsl` `DrawConstants`). Vertex and index data stay bound at offset 0 (the ring, the skinned meshes' shared
+  arenas); draws are placed by start vertex, start index and base vertex. NVRHI's D3D12 backend then needed a fix: it kept the
+  old vertex stride when only the pipeline changed (third_party/README.md). The command stream no longer grows a std::vector.
+  RX 7900 XTX, 1600x900, uncapped, render thread's replay time, before -> after: zoom 2.5 D3D12 0.55 -> 0.35 ms (533 draws),
+  Vulkan 0.72 -> 0.44 ms; normal zoom 0.16-0.23 -> 0.11-0.16 ms. GPU time at zoom 2.5 down 7-17 %, frame rate up 1-4 % there
+  (the game thread limits the frame). D3D12 debug layer and Vulkan validation clean. Not measured on the 680M.
+- 2026-12-08, tried and not taken: the per-draw record as a per-instance vertex stream picked by StartInstanceLocation (no push
+  constants). Replay time was about the same or a little lower (0.33 against 0.35 ms), GPU time up to a third higher: the pixel shader's
+  state then arrives as flat varyings and its switches are no longer uniform. ExecuteIndirect: only 1-7 % of draws share
+  pipeline, textures, viewport and buffers with the draw before, so it would need bindless textures first, and about 180
+  pipeline changes among 525 draws would still limit it.
+- 2026-12-08: bindless textures (`[Render] Bindless`, on; ddrawrhi/bindless.*). One table of 8192 texture descriptors and a static
+  array of 32 samplers; a draw's push constants (now 36 bytes) carry the slots, so one binding set serves every draw. A slot is
+  reused once the GPU has finished the last work that could read it. NVRHI neither tracks states nor holds references for table
+  entries: the command stream records the transition to ShaderResource for textures written since they were last drawn with.
+  Needs D3D12 resource binding tier 2, or Vulkan descriptor indexing (core 1.2 or VK_EXT_descriptor_indexing); otherwise textures
+  are bound per draw as before. RX 7900 XTX, 1600x900, uncapped, render thread's replay time, before -> after: zoom 2.5 D3D12
+  0.34 -> 0.25 ms, Vulkan 0.43 -> 0.33 ms; normal zoom 0.11-0.16 -> 0.09-0.13 ms. GPU time unchanged (Vulkan 1-3 % higher at
+  zoom 2.5). Frame rate unchanged, except about 1 % lower in the zoom 2.5 town (517 -> 511, 513 -> 508 fps; the game thread
+  limits the frame). Clean under the D3D12 debug layer, GPU-based validation (the only check that finds a missing transition: a
+  build without them reported errors at once) and Vulkan validation, also as Vulkan 1.1. Not measured on the 680M.
+- 2026-12-08: texture streaming (`[Render] TextureStreaming`, on; perf/texture_loader.cpp, ddrawrhi/texture_stream.*).
+  `cTextureLoader::load` is replaced for the pak textures (types 0-2, 4, 6; others and loose files in PAK\ go to the game):
+  it makes the surface as the game would and returns; one to three worker threads read the entry, unpack it with
+  libdeflate and convert it; the next draw writes it into the surface's GPU texture, until then the surface draws as
+  transparent. No system memory copy: a CPU access reads the entry again (about 5 textures per load of a savegame). A copy out
+  of a texture (the ground mesh's atlas, where it still has one) finishes its load on the spot. The batcher's atlas still holds a second GPU copy
+  of what it merges. The game's manager keeps deciding what stays loaded ([Render] TextureBudgetMB).
+  A mod teleporting the hero across 12 sectors (three runs each, RX 7900 XTX): frames over the hitch limit with texture loads
+  D3D12 7.7 -> 4.7 per walk, their sum 103 -> 54 ms, worst 23 -> 15 ms; Vulkan 8 -> 4. The savegame's first world frame
+  spends 111 -> 68 ms in the world pass (Vulkan 122 -> 74); private memory after the walk ~540 -> ~485 MB. Steady frame
+  rate unchanged. One Vulkan run with streaming and one without had frames of ~230 ms in the world pass, cause unknown.
+  D3D12 debug layer, GPU-based validation and Vulkan validation clean. Not tested: German build, 680M, a long play session.
+- 2026-12-08, measured and not built: ExecuteIndirect now that textures no longer split draws. Zoom 2.5 town: 534 draws a
+  frame fall into about 201 runs with the same pipeline, viewport and buffers (about 150 of them a single draw); the breaks are
+  pipeline changes (186 a frame), vertex or index buffer (67), viewport (52). Upper bound, by dropping every draw that would
+  fold into the one before: replay 0.27 -> 0.22 ms (D3D12), 0.35 -> 0.31 ms (Vulkan), frame rate unchanged. Draw-only
+  arguments would also need the per-draw record as an instance stream, which cost up to a third more GPU time before.
+
+- 2026-12-09: the ground mesh needs no texture atlas with bindless textures. Each ground vertex carries its two texture
+  table slots (28 -> 32 bytes), the ground shaders (GROUND_SLOTS) sample them with NonUniformResourceIndex (Vulkan:
+  shaderSampledImageArrayNonUniformIndexing), and the mesh holds a reference on the game's own surfaces (at most 900),
+  which are already placed resources (D3D12MA, VMA). No copies into 4096x4096 pages and no size limit per texture. The
+  D3D9 backend and `[Render] Bindless=0` keep the atlas. RX 7900 XTX, three runs each: ground draws unchanged (about 15
+  a frame, one atlas page never split them), frame rate and replay within 1 % (Vulkan town at zoom 2.5: GPU 0.361 ->
+  0.368 ms, fps 538 -> 532), memory unchanged, hitches while walking unchanged, the savegame's first world pass 79 -> 71 ms
+  (D3D12), 85 -> 80 ms (Vulkan). D3D12 debug layer, GPU-based validation and Vulkan validation (also as 1.1) clean.
+  The sprite batcher still builds atlas pages.
+- 2026-12-09: CPU cost on the game thread (found by the CPU frame-time profile of the town at zoom 2.5, recording was ~22 % of
+  the frame). `Device::drawMerged` skips `setup()`, `drawWords()` and the state comparison for a draw that follows a held
+  one with nothing changed: every setter that feeds a draw's state bumps `m_stateGen`, and the held draws remember it with
+  the bound textures and the binding generation (`TextureBinding::generation`); looking at the textures still uploads their
+  CPU changes, which draws what is held first, and then the slow path runs. A streamed texture whose pixels are in its GPU
+  texture is returned without taking its lock (`m_streamUploaded`). Bulk append of the merged vertices and indices is from the
+  CPU frame-time work (+2.3 % fps). Town at zoom 2.5, three to four runs each against the bulk-append build: D3D12 486 -> 513 fps,
+  game-thread device calls 0.79 -> 0.71 ms; Vulkan 475 -> 485 fps, 0.81 -> 0.78 ms; the 1x view unchanged. Pictures match, debug
+  layer and Vulkan validation clean, walk hitches unchanged.

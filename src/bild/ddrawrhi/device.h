@@ -2,11 +2,14 @@
 #include "ddraw9/d3d9_api.h"
 #include "ddraw9/skin.h"
 #include "ddrawrhi/context.h"
+#include "ddrawrhi/texture_binding.h"
 #include "spin_lock.h"
 
 #include <nvrhi/nvrhi.h>
 
+#include <algorithm>
 #include <array>
+#include <cstring>
 #include <memory>
 #include <optional>
 #include <vector>
@@ -29,17 +32,19 @@ namespace DDrawRhi
         static HRESULT create(DirectDraw* ddraw, REFCLSID type, Surface* target, Device** out);
         // The device behind an IDirect3DDevice7 pointer if it is one of these, else null.
         static Device* from(const void* iface);
+        // The draws' textures sit in the bindless table (bindless.h).
+        bool bindlessTextures() const;
 
-        // GroundMesh's quads (ground.h): `quads` quads of `buffer` from `firstQuad` on, 28-byte DDraw9::Ground::Vertex,
+        // GroundMesh's quads (ground.h): `quads` quads of `buffer` from `firstQuad` on, 32-byte DDraw9::Ground::Vertex,
         // drawn with the current state as the game's pretransformed quads at `scale` and `offset` with depth `z`. False
         // (nothing drawn) if the state needs what the ground mode doesn't do.
         bool drawGround(nvrhi::IBuffer* buffer, uint32_t firstQuad, uint32_t quads, float scale, float offsetX,
             float offsetY, float z);
-        // GpuSkin's pieces (skin.h): `vertexCount` DDraw9::Skin::Vertex of `vertices`, the triangle list at `firstIndex`
+        // GpuSkin's pieces (skin.h): `vertexCount` DDraw9::Skin::Vertex of `vertices` from `firstVertex` on, the triangle list at `firstIndex`
         // of `indices`, skinned by `draw`'s palette and lit with the current state. False (nothing drawn: the caller
         // skins on the CPU) if the state needs what the skinning mode doesn't do.
-        bool drawSkinned(nvrhi::IBuffer* vertices, uint32_t vertexCount, nvrhi::IBuffer* indices, uint32_t firstIndex,
-            uint32_t indexCount, const DDraw9::Skin::Draw& draw);
+        bool drawSkinned(nvrhi::IBuffer* vertices, uint32_t firstVertex, uint32_t vertexCount, nvrhi::IBuffer* indices,
+            uint32_t firstIndex, uint32_t indexCount, const DDraw9::Skin::Draw& draw);
 
         // The world view's own target (world.h): draws go into a color and depth target `scale` times the render
         // target's size until endWorld, which scales it down into the render target.
@@ -165,11 +170,20 @@ namespace DDrawRhi
     private:
         // Everything but the buffers and the draw call: textures (uploaded), constants, pipeline, framebuffer, viewport
         // and scissor. False if there is nothing to draw into or the pipeline failed.
-        bool setup(Context::Cmd* cmd, DWORD fvf, nvrhi::PrimitiveType prim, nvrhi::GraphicsState& state);
-        // The vertex and pixel shader constants from the Direct3D 7 state, written when they changed.
-        void updateConstants(Context::Cmd* cmd, DWORD fvf);
+        bool setup(DWORD fvf, nvrhi::PrimitiveType prim, nvrhi::GraphicsState& state);
+        // The shader constants from the Direct3D 7 state, when they changed: the vertex block into the upload ring, the
+        // pixel state packed for the draw's push constants.
+        void updateConstants(DWORD fvf);
+        // `data` into the upload ring; `at` is its 16-byte element there.
+        static bool writeBlock(const void* data, size_t bytes, uint32_t& at);
+        // The push constants of the next draw (the blocks and the packed pixel state). After setup().
+        using DrawWords = std::array<uint32_t, 9>;
+        DrawWords drawWords() const;
         nvrhi::IGraphicsPipeline* pipeline(DWORD fvf, nvrhi::PrimitiveType type, nvrhi::IFramebuffer* fb);
-        nvrhi::IBindingSet* bindings();
+        // The bound textures and samplers made ready for the next draw (texture_binding.h); with the bindless table also
+        // their places, for drawWords().
+        nvrhi::IBindingSet* textureBindings();
+        TextureBinding::Stages m_stages = {};    // what the last textureBindings() looked at
         // Interleaves strided vertex data into m_scratch in the layout of `fvf`.
         bool gather(DWORD fvf, const D3DDRAWPRIMITIVESTRIDEDDATA& data, DWORD count);
         void capture(StateBlock& block, D3DSTATEBLOCKTYPE type) const;
@@ -208,24 +222,67 @@ namespace DDrawRhi
         bool m_worldView = false;
         bool m_psFilter = false;                // the pixel constants were written with the 2D filter
         float m_worldScale = 1.0f;
-        nvrhi::BufferHandle m_boneConstants;
-        uint32_t m_paletteId = 0;               // the palette in m_boneConstants (0: none)
+        // The current blocks in the upload ring (16-byte elements), good for the command list they were written in, and
+        // the packed pixel state.
+        uint32_t m_vsBase = 0, m_boneBase = 0;
+        // The vertex block last written, its size and command list: the same constants again keep m_vsBase (no new block,
+        // and the draw words stay equal, so merged draws go on).
+        uint32_t m_lastVs[344] = {};
+        uint32_t m_lastVsBytes = 0, m_lastVsEpoch = 0;
+        uint32_t m_textureFactor = 0, m_alphaState = 0;
+        uint32_t m_stageState[3] = {};
+        uint32_t m_textureSlots = 0, m_samplerSlots = 0;    // bindless: the next draw's (setup)
+        uint32_t m_paletteId = 0;               // the palette at m_boneBase (0: none)
         uint32_t m_paletteEpoch = 0;
         std::vector<float> m_palette;
-        nvrhi::BufferHandle m_vsConstants;
-        nvrhi::BufferHandle m_psConstants;
         std::vector<uint8_t> m_scratch;
         std::vector<WORD> m_indexScratch;
+        // Plain storage that grows without initialising what it adds (drawMerged writes every element it asks for).
+        template <class T>
+        class PodBuffer
+        {
+        public:
+            size_t size() const { return m_size; }
+            const T* data() const { return m_data.get(); }
+            void clear() { m_size = 0; }
+            T* grow(size_t n)
+            {
+                if (m_size + n > m_capacity)
+                {
+                    const size_t capacity = std::max(m_capacity * 2, std::max<size_t>(m_size + n, 4096));
+                    std::unique_ptr<T[]> data(new T[capacity]);
+                    if (m_size)
+                    {
+                        std::memcpy(data.get(), m_data.get(), m_size * sizeof(T));
+                    }
+                    m_data = std::move(data);
+                    m_capacity = capacity;
+                }
+                T* at = m_data.get() + m_size;
+                m_size += n;
+                return at;
+            }
+        private:
+            std::unique_ptr<T[]> m_data;
+            size_t m_size = 0, m_capacity = 0;
+        };
         struct Pending
         {
             bool active = false;
             DWORD fvf = 0, stride = 0;
-            std::vector<uint8_t> vertices;
-            std::vector<WORD> indices;
+            DrawWords words = {};
+            PodBuffer<uint8_t> vertices;
+            PodBuffer<WORD> indices;
             nvrhi::GraphicsState state;     // without buffers until drawn
             uint32_t epoch = 0;
+            // What the state was made from: while all of it holds, the next draw's state is the same.
+            uint32_t stateGen = 0, bindingGen = 0;
+            nvrhi::ITexture* textures[kShaderStages] = {};
         };
         Pending m_pending;
+        // Counts the calls that change what a draw's state is made of (render and stage states, textures, transforms,
+        // viewport, material, lights, targets, world view).
+        uint32_t m_stateGen = 0;
         // drawMerged's state, made again for every draw: kept, as making one clears about a kilobyte.
         nvrhi::GraphicsState m_mergeState;
         // The other draws' state (freshDrawState), kept for the same reason.

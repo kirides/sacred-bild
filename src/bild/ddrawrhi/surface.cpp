@@ -546,7 +546,7 @@ namespace DDrawRhi
         }
         case Kind::Texture:
         {
-            if (m_cpu.empty())
+            if (m_cpu.empty() && !materialize())
             {
                 unsupported("locking a video memory texture without system memory copy");
                 return DDERR_UNSUPPORTED;
@@ -940,9 +940,30 @@ namespace DDrawRhi
             }
             return uploadToRenderTarget(src, srcRect, dstRect);
         }
-        if (m_kind == Kind::Texture && m_cpu.empty())
+        if (m_kind == Kind::Texture && m_cpu.empty() && !m_stream)
         {
             // A video memory texture: copied on the GPU from another texture's system memory copy.
+            if (src.m_stream && sameSize && src.m_format == m_format && !key)
+            {
+                // A streamed source has only its GPU texture. A copy wants it now (the ground mesh's atlas).
+                src.finishLoading();
+                std::scoped_lock lock(Context::lock());
+                if (!src.streamUpload())
+                {
+                    return DDERR_GENERIC;
+                }
+                nvrhi::TextureSlice from;
+                from.x = static_cast<uint32_t>(srcRect.left);
+                from.y = static_cast<uint32_t>(srcRect.top);
+                from.width = static_cast<uint32_t>(rectWidth(srcRect));
+                from.height = static_cast<uint32_t>(rectHeight(srcRect));
+                nvrhi::TextureSlice to = from;
+                to.x = static_cast<uint32_t>(dstRect.left);
+                to.y = static_cast<uint32_t>(dstRect.top);
+                Context::commands()->copyTexture(m_gpu, to, src.m_gpu, from);
+                changed();
+                return DD_OK;
+            }
             if (src.m_kind == Kind::Texture && !src.m_cpu.empty() && sameSize && src.m_format == m_format && !key)
             {
                 const UINT w = static_cast<UINT>(rectWidth(srcRect)), h = static_cast<UINT>(rectHeight(srcRect));
@@ -1141,11 +1162,48 @@ namespace DDrawRhi
     bool Surface::copyWithGutter(Surface& src, LONG x, LONG y, bool clampEdges)
     {
         const UINT w = src.width(), h = src.height();
-        if (m_kind != Kind::Texture || !m_cpu.empty() || !m_gpu || src.m_kind != Kind::Texture || src.m_cpu.empty() ||
-            src.m_format != m_format || DDrawRhi::gpuFormat(m_format) != nvrhi::Format::BGRA8_UNORM || x < 1 || y < 1 ||
+        if (m_kind != Kind::Texture || !m_cpu.empty() || !m_gpu || src.m_kind != Kind::Texture ||
+            (src.m_cpu.empty() && !src.m_stream) || src.m_format != m_format || DDrawRhi::gpuFormat(m_format) != nvrhi::Format::BGRA8_UNORM || x < 1 || y < 1 ||
             static_cast<UINT>(x) + w + 1 > width() || static_cast<UINT>(y) + h + 1 > height() || !w || !h)
         {
             return false;
+        }
+        if (src.m_stream)
+        {
+            // A streamed source has only its GPU texture: texture and gutter copied from there.
+            std::scoped_lock lock(Context::lock());
+            if (!src.streamUpload())
+            {
+                return false;
+            }
+            const UINT ux = static_cast<UINT>(x), uy = static_cast<UINT>(y);
+            const UINT left = clampEdges ? 0 : w - 1, right = clampEdges ? w - 1 : 0;
+            const UINT top = clampEdges ? 0 : h - 1, bottom = clampEdges ? h - 1 : 0;
+            const struct
+            {
+                UINT dx, dy, sx, sy, cw, ch;
+            } parts[] = {
+                {ux, uy, 0, 0, w, h},
+                {ux - 1, uy, left, 0, 1, h}, {ux + w, uy, right, 0, 1, h},
+                {ux, uy - 1, 0, top, w, 1}, {ux, uy + h, 0, bottom, w, 1},
+                {ux - 1, uy - 1, left, top, 1, 1}, {ux + w, uy - 1, right, top, 1, 1},
+                {ux - 1, uy + h, left, bottom, 1, 1}, {ux + w, uy + h, right, bottom, 1, 1},
+            };
+            Context::Cmd* cmd = Context::commands();
+            for (const auto& p : parts)
+            {
+                nvrhi::TextureSlice from;
+                from.x = p.sx;
+                from.y = p.sy;
+                from.width = p.cw;
+                from.height = p.ch;
+                nvrhi::TextureSlice to = from;
+                to.x = p.dx;
+                to.y = p.dy;
+                cmd->copyTexture(m_gpu, to, src.m_gpu, from);
+            }
+            changed();
+            return true;
         }
         const UINT gw = w + 2, gh = h + 2;
         thread_local std::vector<uint32_t> pixels;
@@ -1191,10 +1249,95 @@ namespace DDrawRhi
         return true;
     }
 
+    bool Surface::stream(const TextureStream::Source& source)
+    {
+        std::scoped_lock lock(m_lock);
+        const d9::D3DFORMAT wanted = source.type == 6 ? d9::D3DFMT_A8R8G8B8 : d9::D3DFMT_A4R4G4B4;
+        if (m_kind != Kind::Texture || m_gpuOnly || m_mapped || m_stream || !m_gpu || m_format != wanted ||
+            width() != source.width || height() != source.height || DDrawRhi::gpuFormat(m_format) != nvrhi::Format::BGRA8_UNORM)
+        {
+            return false;
+        }
+        m_stream = std::make_shared<TextureStream::Job>();
+        m_stream->source = source;
+        m_stream->format = m_format;
+        m_stream->pixelFormat = m_desc.ddpfPixelFormat;
+        std::vector<uint8_t>().swap(m_cpu);
+        m_dirty.store(false, std::memory_order_relaxed);
+        TextureStream::queue(m_stream);
+        return true;
+    }
+
+    bool Surface::pending() const
+    {
+        if (!m_stream)
+        {
+            return false;
+        }
+        const TextureStream::Job::State state = m_stream->state.load(std::memory_order_acquire);
+        return state == TextureStream::Job::Queued || state == TextureStream::Job::Loading;
+    }
+
+    void Surface::finishLoading()
+    {
+        if (pending())
+        {
+            TextureStream::finish(*m_stream);
+        }
+    }
+
+    bool Surface::streamUpload()
+    {
+        std::scoped_lock lock(m_lock);
+        if (!m_stream)
+        {
+            return true;
+        }
+        switch (m_stream->state.load(std::memory_order_acquire))
+        {
+        case TextureStream::Job::Uploaded:
+            m_streamUploaded.store(true, std::memory_order_release);
+            return true;
+        case TextureStream::Job::Ready:
+            Context::commands()->writeTexture(m_gpu, 0, 0, m_stream->upload.data(), width() * 4);
+            std::vector<uint8_t>().swap(m_stream->upload);
+            m_stream->state.store(TextureStream::Job::Uploaded, std::memory_order_relaxed);
+            m_streamUploaded.store(true, std::memory_order_release);
+            return true;
+        default:
+            return false;
+        }
+    }
+
+    bool Surface::materialize()
+    {
+        std::scoped_lock lock(m_lock);
+        std::vector<uint8_t> pixels;
+        if (!m_stream || !TextureStream::read(m_stream->source, pixels))
+        {
+            return false;
+        }
+        m_cpuPitch = Format::pitch(m_format, width());
+        m_cpu = std::move(pixels);
+        m_streamUploaded.store(false, std::memory_order_release);
+        m_stream.reset();       // a job still queued is skipped
+        m_dirty.store(true, std::memory_order_release);
+        TextureStream::countReadOnTheSpot();
+        return true;
+    }
+
     nvrhi::ITexture* Surface::texture()
     {
         if (m_kind == Kind::Texture)
         {
+            if (m_streamUploaded.load(std::memory_order_acquire))
+            {
+                return m_gpu.Get();     // the common case of a streamed texture: nothing to do, no lock
+            }
+            if (m_stream)
+            {
+                return streamUpload() ? m_gpu.Get() : Context::clearTexture();
+            }
             if (m_fontPage && g_fontOverride)
             {
                 if (nvrhi::ITexture* sharper = g_fontOverride(*this))

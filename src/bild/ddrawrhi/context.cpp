@@ -321,6 +321,7 @@ namespace DDrawRhi
             nvrhi::BufferHandle g_defaults;
             nvrhi::TextureHandle g_white;
             bool g_whiteUploaded = false;
+            nvrhi::TextureHandle g_clear;       // uploaded with the white one
 
             // The upload ring. Positions are absolute (they only grow); the buffer offset is the position modulo the size.
             // Each presented frame remembers where its data started: the ring waits for the oldest frame before writing
@@ -443,12 +444,15 @@ namespace DDrawRhi
                 ring.isVertexBuffer = true;
                 ring.isIndexBuffer = true;
                 ring.cpuAccess = nvrhi::CpuAccessMode::Write;
-                ring.initialState = nvrhi::ResourceStates::VertexBuffer | nvrhi::ResourceStates::IndexBuffer;
+                ring.structStride = 16;     // ff.hlsl reads the draws' constants from it
+                ring.initialState = nvrhi::ResourceStates::VertexBuffer | nvrhi::ResourceStates::IndexBuffer |
+                    nvrhi::ResourceStates::ShaderResource;
                 ring.keepInitialState = true;
                 g_ring = dev->createBuffer(ring);
                 g_ringData = g_ring ? static_cast<uint8_t*>(dev->mapBuffer(g_ring, nvrhi::CpuAccessMode::Write)) : nullptr;
 
                 nvrhi::BufferDesc defaults = ring;
+                defaults.structStride = 0;
                 defaults.byteSize = 64;
                 defaults.debugName = "DDrawRhi vertex defaults";
                 defaults.isIndexBuffer = false;
@@ -464,6 +468,9 @@ namespace DDrawRhi
 
                 g_white = dev->createTexture(nvrhi::TextureDesc().setWidth(1).setHeight(1).setFormat(nvrhi::Format::BGRA8_UNORM)
                     .setDebugName("DDrawRhi white").setInitialState(nvrhi::ResourceStates::ShaderResource).setKeepInitialState(true));
+
+                g_clear = dev->createTexture(nvrhi::TextureDesc().setWidth(1).setHeight(1).setFormat(nvrhi::Format::BGRA8_UNORM)
+                    .setDebugName("DDrawRhi clear").setInitialState(nvrhi::ResourceStates::ShaderResource).setKeepInitialState(true));
 
                 g_blitVS = Rhi::createShader(nvrhi::ShaderType::Vertex, "vsMain", kBlitVSDxil, kBlitVSSpirv);
                 g_copyPS = Rhi::createShader(nvrhi::ShaderType::Pixel, "psCopy", kBlitCopyPSDxil, kBlitCopyPSSpirv);
@@ -495,7 +502,7 @@ namespace DDrawRhi
                 g_uiInputs[0] = dev->createInputLayout(rhw, 3);
                 g_uiInputs[1] = dev->createInputLayout(imgui, 3);
 
-                const bool ok = g_commands && g_ringData && g_defaults && g_white && g_blitVS && g_copyPS && g_fillPS &&
+                const bool ok = g_commands && g_ringData && g_defaults && g_white && g_clear && g_blitVS && g_copyPS && g_fillPS &&
                     g_blitLayout && g_blitConstants && g_uiVS && g_uiPS && g_uiConstants && g_uiInputs[0] && g_uiInputs[1];
                 if (!ok)
                 {
@@ -666,6 +673,12 @@ namespace DDrawRhi
                         k.textures.exchange(0) / double(t.frames), k.textureMicros.exchange(0) / 1000.0 / t.frames,
                         k.readBacks.exchange(0) / double(t.frames),
                         k.waits.exchange(0) / double(t.frames));
+                    LARGE_INTEGER frequency;
+                    QueryPerformanceFrequency(&frequency);
+                    const double ms = 1000.0 / static_cast<double>(frequency.QuadPart) / t.frames;
+                    LOG("NVRHI backend: render thread replay {:.3f} ms, execute {:.3f} ms, present {:.3f} ms, game waited {:.3f} ms, "
+                        "{:.0f} draws a frame", k.replayTicks.exchange(0) * ms, k.executeTicks.exchange(0) * ms,
+                        k.presentTicks.exchange(0) * ms, k.gameWaitTicks.exchange(0) * ms, k.draws.exchange(0) / double(t.frames));
                     uint64_t passes = 0, batches = 0, images = 0;
                     if (Rhi::backendStats(passes, batches, images))
                     {
@@ -858,6 +871,13 @@ namespace DDrawRhi
                 Rhi::present();
             }
 
+            uint64_t ticks()
+            {
+                LARGE_INTEGER t;
+                QueryPerformanceCounter(&t);
+                return static_cast<uint64_t>(t.QuadPart);
+            }
+
             void renderThread()
             {
                 Presenter p;
@@ -892,14 +912,18 @@ namespace DDrawRhi
                             // Uploads (texture writes) come from 8 MB chunks, see commandsKeepPending.
                             list = dev->createCommandList(nvrhi::CommandListParameters().setUploadChunkSize(8u << 20));
                         }
+                        const uint64_t start = ticks();
                         list->open();
                         replay(*job.stream, list);
                         list->close();
+                        counters().replayTicks += ticks() - start;
                         job.list = std::move(list);
                     }
                     if (job.list)
                     {
+                        const uint64_t executeStart = ticks();
                         dev->executeCommandList(job.list);
+                        counters().executeTicks += ticks() - executeStart;
                         nvrhi::EventQueryHandle query;
                         {
                             std::scoped_lock lock(g_jobMutex);
@@ -929,7 +953,9 @@ namespace DDrawRhi
                     }
                     if (job.present)
                     {
+                        const uint64_t showStart = ticks();
                         show(p, job.present, job.rect);
+                        counters().presentTicks += ticks() - showStart;
                     }
                     if (job.idle)
                     {
@@ -1073,6 +1099,8 @@ namespace DDrawRhi
                 {
                     const uint32_t white = 0xFFFFFFFFu;
                     g_cmd.writeTexture(g_white, 0, 0, &white, 4);
+                    const uint32_t clear = 0;
+                    g_cmd.writeTexture(g_clear, 0, 0, &clear, 4);
                     g_whiteUploaded = true;
                 }
             }
@@ -1101,7 +1129,9 @@ namespace DDrawRhi
                 if (!g_whiteUploaded)
                 {
                     const uint32_t white = 0xFFFFFFFFu;
-                    g_commands->writeTexture(g_white, 0, 0, &white, 4);
+                    g_cmd.writeTexture(g_white, 0, 0, &white, 4);
+                    const uint32_t clear = 0;
+                    g_cmd.writeTexture(g_clear, 0, 0, &clear, 4);
                     g_whiteUploaded = true;
                 }
             }
@@ -1111,6 +1141,16 @@ namespace DDrawRhi
         uint32_t epoch()
         {
             return g_epoch;
+        }
+
+        uint64_t recordingSerial()
+        {
+            return g_nextSerial;
+        }
+
+        bool serialDone(uint64_t serial)
+        {
+            return gpuDone(serial, false);
         }
 
         void flush(bool wait)
@@ -1167,7 +1207,12 @@ namespace DDrawRhi
             }
         }
 
-        bool upload(uint32_t bytes, Upload& out)
+        nvrhi::IBuffer* uploadRing()
+        {
+            return g_ring;
+        }
+
+        bool upload(uint32_t bytes, Upload& out, uint32_t element)
         {
             bytes = (bytes + 15) & ~15u;
             if (!g_ringData || bytes > kRingSize)
@@ -1177,6 +1222,12 @@ namespace DDrawRhi
             for (;;)
             {
                 uint64_t pos = g_head;
+                if (element > 1)
+                {
+                    // The offset in the buffer, not the position, must be a whole number of elements.
+                    const uint32_t over = static_cast<uint32_t>(pos % kRingSize) % element;
+                    pos += over ? element - over : 0;
+                }
                 if (pos % kRingSize + bytes > kRingSize)
                 {
                     pos += kRingSize - pos % kRingSize;     // never split: start the next lap
@@ -1227,6 +1278,11 @@ namespace DDrawRhi
         nvrhi::ITexture* whiteTexture()
         {
             return g_white;
+        }
+
+        nvrhi::ITexture* clearTexture()
+        {
+            return g_clear;
         }
 
         nvrhi::ISampler* sampler(DWORD addressU, DWORD addressV, bool magLinear, bool minLinear, DWORD mipFilter, DWORD border)
@@ -1632,7 +1688,9 @@ namespace DDrawRhi
             // No more frames queued than the frame latency allows: the game waits here as it waited in Present.
             const int limit = std::clamp(Config::display.maxFrameLatency, 1, 3) + 1;
             std::unique_lock jobs(g_jobMutex);
+            const uint64_t waitStart = ticks();
             g_doneCv.wait(jobs, [&] { return g_pendingPresents <= limit - 1; });
+            counters().gameWaitTicks += ticks() - waitStart;
             return DD_OK;
         }
     }

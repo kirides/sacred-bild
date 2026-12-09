@@ -8,6 +8,7 @@
 
 #include <cstdint>
 #include <string>
+#include <unordered_set>
 
 // DirectDraw 7 / Direct3D 7 on NVRHI ([DDraw] Backend=nvrhi, docs/NvrhiRenderer.md stage 3): what the DirectDraw objects,
 // surfaces and Direct3D 7 devices share. One NVRHI device (src/bild/rhi) and one command list that records the frame:
@@ -37,6 +38,9 @@ namespace DDrawRhi
         {
             std::atomic<uint32_t> tempTextures{0}, readBacks{0}, waits{0}, textures{0};
             std::atomic<uint64_t> textureMicros{0};     // spent making the surfaces' textures
+            // The render thread's time and the game's wait for it in present (QPC ticks), and the draws it replayed.
+            std::atomic<uint64_t> replayTicks{0}, executeTicks{0}, presentTicks{0}, gameWaitTicks{0};
+            std::atomic<uint32_t> draws{0};
         };
         Counters& counters();
         bool available();
@@ -65,6 +69,11 @@ namespace DDrawRhi
             void draw(const nvrhi::DrawArguments& args);
             void drawIndexed(const nvrhi::DrawArguments& args);
             void setPushConstants(const void* data, size_t bytes);
+            // Before a draw that reads `texture` through the bindless table, which NVRHI's state tracking doesn't see: puts
+            // it back into the shader-resource state if this list wrote or copied it, or if it is a render target.
+            void sample(nvrhi::ITexture* texture);
+            // The same for every texture this list wrote or copied: before a draw whose vertices name their textures.
+            void sampleMoved();
             void beginTimerQuery(nvrhi::ITimerQuery* query);
             void endTimerQuery(nvrhi::ITimerQuery* query);
 
@@ -73,13 +82,16 @@ namespace DDrawRhi
             {
                 m_direct = direct;
                 m_stream = stream;
+                m_moved.clear();    // a list leaves its textures in their initial states
             }
 
         private:
             void hold(nvrhi::IResource* resource);
+            void moved(nvrhi::ITexture* texture);
 
             nvrhi::ICommandList* m_direct = nullptr;
             Stream* m_stream = nullptr;
+            std::unordered_set<const nvrhi::ITexture*> m_moved;     // out of the shader-resource state (bindless only)
         };
 
         // The frame's commands, open. Lock held.
@@ -92,6 +104,9 @@ namespace DDrawRhi
         void setPendingFlush(PendingFn fn);
         // Counts the command list's openings: volatile constant buffers must be written again in a new one.
         uint32_t epoch();
+        // The serial of the submission that takes what is being recorded now, and whether the GPU is done with one. Lock held.
+        uint64_t recordingSerial();
+        bool serialDone(uint64_t serial);
         // Executes what is recorded; with `wait`, also waits until the GPU is idle (read-backs). Lock held.
         void flush(bool wait);
 
@@ -102,7 +117,11 @@ namespace DDrawRhi
             uint32_t offset;
             uint8_t* data;
         };
-        bool upload(uint32_t bytes, Upload& out);
+        // The offset is a multiple of `element` (16 unless given, what the constant blocks need), so a draw can name the
+        // data by an element index (base vertex, start index) with the ring bound once at its start.
+        bool upload(uint32_t bytes, Upload& out, uint32_t element = 16);
+        // The ring's buffer (also a structured buffer of 16-byte elements: the draws' constant blocks).
+        nvrhi::IBuffer* uploadRing();
 
         // A vertex or index buffer the CPU fills once or appends to and the GPU then only reads (ground quads, skinned
         // meshes). With Rhi::directUpload() (unified memory) it lives in CPU-visible memory the GPU reads, mapped for good,
@@ -123,6 +142,8 @@ namespace DDrawRhi
         // indices 0 at 36, weights (0,0,0,0) at 40.
         nvrhi::IBuffer* vertexDefaults();
         nvrhi::ITexture* whiteTexture();
+        // 1x1, fully transparent: what a streamed texture draws as until it is loaded.
+        nvrhi::ITexture* clearTexture();
 
         // Samplers by Direct3D 7 stage state: address U and V (D3DTADDRESS_*), MAG/MIN filter linear, mip filter.
         nvrhi::ISampler* sampler(DWORD addressU, DWORD addressV, bool magLinear, bool minLinear, DWORD mipFilter, DWORD border);
@@ -133,6 +154,9 @@ namespace DDrawRhi
         void forget(nvrhi::ITexture* texture);
         using ForgetFn = void (*)(nvrhi::ITexture* texture);
         void onForget(ForgetFn fn);
+        // Whether the lists note which textures they wrote or copied (Cmd::sample): only for textures drawn through
+        // a bindless table, whose states NVRHI doesn't track.
+        void trackMovedTextures(bool on);
 
         // A texture of `width` x `height` to write from the CPU or copy into and then read in the frame (a CPU image drawn
         // onto the render target, a copy within one render target). Kept by size and format and handed out again: making

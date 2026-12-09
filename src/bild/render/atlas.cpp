@@ -259,6 +259,15 @@ bool TextureAtlas::place(IDirectDrawSurface7* texture, Entry& e, uint32_t frame,
     {
         return false;
     }
+    if (!e.page && Config::ddraw.nvrhi)
+    {
+        // A streamed texture goes in once it is loaded.
+        const DDrawRhi::Surface* source = DDrawRhi::Surface::from(texture);
+        if (source && source->pending())
+        {
+            return false;
+        }
+    }
     if (e.page && e.checkedFrame != frame)
     {
         e.checkedFrame = frame;

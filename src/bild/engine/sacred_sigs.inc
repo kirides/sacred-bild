@@ -134,6 +134,12 @@ static const Sig::Entry kAddressSigs[] = {
     {"cUI_Window2_layoutChildren", "6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 64 89 25 00 00 00 00 83 EC 4C 53 55 8B D9", 0, Sig::Take::Match, &Sacred::Addr::cUI_Window2_layoutChildren}, // 00727B30, 007273C0, 007273C0, 00727150
     {"g_pTextureManager", "74 1C 85 C0 75 02 8B C5 8B 0D ?? ?? ?? ?? 6A 00", 10, Sig::Take::Abs32, &Sacred::Addr::g_pTextureManager}, // 013E7838, 013E57B8, 013E57B8, 013E56B0
     {"cTextureManager_init", "83 EC 08 53 55 8B E9 56 8B 4D 04 57", 0, Sig::Take::Match, &Sacred::Addr::cTextureManager_init}, // 0065E7A0, 0065EA20, 0065EA20, 0065E320
+    {"cTextureManager_makeRoom", "83 EC 10 53 55 8B D9 E8 ?? ?? ?? ?? D9 40 08 D8 1D ?? ?? ?? ??", 0, Sig::Take::Match, &Sacred::Addr::cTextureManager_makeRoom}, // 006575A0, 00657860, 00657860, 00657110
+    {"cTextureManager_purge", "53 56 57 8B F1 68 ?? ?? ?? ?? E8 ?? ?? ?? ?? 83 C4 04 B9 ?? ?? ?? ?? E8 ?? ?? ?? ??", 0, Sig::Take::Match, &Sacred::Addr::cTextureManager_purge}, // 0065F180, 0065F400, 0065F400, 0065ED00
+    {"cTextureLoader_load", "81 EC 88 01 00 00 8B C1 53 8B 8C 24 90 01 00 00", 0, Sig::Take::Match, &Sacred::Addr::cTextureLoader_load}, // 00656DD0, 00657090, 00657090, 00656940
+    {"g_pDxDriver", "A1 ?? ?? ?? ?? 53 8B D9 C7 44 24 04 00 00 00 00", 1, Sig::Take::Abs32, &Sacred::Addr::g_pDxDriver}, // 00CDCA1C, 00CDA99C, 00CDA99C, 00CDA894
+    {"dxDriver7_textureFormat", "83 EC 24 53 8B 5C 24 30 56 8B D1 57", 0, Sig::Take::Match, &Sacred::Addr::dxDriver7_textureFormat}, // 00646FF0, 00647120, 00647120, 00646A60
+    {"dxDriver7_createSurface", "81 EC F4 00 00 00 53 8B 9C 24 08 01 00 00", 0, Sig::Take::Match, &Sacred::Addr::dxDriver7_createSurface}, // 00644AB0, 00644BE0, 00644BE0, 00644520
     {"cEngine_renderThreadRun", "55 8B EC 83 E4 F8 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 64 89 25 00 00 00 00 81 EC 60 03 00 00", 0, Sig::Take::Match, &Sacred::Addr::cEngine_renderThreadRun}, // 0060E350, 0060E3F0, 0060E3F0, 0060DEF0
     {"frameLimiter", "83 EC 20 8D 44 24 18 56 57 50 FF 15 ?? ?? ?? ??", 0, Sig::Take::Match, &Sacred::Addr::frameLimiter}, // 0060A9F0, 0060AA90, 0060AA90, 0060A590
     {"weatherRender", "64 A1 00 00 00 00 6A FF 68 ?? ?? ?? ?? 50 64 89 25 00 00 00 00 83 EC 38", 0, Sig::Take::Match, &Sacred::Addr::weatherRender}, // 004190D0, 004190B0, 004190B0, 00419090

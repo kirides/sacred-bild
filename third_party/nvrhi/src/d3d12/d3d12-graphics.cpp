@@ -396,7 +396,11 @@ namespace nvrhi::d3d12
         const bool updateStencilRef = !m_CurrentGraphicsStateValid || m_CurrentGraphicsState.dynamicStencilRefValue != effectiveStencilRefValue;
         
         const bool updateIndexBuffer = !m_CurrentGraphicsStateValid || m_CurrentGraphicsState.indexBuffer != state.indexBuffer;
-        const bool updateVertexBuffers = !m_CurrentGraphicsStateValid || arraysAreDifferent(m_CurrentGraphicsState.vertexBuffers, state.vertexBuffers);
+        // sacred-bild: vertex stride. The views below take their strides from the pipeline's input layout, so a pipeline
+        // with another layout sets them again even when the same buffers stay bound at the same offsets.
+        const bool updateVertexBuffers = !m_CurrentGraphicsStateValid || arraysAreDifferent(m_CurrentGraphicsState.vertexBuffers, state.vertexBuffers) ||
+            (updatePipeline && (!m_CurrentGraphicsState.pipeline ||
+                checked_cast<GraphicsPipeline*>(m_CurrentGraphicsState.pipeline)->desc.inputLayout != pso->desc.inputLayout));
 
         const bool updateShadingRate = !m_CurrentGraphicsStateValid || m_CurrentGraphicsState.shadingRateState != state.shadingRateState;
 

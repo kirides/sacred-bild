@@ -23,20 +23,19 @@ namespace DDrawRhi::Context
             PushConstants,
             BeginTimer,
             EndTimer,
+            Sample,
         };
 
         template <class T>
-        void put(std::vector<uint8_t>& out, const T& value)
+        void put(Bytes& out, const T& value)
         {
             static_assert(std::is_trivially_copyable_v<T>);
-            const auto* p = reinterpret_cast<const uint8_t*>(&value);
-            out.insert(out.end(), p, p + sizeof(T));
+            std::memcpy(out.grab(sizeof(T)), &value, sizeof(T));
         }
 
-        void putBytes(std::vector<uint8_t>& out, const void* data, size_t bytes)
+        void putBytes(Bytes& out, const void* data, size_t bytes)
         {
-            const auto* p = static_cast<const uint8_t*>(data);
-            out.insert(out.end(), p, p + bytes);
+            std::memcpy(out.grab(bytes), data, bytes);
         }
 
         struct Reader
@@ -142,6 +141,49 @@ namespace DDrawRhi::Context
         s.holds.emplace_back(resource);
     }
 
+    namespace
+    {
+        bool g_trackMoved = false;
+    }
+
+    void trackMovedTextures(bool on)
+    {
+        g_trackMoved = on;
+    }
+
+    void Cmd::moved(nvrhi::ITexture* texture)
+    {
+        // Render targets are always asked for again (sample), whatever wrote them.
+        if (g_trackMoved && !texture->getDesc().isRenderTarget)
+        {
+            m_moved.insert(texture);
+        }
+    }
+
+    void Cmd::sample(nvrhi::ITexture* texture)
+    {
+        if (!texture->getDesc().isRenderTarget && (m_moved.empty() || !m_moved.erase(texture)))
+        {
+            return;
+        }
+        if (m_direct)
+        {
+            m_direct->setTextureState(texture, nvrhi::AllSubresources, nvrhi::ResourceStates::ShaderResource);
+            return;
+        }
+        hold(texture);
+        put(m_stream->bytes, Op::Sample);
+        put(m_stream->bytes, texture);
+    }
+
+    void Cmd::sampleMoved()
+    {
+        while (!m_moved.empty())
+        {
+            sample(const_cast<nvrhi::ITexture*>(*m_moved.begin()));     // takes it out of the set
+        }
+    }
+
     void Cmd::writeBuffer(nvrhi::IBuffer* buffer, const void* data, size_t bytes, uint64_t offset)
     {
         if (m_direct)
@@ -157,6 +199,7 @@ namespace DDrawRhi::Context
 
     void Cmd::writeTexture(nvrhi::ITexture* texture, uint32_t arraySlice, uint32_t mipLevel, const void* data, size_t rowPitch)
     {
+        moved(texture);
         if (m_direct)
         {
             m_direct->writeTexture(texture, arraySlice, mipLevel, data, rowPitch);
@@ -178,6 +221,8 @@ namespace DDrawRhi::Context
 
     void Cmd::copyTexture(nvrhi::ITexture* dest, const nvrhi::TextureSlice& destSlice, nvrhi::ITexture* src, const nvrhi::TextureSlice& srcSlice)
     {
+        moved(dest);
+        moved(src);
         if (m_direct)
         {
             m_direct->copyTexture(dest, destSlice, src, srcSlice);
@@ -191,6 +236,7 @@ namespace DDrawRhi::Context
 
     void Cmd::copyTexture(nvrhi::IStagingTexture* dest, const nvrhi::TextureSlice& destSlice, nvrhi::ITexture* src, const nvrhi::TextureSlice& srcSlice)
     {
+        moved(src);
         if (m_direct)
         {
             m_direct->copyTexture(dest, destSlice, src, srcSlice);
@@ -204,6 +250,7 @@ namespace DDrawRhi::Context
 
     void Cmd::clearTextureFloat(nvrhi::ITexture* texture, nvrhi::TextureSubresourceSet subresources, const nvrhi::Color& color)
     {
+        moved(texture);
         if (m_direct)
         {
             m_direct->clearTextureFloat(texture, subresources, color);
@@ -234,7 +281,7 @@ namespace DDrawRhi::Context
             m_direct->setGraphicsState(state);
             return;
         }
-        std::vector<uint8_t>& out = m_stream->bytes;
+        Bytes& out = m_stream->bytes;
         hold(state.pipeline);
         hold(state.framebuffer);
         hold(state.indexBuffer.buffer);
@@ -335,6 +382,7 @@ namespace DDrawRhi::Context
         Reader in = {stream.bytes.data()};
         const uint8_t* end = in.p + stream.bytes.size();
         nvrhi::GraphicsState state;
+        uint32_t draws = 0;
         while (in.p < end)
         {
             switch (in.get<Op>())
@@ -410,9 +458,11 @@ namespace DDrawRhi::Context
                 break;
             }
             case Op::Draw:
+                ++draws;
                 list->draw(in.get<nvrhi::DrawArguments>());
                 break;
             case Op::DrawIndexed:
+                ++draws;
                 list->drawIndexed(in.get<nvrhi::DrawArguments>());
                 break;
             case Op::PushConstants:
@@ -421,6 +471,9 @@ namespace DDrawRhi::Context
                 list->setPushConstants(in.take(bytes), bytes);
                 break;
             }
+            case Op::Sample:
+                list->setTextureState(in.get<nvrhi::ITexture*>(), nvrhi::AllSubresources, nvrhi::ResourceStates::ShaderResource);
+                break;
             case Op::BeginTimer:
                 list->beginTimerQuery(in.get<nvrhi::ITimerQuery*>());
                 break;
@@ -429,5 +482,6 @@ namespace DDrawRhi::Context
                 break;
             }
         }
+        counters().draws += draws;
     }
 }

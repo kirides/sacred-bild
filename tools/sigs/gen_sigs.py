@@ -104,6 +104,12 @@ SACRED = [
     # textures
     ('g_pTextureManager', 0x013E7838, 'data'),
     ('cTextureManager_init', 0x0065E7A0, 'func'),
+    ('cTextureManager_makeRoom', 0x006575A0, 'func'),
+    ('cTextureManager_purge', 0x0065F180, 'func'),
+    ('cTextureLoader_load', 0x00656DD0, 'func'),
+    ('g_pDxDriver', 0x00CDCA1C, 'data'),
+    ('dxDriver7_textureFormat', 0x00646FF0, 'func'),
+    ('dxDriver7_createSurface', 0x00644AB0, 'func'),
     # engine and frame
     ('cEngine_renderThreadRun', 0x0060E350, 'func'),
     ('frameLimiter', 0x0060A9F0, 'func'),
