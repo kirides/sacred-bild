@@ -63,6 +63,7 @@ namespace DDrawRhi
             LightConstants lights[8];       // last: only the first lightCount are written
         };
         static_assert(sizeof(VertexConstants) == 1376);
+        static_assert(sizeof(VertexConstants) == sizeof(uint32_t) * 344);   // Device::m_lastVs
 
         // A draw's push constants: ff.hlsl's DrawConstants.
         struct DrawConstants
@@ -837,10 +838,15 @@ namespace DDrawRhi
             VertexConstants c;
             std::memset(&c, 0, offsetof(VertexConstants, lights));
             const D3DMATRIX& view = m_transforms[D3DTRANSFORMSTATE_VIEW];
-            const D3DMATRIX worldView = multiply(m_transforms[D3DTRANSFORMSTATE_WORLD], view);
-            std::memcpy(c.worldView, &worldView, sizeof(c.worldView));
-            std::memcpy(c.projection, &m_transforms[D3DTRANSFORMSTATE_PROJECTION], sizeof(c.projection));
-            normalMatrix(worldView, c.normalMatrix);
+            // Pretransformed vertices (ff.hlsl's FLAG_RHW) read neither the matrices nor the material and lights: left
+            // zero, so their block doesn't change with the 3D state and the same one serves draw after draw.
+            if (!rhw)
+            {
+                const D3DMATRIX worldView = multiply(m_transforms[D3DTRANSFORMSTATE_WORLD], view);
+                std::memcpy(c.worldView, &worldView, sizeof(c.worldView));
+                std::memcpy(c.projection, &m_transforms[D3DTRANSFORMSTATE_PROJECTION], sizeof(c.projection));
+                normalMatrix(worldView, c.normalMatrix);
+            }
             for (DWORD s = 0; s < kShaderStages; ++s)
             {
                 std::memcpy(c.texTransform[s], &m_transforms[D3DTRANSFORMSTATE_TEXTURE0 + s], sizeof(c.texTransform[s]));
@@ -854,12 +860,15 @@ namespace DDrawRhi
             c.target[1] = h;
             c.target[2] = 1.0f / w;
             c.target[3] = 1.0f / h;
-            colorValue(m_material.dcvDiffuse, c.materialDiffuse);
-            colorValue(m_material.dcvAmbient, c.materialAmbient);
-            colorValue(m_material.dcvSpecular, c.materialSpecular);
-            colorValue(m_material.dcvEmissive, c.materialEmissive);
-            colorDword(m_rs[D3DRENDERSTATE_AMBIENT], c.ambient);
-            c.power = m_material.dvPower;
+            if (!rhw)
+            {
+                colorValue(m_material.dcvDiffuse, c.materialDiffuse);
+                colorValue(m_material.dcvAmbient, c.materialAmbient);
+                colorValue(m_material.dcvSpecular, c.materialSpecular);
+                colorValue(m_material.dcvEmissive, c.materialEmissive);
+                colorDword(m_rs[D3DRENDERSTATE_AMBIENT], c.ambient);
+                c.power = m_material.dvPower;
+            }
             uint32_t flags = 0;
             if (rhw) flags |= kFlagRhw;
             if (!rhw && m_rs[D3DRENDERSTATE_LIGHTING]) flags |= kFlagLighting;
@@ -886,13 +895,17 @@ namespace DDrawRhi
                 if (fvf & D3DFVF_DIFFUSE) flags |= kFlagDiffuse;
                 if (fvf & D3DFVF_SPECULAR) flags |= kFlagSpecular;
             }
-            if (m_rs[D3DRENDERSTATE_NORMALIZENORMALS]) flags |= kFlagNormalize;
-            if (m_rs[D3DRENDERSTATE_LOCALVIEWER]) flags |= kFlagLocalViewer;
-            if (m_rs[D3DRENDERSTATE_SPECULARENABLE]) flags |= kFlagSpecularOn;
-            if (m_rs[D3DRENDERSTATE_COLORVERTEX]) flags |= kFlagColorVertex;
+            if (!rhw)
+            {
+                // Read only by the lighting (not done for pretransformed vertices).
+                if (m_rs[D3DRENDERSTATE_NORMALIZENORMALS]) flags |= kFlagNormalize;
+                if (m_rs[D3DRENDERSTATE_LOCALVIEWER]) flags |= kFlagLocalViewer;
+                if (m_rs[D3DRENDERSTATE_SPECULARENABLE]) flags |= kFlagSpecularOn;
+                if (m_rs[D3DRENDERSTATE_COLORVERTEX]) flags |= kFlagColorVertex;
+                c.materialSources = (m_rs[D3DRENDERSTATE_DIFFUSEMATERIALSOURCE] & 3) | (m_rs[D3DRENDERSTATE_SPECULARMATERIALSOURCE] & 3) << 2 |
+                    (m_rs[D3DRENDERSTATE_AMBIENTMATERIALSOURCE] & 3) << 4 | (m_rs[D3DRENDERSTATE_EMISSIVEMATERIALSOURCE] & 3) << 6;
+            }
             c.flags = flags;
-            c.materialSources = (m_rs[D3DRENDERSTATE_DIFFUSEMATERIALSOURCE] & 3) | (m_rs[D3DRENDERSTATE_SPECULARMATERIALSOURCE] & 3) << 2 |
-                (m_rs[D3DRENDERSTATE_AMBIENTMATERIALSOURCE] & 3) << 4 | (m_rs[D3DRENDERSTATE_EMISSIVEMATERIALSOURCE] & 3) << 6;
             if (flags & kFlagLighting)
             {
                 for (DWORD i = 0; i < m_lights.size() && c.lightCount < 8; ++i)
@@ -937,7 +950,21 @@ namespace DDrawRhi
                     out.spot[2] = std::cos(l.dvPhi * 0.5f);
                 }
             }
-            writeBlock(&c, offsetof(VertexConstants, lights) + c.lightCount * sizeof(LightConstants), m_vsBase);
+            // Written again only when it differs from the last block of this command list.
+            const uint32_t bytes = static_cast<uint32_t>(offsetof(VertexConstants, lights) + c.lightCount * sizeof(LightConstants));
+            if (bytes != m_lastVsBytes || m_lastVsEpoch != Context::epoch() || std::memcmp(&c, m_lastVs, bytes) != 0)
+            {
+                if (writeBlock(&c, bytes, m_vsBase))
+                {
+                    std::memcpy(m_lastVs, &c, bytes);
+                    m_lastVsBytes = bytes;
+                    m_lastVsEpoch = Context::epoch();
+                }
+                else
+                {
+                    m_lastVsBytes = 0;
+                }
+            }
         }
         if (m_psDirty)
         {
@@ -1185,8 +1212,9 @@ namespace DDrawRhi
         {
             return false;
         }
-        // Constants about to be written again, or another device's draws held: those go first.
-        if (Context::epoch() != m_epoch || m_vsDirty || m_psDirty || (g_pendingDevice && g_pendingDevice != this))
+        // A new command list, or another device's draws held: those go first. (Changed constants don't need it: the held
+        // draws keep their own words, and constants written the same as before leave them mergeable.)
+        if (Context::epoch() != m_epoch || (g_pendingDevice && g_pendingDevice != this))
         {
             flushPendingDevice();
         }

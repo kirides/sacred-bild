@@ -225,6 +225,10 @@ namespace DDrawRhi
         // The current blocks in the upload ring (16-byte elements), good for the command list they were written in, and
         // the packed pixel state.
         uint32_t m_vsBase = 0, m_boneBase = 0;
+        // The vertex block last written, its size and command list: the same constants again keep m_vsBase (no new block,
+        // and the draw words stay equal, so merged draws go on).
+        uint32_t m_lastVs[344] = {};
+        uint32_t m_lastVsBytes = 0, m_lastVsEpoch = 0;
         uint32_t m_textureFactor = 0, m_alphaState = 0;
         uint32_t m_stageState[3] = {};
         uint32_t m_textureSlots = 0, m_samplerSlots = 0;    // bindless: the next draw's (setup)
