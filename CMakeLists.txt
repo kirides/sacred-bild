@@ -119,6 +119,7 @@ set(DDRAW_SOURCES
   src/bild/render/sprite_quads.cpp
   src/bild/render/world_statics.cpp
   src/bild/render/ground_mesh.cpp
+  src/bild/render/ground_textures.cpp
   src/bild/diag/layout_check.cpp
   src/bild/diag/skin_check.cpp
   src/bild/render/granny_mesh.cpp
