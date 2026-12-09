@@ -10,6 +10,8 @@
 #include <atomic>
 #include <cmath>
 #include <cstring>
+#include <mutex>
+#include <unordered_map>
 #include <intrin.h>
 
 namespace
@@ -30,7 +32,7 @@ namespace
     decltype(Addr::cCreature_classOf)::Ptr g_origClassOf = nullptr;
     decltype(Addr::cCreature_playMotion)::Ptr g_origPlayMotion = nullptr;
     decltype(Addr::cStats_addEffect)::Ptr g_origAddEffect = nullptr;
-
+    decltype(Addr::cObject3D_loadModel)::Ptr g_origLoadModel = nullptr;
     template <class T>
     bool readAt(uintptr_t base, uintptr_t offset, T& out)
     {
@@ -48,6 +50,93 @@ namespace
     bool isHeroType(uint32_t type)
     {
         return type >= 1 && type <= 9;
+    }
+
+
+    // Creatures with a model of their own: object id -> the model's type and the type the creature had when it was set (a stale id of another
+    // savegame's creature does not match).
+    struct OwnModel
+    {
+        uint32_t model = 0, own = 0;
+    };
+    std::mutex g_ownLock;
+    std::unordered_map<uint32_t, OwnModel> g_own;
+    std::atomic<bool> g_ownAny{false};
+
+    // The type to show for the object, 0 if it has no model of its own.
+    uint32_t modelFor(uintptr_t object)
+    {
+        uint32_t id = 0, type = 0;
+        if (!readAt(object, 0x0C, id) || !readAt(object, kType, type))
+        {
+            return 0;
+        }
+        std::lock_guard<std::mutex> lock(g_ownLock);
+        const auto it = g_own.find(id);
+        return it != g_own.end() && it->second.own == type ? it->second.model : 0;
+    }
+
+    // Puts the object's type field away for the length of a scope and writes the model's type in.
+    struct TypeSwap
+    {
+        uintptr_t object = 0;
+        uint32_t saved = 0;
+        explicit TypeSwap(void* creature)
+        {
+            if (!creature || !g_ownAny.load(std::memory_order_relaxed))
+            {
+                return;
+            }
+            const uint32_t model = modelFor(reinterpret_cast<uintptr_t>(creature));
+            if (model && readAt(reinterpret_cast<uintptr_t>(creature), kType, saved))
+            {
+                object = reinterpret_cast<uintptr_t>(creature);
+                std::memcpy(reinterpret_cast<void*>(object + kType), &model, 4);
+            }
+        }
+        ~TypeSwap()
+        {
+            if (object)
+            {
+                std::memcpy(reinterpret_cast<void*>(object + kType), &saved, 4);
+            }
+        }
+        TypeSwap(const TypeSwap&) = delete;
+        TypeSwap& operator=(const TypeSwap&) = delete;
+    };
+
+    bool reloadModel(uintptr_t address)
+    {
+        uint32_t flags = 0;
+        if (!readAt(address, 0x14, flags))
+        {
+            return false;
+        }
+        if (!(flags >> 26 & 1))
+        {
+            return true;
+        }
+        __try
+        {
+            Addr::cObject3D_loadModel(reinterpret_cast<void*>(address), 0);
+            Addr::cObject3D_loadModel(reinterpret_cast<void*>(address), 1);
+            return true;
+        }
+        __except (EXCEPTION_EXECUTE_HANDLER)
+        {
+            return false;
+        }
+    }
+
+    uint32_t __fastcall hookLoadModel(void* object, void* edx, uint32_t load)
+    {
+        if (!load)
+        {
+            // Freeing never reads the type.
+            return g_origLoadModel(object, edx, load);
+        }
+        TypeSwap swap(object);
+        return g_origLoadModel(object, edx, load);
     }
 
     // The class (1..9, what classOf returns) that runs the art in flight, from the mods; the engine's own where none answers.
@@ -111,6 +200,7 @@ namespace
                 }
             }
         }
+        TypeSwap swap(creature);
         g_origPlayMotion(creature, edx, slot, a, b, c);
     }
 
@@ -224,6 +314,10 @@ bool Classes::install()
     if (Addr::cStats_addEffect)
     {
         ok = Patch::hook(g_origAddEffect, Addr::cStats_addEffect, hookAddEffect, "cStats_addEffect") && ok;
+    }
+    if (Addr::cObject3D_loadModel)
+    {
+        ok = Patch::hook(g_origLoadModel, Addr::cObject3D_loadModel, hookLoadModel, "cObject3D_loadModel") && ok;
     }
     ok = installAliases() && ok;
     return ok;
@@ -429,6 +523,59 @@ bool Classes::forget(uint32_t id, uint32_t ability, const char*& error)
     }
     error = "the hero does not know it";
     return false;
+}
+
+bool Classes::setModel(uint32_t id, uint32_t model, const char*& error)
+{
+    World::Object o;
+    const uintptr_t address = World::objectAddress(id);
+    if (!address || !World::object(id, o) || !o.creature)
+    {
+        error = "no such creature";
+        return false;
+    }
+    if (!g_origLoadModel || !Addr::cObject3D_loadModel)
+    {
+        error = "the model loader was not found";
+        return false;
+    }
+    if (model >= 0x7E60 || (model && !modelRecord(model)))
+    {
+        error = "no model of that type";
+        return false;
+    }
+    {
+        std::lock_guard<std::mutex> lock(g_ownLock);
+        if (model && model != o.type)
+        {
+            g_own[id] = {model, o.type};
+            g_ownAny.store(true);
+        }
+        else
+        {
+            g_own.erase(id);
+        }
+    }
+    // Load the mesh again if it is loaded now (the clips follow with the next motion the creature starts).
+    if (!reloadModel(address))
+    {
+        error = "the game's memory faulted";
+        return false;
+    }
+    return true;
+}
+
+uint32_t Classes::modelOf(uint32_t id)
+{
+    std::lock_guard<std::mutex> lock(g_ownLock);
+    const auto it = g_own.find(id);
+    return it != g_own.end() ? it->second.model : 0;
+}
+
+void Classes::clearModels()
+{
+    std::lock_guard<std::mutex> lock(g_ownLock);
+    g_own.clear();
 }
 
 int Classes::motionRecord(uint32_t type, uint32_t slot)

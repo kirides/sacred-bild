@@ -138,6 +138,7 @@ static const Sig::Entry kGearSigs[] = {
     {"objectSaveSlotLoad", "C7 44 24 38 00 00 00 00 8B 3C AA 85 FF", 8, Sig::Take::Match, &Gear::Addr::objectSaveSlotLoad}, // 0060236E, 006023CE
     {"cCreature_motionFor", "51 53 55 56 57 8B 7C 24 18 8B F1 85 FF", 0, Sig::Take::Match, &Gear::Addr::cCreature_motionFor}, // 005467A0, 00546610
     {"cCreature_classOf", "8B 41 10 3D CC 00 00 00 7F 28 74 6C", 0, Sig::Take::Match, &Gear::Addr::cCreature_classOf}, // 005500D0, 0054FF40
+    {"cObject3D_loadModel", "83 EC 18 53 8B 5C 24 20 55 56 84 DB 57 8B F1 0F 84 91 02 00 00", 0, Sig::Take::Match, &Gear::Addr::cObject3D_loadModel}, // 0044C330
     {"cCreature_playMotion", "55 8B EC 83 E4 F8 83 EC 44 D9 45 14", 0, Sig::Take::Match, &Gear::Addr::cCreature_playMotion}, // 00593320, 00593290
     {"cStats_learnAbility", "83 EC 38 53 8B D9 89 5C 24 08 55 8B 93 06 01 00 00", 0, Sig::Take::Match, &Gear::Addr::cStats_learnAbility}, // 00580750, 00580610
     {"g_pModelManager", "A1 ?? ?? ?? ?? 85 C0 75 44 68 38 A3 01 00 E8 ?? ?? ?? ?? 83 C4 04", 1, Sig::Take::Abs32, &Gear::Addr::g_pModelManager}, // 00AA4538, 00AA24B8

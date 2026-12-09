@@ -937,6 +937,8 @@ local function make_ui(mod)
         assert(type(name) == 'string', 'name must be a string')
         return native.texture_image(name)
     end
+    -- ui.texture_names(): the names of every texture of the game's Texture.pak (upper case, sorted).
+    function ui.texture_names() return native.texture_names() end
     function ui.fonts() return native.ui_font_count() end
 
     ---------------------------------------------------------------------------------------------------------

@@ -196,6 +196,16 @@ function creature_mt:set_tint(spec)
     end
     return true
 end
+-- set_model(type): the creature's mesh and clips come from the model of creature type `type` (an id or name), while its stats, class and abilities stay.
+-- nil: its own again. Single player in practice; ends with the savegame (set it again after a load). true | nil, message.
+function creature_mt:set_model(model)
+    if model ~= nil and type(model) ~= 'number' then model = data.object_types:resolve(model); if not model then return nil, 'no such creature type' end end
+    return native.set_model(self.id, model or 0)
+end
+function creature_mt:model()
+    local m = native.model_of(self.id)
+    return m ~= 0 and m or nil
+end
 -- set_texture(spec): the model is drawn with other textures: spec is an image id (gear.ui.texture_image(name) for a Texture.pak texture, or the
 -- `picture` of a gear.ui.texture.load handle for an image file of the mod) for the whole model, or {all = id, parts = {[n] = id}} for single
 -- meshes (in the order the game draws them, as set_tint's). The texture takes the place of the mesh's own one, so it must fit its texture
