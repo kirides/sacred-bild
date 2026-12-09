@@ -5,6 +5,7 @@
 #include "ddrawrhi/context.h"
 #include "ddrawrhi/device.h"
 #include "log.h"
+#include "settings/config/render.h"
 
 #include <mutex>
 
@@ -30,7 +31,7 @@ namespace DDrawRhi::Ground
     bool bindless(IDirect3DDevice7* device)
     {
         const Device* dev = Device::from(device);
-        return dev && dev->bindlessTextures();
+        return Config::render.groundBindless && dev && dev->bindlessTextures();
     }
 
     bool textureSlot(IDirect3DDevice7* device, IDirectDrawSurface7* surface, uint32_t& slot)

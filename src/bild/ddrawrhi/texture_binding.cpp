@@ -173,8 +173,16 @@ namespace DDrawRhi
             bool ok() const { return m_vs && m_ps && m_groundVs && m_groundPs; }
 
             bool bindless() const override { return true; }
-            nvrhi::IShader* vertexShader(bool ground) const override { return ground ? m_groundVs.Get() : m_vs.Get(); }
-            nvrhi::IShader* pixelShader(bool ground) const override { return ground ? m_groundPs.Get() : m_ps.Get(); }
+            // The ground's own shaders only for quads that name their textures ([Render] GroundBindless); atlas pages are
+            // bound like any texture.
+            nvrhi::IShader* vertexShader(bool ground) const override
+            {
+                return ground && Config::render.groundBindless ? m_groundVs.Get() : m_vs.Get();
+            }
+            nvrhi::IShader* pixelShader(bool ground) const override
+            {
+                return ground && Config::render.groundBindless ? m_groundPs.Get() : m_ps.Get();
+            }
             nvrhi::IShader* skinStreamShader(bool pixel) const override { return pixel ? m_skinPs.Get() : m_skinVs.Get(); }
 
             void addLayouts(nvrhi::GraphicsPipelineDesc& desc) const override

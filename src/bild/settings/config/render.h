@@ -92,6 +92,9 @@ namespace Config
         // around the texels that aren't fully transparent) instead of the whole quad: the same picture, about half the
         // blended pixels.
         bool trimSprites = false;
+        // [Render] GroundBindless: GroundMesh's quads name their textures in the bindless table instead of sampling atlas
+        // pages. Off: on a Radeon 680M the bindless ground took twice the GPU time (1.1 vs 0.55 ms a frame, 1600x900).
+        bool groundBindless = false;
         // Filtering of the game world's textures: 0 the game's own point sampling, 1 sharp bilinear (crisp texels, soft
         // edges; Direct3D 9 backend, point sampling elsewhere), 2 bilinear (smoother when zoomed in). The interface
         // follows [UI] LinearFilter.

@@ -271,7 +271,7 @@ namespace DDrawRhi
                 fallback("TEXD", nvrhi::Format::RGBA32_FLOAT, 20);
                 fallback("BONES", nvrhi::Format::R32_UINT, 36);
                 fallback("WEIGHTS", nvrhi::Format::RGBA32_FLOAT, 40);
-                if (g_shared->binding->bindless())
+                if (g_shared->binding->bindless() && Config::render.groundBindless)
                 {
                     own("SLOTS", nvrhi::Format::R32_UINT, 28);     // the ground shaders' own input
                 }
