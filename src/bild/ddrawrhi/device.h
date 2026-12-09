@@ -178,6 +178,7 @@ namespace DDrawRhi
         // Everything but the buffers and the draw call: textures (uploaded), constants, pipeline, framebuffer, viewport
         // and scissor. False if there is nothing to draw into or the pipeline failed.
         bool setup(DWORD fvf, nvrhi::PrimitiveType prim, nvrhi::GraphicsState& state);
+        bool setupState(DWORD fvf, nvrhi::PrimitiveType prim, nvrhi::GraphicsState& state);
         // The shader constants from the Direct3D 7 state, when they changed: the vertex block into the upload ring, the
         // pixel state packed for the draw's push constants.
         void updateConstants(DWORD fvf);
@@ -234,7 +235,7 @@ namespace DDrawRhi
         uint32_t m_vsBase = 0, m_boneBase = 0;
         // The vertex block last written, its size and command list: the same constants again keep m_vsBase (no new block,
         // and the draw words stay equal, so merged draws go on).
-        uint32_t m_lastVs[344] = {};
+        uint32_t m_lastVs[348] = {};
         uint32_t m_lastVsBytes = 0, m_lastVsEpoch = 0;
         uint32_t m_textureFactor = 0, m_alphaState = 0;
         uint32_t m_stageState[3] = {};
@@ -320,6 +321,12 @@ namespace DDrawRhi
             uint32_t epoch = 0;
         };
         Held m_held;
+        // [Render] InstanceSkinned: the depth band of the world's draws in the game's order (setup).
+        static constexpr uint32_t kBands = 256;
+        uint32_t m_band = 0;
+        bool m_bandUsed = false;
+        bool m_depthBand = false;
+        float m_depthMap[2] = {}, m_lastDepthMap[2] = {};
         // Counts the calls that change what a draw's state is made of (render and stage states, textures, transforms,
         // viewport, material, lights, targets, world view).
         uint32_t m_stateGen = 0;

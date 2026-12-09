@@ -61,10 +61,11 @@ namespace DDrawRhi
             uint32_t texCoords[4];
             float groundTransform[4];
             float skinColor[4];
+            float depthMap[4];              // kFlagDepthBand: clip z = z * x + y * w
             LightConstants lights[8];       // last: only the first lightCount are written
         };
-        static_assert(sizeof(VertexConstants) == 1376);
-        static_assert(sizeof(VertexConstants) == sizeof(uint32_t) * 344);   // Device::m_lastVs
+        static_assert(sizeof(VertexConstants) == 1392);
+        static_assert(sizeof(VertexConstants) == sizeof(uint32_t) * 348);   // Device::m_lastVs
 
         // A draw's push constants: ff.hlsl's DrawConstants.
         struct DrawConstants
@@ -90,6 +91,7 @@ namespace DDrawRhi
             kFlagSkin = 0x400,
             kFlagSkinNormalize = 0x800,
             kFlagSkinColor = 0x1000,
+            kFlagDepthBand = 0x2000,
         };
 
         // Not a Direct3D 7 vertex format: the input layout and constants of the ground mode (ground.h).
@@ -805,6 +807,8 @@ namespace DDrawRhi
         std::scoped_lock lock(m_lock);
         ++m_stateGen;
         m_worldView = on;
+        m_band = 0;
+        m_bandUsed = false;
         if (!on)
         {
             flushHeld();
@@ -924,6 +928,12 @@ namespace DDrawRhi
                 if (m_rs[D3DRENDERSTATE_COLORVERTEX]) flags |= kFlagColorVertex;
                 c.materialSources = (m_rs[D3DRENDERSTATE_DIFFUSEMATERIALSOURCE] & 3) | (m_rs[D3DRENDERSTATE_SPECULARMATERIALSOURCE] & 3) << 2 |
                     (m_rs[D3DRENDERSTATE_AMBIENTMATERIALSOURCE] & 3) << 4 | (m_rs[D3DRENDERSTATE_EMISSIVEMATERIALSOURCE] & 3) << 6;
+            }
+            if (m_depthBand)
+            {
+                flags |= kFlagDepthBand;
+                c.depthMap[0] = m_depthMap[0];
+                c.depthMap[1] = m_depthMap[1];
             }
             c.flags = flags;
             if (flags & kFlagLighting)
@@ -1612,6 +1622,79 @@ namespace DDrawRhi
     }
 
     bool Device::setup(DWORD fvf, nvrhi::PrimitiveType prim, nvrhi::GraphicsState& state)
+    {
+        // [Render] InstanceSkinned: the world's skinned pieces are drawn later than the game drew them (flushHeld), so the
+        // depth buffer keeps the game's order. It is split in 256 bands, later bands nearer: the 3D draws keep their own
+        // depth inside the band of their place in the order, and the 2D sprites that cover what came before them (alpha
+        // tested: the trees, walls, statics) write the near edge of a new band where they are drawn. Held pieces of an
+        // earlier band then stay behind them, those of a later one in front.
+        DWORD saved[3] = {};
+        bool overridden = false;
+        bool band = false;
+        if (m_worldView && Config::render.instanceSkinned && Config::render.batchSkinned && g_shared->binding->skinStreamShader(false) &&
+            depthSurface())
+        {
+            const bool rhw = fvf == kGroundFvf || (!skinKey(fvf) && Fvf::pretransformed(fvf));
+            if (rhw && fvf != kGroundFvf)
+            {
+                if (m_rs[D3DRENDERSTATE_ALPHATESTENABLE] && m_rs[D3DRENDERSTATE_ZENABLE] == D3DZB_FALSE)
+                {
+                    if (m_bandUsed)
+                    {
+                        if (m_band < kBands - 1)
+                        {
+                            ++m_band;
+                        }
+                        else
+                        {
+                            // Out of bands: what is held is drawn now, in front of this sprite's earlier ones.
+                            flushHeld();
+                        }
+                        m_bandUsed = false;
+                    }
+                    band = true;
+                    m_depthMap[0] = 0.0f;
+                    m_depthMap[1] = static_cast<float>(kBands - m_band) / kBands - 1.0f / (1 << 22);
+                    saved[0] = m_rs[D3DRENDERSTATE_ZENABLE];
+                    saved[1] = m_rs[D3DRENDERSTATE_ZWRITEENABLE];
+                    saved[2] = m_rs[D3DRENDERSTATE_ZFUNC];
+                    m_rs[D3DRENDERSTATE_ZENABLE] = D3DZB_TRUE;
+                    m_rs[D3DRENDERSTATE_ZWRITEENABLE] = TRUE;
+                    m_rs[D3DRENDERSTATE_ZFUNC] = D3DCMP_ALWAYS;
+                    overridden = true;
+                }
+            }
+            else if (!rhw)
+            {
+                // Blended 3D effects tested against the characters (not drawn later themselves): those held go first.
+                if (!skinKey(fvf) && m_rs[D3DRENDERSTATE_ZENABLE] != D3DZB_FALSE)
+                {
+                    flushHeld();
+                }
+                m_bandUsed = true;
+                band = true;
+                m_depthMap[0] = 1.0f / kBands;
+                m_depthMap[1] = static_cast<float>(kBands - 1 - m_band) / kBands;
+            }
+        }
+        if (band != m_depthBand || (band && (m_depthMap[0] != m_lastDepthMap[0] || m_depthMap[1] != m_lastDepthMap[1])))
+        {
+            m_depthBand = band;
+            m_lastDepthMap[0] = m_depthMap[0];
+            m_lastDepthMap[1] = m_depthMap[1];
+            m_vsDirty = true;
+        }
+        const bool ok = setupState(fvf, prim, state);
+        if (overridden)
+        {
+            m_rs[D3DRENDERSTATE_ZENABLE] = saved[0];
+            m_rs[D3DRENDERSTATE_ZWRITEENABLE] = saved[1];
+            m_rs[D3DRENDERSTATE_ZFUNC] = saved[2];
+        }
+        return ok;
+    }
+
+    bool Device::setupState(DWORD fvf, nvrhi::PrimitiveType prim, nvrhi::GraphicsState& state)
     {
         // Uploads the textures' CPU changes first.
         nvrhi::IBindingSet* set = textureBindings();

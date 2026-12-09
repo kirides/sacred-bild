@@ -18,6 +18,7 @@
 #define FLAG_SKIN           0x400   // GpuSkin's meshes (ddrawrhi/skin.h): bind pose skinned by the bone palette
 #define FLAG_SKINNORMALIZE  0x800   // ... normals normalized after skinning, as Granny did
 #define FLAG_SKINCOLOR      0x1000  // ... one diffuse color for all vertices (skinColor), not a stream
+#define FLAG_DEPTHBAND      0x2000  // [Render] InstanceSkinned: depth moved into the band of the draw's place (depthMap)
 
 struct Light
 {
@@ -90,11 +91,12 @@ float4x4 vsMatrix(uint at) { return float4x4(vsVector(at), vsVector(at + 1), vsV
 #define texCoords (data[vsBase + 27])   // per stage: coordinate set (bits 0-15), transform count (bits 16-23), projected (bit 24)
 #define groundTransform vsVector(28)    // FLAG_GROUND: target pixels = position * x + (y, z); depth w
 #define skinColor vsVector(29)          // FLAG_SKINCOLOR
-// Texture transforms at 12 and 16, the lights (7 elements each, as many as lightCount) from 30 on.
+#define depthMap vsVector(30)           // FLAG_DEPTHBAND: clip z = z * x + y * w
+// Texture transforms at 12 and 16, the lights (7 elements each, as many as lightCount) from 31 on.
 
 Light loadLight(uint i)
 {
-    const uint at = 30 + i * 7;
+    const uint at = 31 + i * 7;
     Light l;
     l.diffuse = vsVector(at);
     l.specular = vsVector(at + 1);
@@ -345,6 +347,8 @@ VSOut vsMain(VSIn v)
             o.specular = color2;
         }
     }
+    if ((vsFlags & FLAG_DEPTHBAND) != 0)
+        o.position.z = o.position.z * depthMap.x + depthMap.y * o.position.w;
     o.uv0 = texCoord(0, v);
     o.uv1 = texCoord(1, v);
 #ifdef GROUND_SLOTS
