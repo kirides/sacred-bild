@@ -242,6 +242,7 @@ namespace DDrawRhi
         bool m_fontPage = false;                        // setFontPage
         std::vector<uint8_t> m_cpu;
         std::shared_ptr<TextureStream::Job> m_stream;   // streamed: no m_cpu
+        std::atomic<bool> m_streamUploaded{false};      // m_stream's pixels are in m_gpu: texture() needs no lock
         UINT m_cpuPitch = 0;
         std::atomic<bool> m_dirty{false};
 

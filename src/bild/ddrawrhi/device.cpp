@@ -638,6 +638,7 @@ namespace DDrawRhi
         {
             return DDERR_INVALIDPARAMS;
         }
+        ++m_stateGen;
         target->AddRef();
         if (m_target)
         {
@@ -785,6 +786,7 @@ namespace DDrawRhi
     void Device::setWorldView(bool on)
     {
         std::scoped_lock lock(m_lock);
+        ++m_stateGen;
         m_worldView = on;
     }
 
@@ -1076,6 +1078,7 @@ namespace DDrawRhi
                 t[D3DTSS_ADDRESSU] == D3DTADDRESS_BORDER || t[D3DTSS_ADDRESSV] == D3DTADDRESS_BORDER ? t[D3DTSS_BORDERCOLOR] : 0);
         }
         static_assert(kShaderStages == TextureBinding::kStages);
+        m_stages = stages;
         const TextureBinding::Prepared p = g_shared->binding->prepare(this, stages);
         m_textureSlots = p.textureSlots;
         m_samplerSlots = p.samplerSlots;
@@ -1192,33 +1195,54 @@ namespace DDrawRhi
             m_epoch = Context::epoch();
             m_vsDirty = m_psDirty = true;
         }
-        // Texture uploads in bindings() go through Context::commands(), which draws what is held first.
-        nvrhi::GraphicsState& state = m_mergeState;
-        state.viewport.viewports.resize(0);
-        state.viewport.scissorRects.resize(0);
-        state.vertexBuffers.resize(0);
-        state.indexBuffer = nvrhi::IndexBufferBinding();
-        if (!setup(source.fvf, nvrhi::PrimitiveType::TriangleList, state))
+        // Draws are held and nothing their state is made of has changed since the last of them: no setter ran, the
+        // bound textures are the same (looked at: that uploads their CPU changes, which draws what is held first, so
+        // this checks again), the table and binding sets are as they were. Then setup and the comparisons would only
+        // give the same state and words again.
+        bool same = m_pending.active && m_pending.stateGen == m_stateGen && m_pending.fvf == source.fvf &&
+            m_pending.stride == source.stride && m_pending.epoch == Context::epoch() &&
+            m_pending.bindingGen == g_shared->binding->generation();
+        for (DWORD s = 0; same && s < kShaderStages; ++s)
         {
-            return true;
+            nvrhi::ITexture* texture = m_textures[s] ? m_textures[s]->texture() : nullptr;
+            same = m_pending.active && (texture ? texture : Context::whiteTexture()) == m_pending.textures[s];
         }
-        const DrawWords words = drawWords();
-        if (m_pending.active && (m_pending.fvf != source.fvf || m_pending.stride != source.stride || m_pending.words != words ||
-            m_pending.epoch != Context::epoch() || !sameState(m_pending.state, state) ||
-            m_pending.vertices.size() / source.stride + source.count > 0xFFFF))
+        if (!same || m_pending.vertices.size() / source.stride + source.count > 0xFFFF)
         {
-            flushPending();
-        }
-        if (!m_pending.active)
-        {
-            m_pending.active = true;
-            m_pending.fvf = source.fvf;
-            m_pending.stride = source.stride;
-            m_pending.words = words;
-            m_pending.state = state;
-            m_pending.epoch = Context::epoch();
-            g_pendingDevice = this;
-            Context::setPendingFlush(&flushPendingDevice);
+            // Texture uploads in bindings() go through Context::commands(), which draws what is held first.
+            nvrhi::GraphicsState& state = m_mergeState;
+            state.viewport.viewports.resize(0);
+            state.viewport.scissorRects.resize(0);
+            state.vertexBuffers.resize(0);
+            state.indexBuffer = nvrhi::IndexBufferBinding();
+            if (!setup(source.fvf, nvrhi::PrimitiveType::TriangleList, state))
+            {
+                return true;
+            }
+            const DrawWords words = drawWords();
+            if (m_pending.active && (m_pending.fvf != source.fvf || m_pending.stride != source.stride || m_pending.words != words ||
+                m_pending.epoch != Context::epoch() || !sameState(m_pending.state, state) ||
+                m_pending.vertices.size() / source.stride + source.count > 0xFFFF))
+            {
+                flushPending();
+            }
+            if (!m_pending.active)
+            {
+                m_pending.active = true;
+                m_pending.fvf = source.fvf;
+                m_pending.stride = source.stride;
+                m_pending.words = words;
+                m_pending.state = state;
+                m_pending.epoch = Context::epoch();
+                g_pendingDevice = this;
+                Context::setPendingFlush(&flushPendingDevice);
+            }
+            m_pending.stateGen = m_stateGen;
+            m_pending.bindingGen = g_shared->binding->generation();
+            for (DWORD s = 0; s < kShaderStages; ++s)
+            {
+                m_pending.textures[s] = m_stages.textures[s];
+            }
         }
         const size_t base = m_pending.vertices.size() / source.stride;
         const size_t bytes = size_t(source.count) * source.stride;
@@ -1607,6 +1631,7 @@ namespace DDrawRhi
     void Device::beginWorld(float scale)
     {
         std::scoped_lock lock(m_lock);
+        ++m_stateGen;
         if (!m_target || m_inWorld || scale <= 1.0f)
         {
             return;
@@ -1652,6 +1677,7 @@ namespace DDrawRhi
     void Device::endWorld()
     {
         std::scoped_lock lock(m_lock);
+        ++m_stateGen;
         if (!m_inWorld)
         {
             return;
@@ -1923,6 +1949,7 @@ namespace DDrawRhi
             return DDERR_INVALIDPARAMS;
         }
         std::scoped_lock lock(m_lock);
+        ++m_stateGen;
         if (m_recording)
         {
             m_recording->transforms.emplace_back(i, *m);
@@ -1964,6 +1991,7 @@ namespace DDrawRhi
             return DDERR_INVALIDPARAMS;
         }
         std::scoped_lock lock(m_lock);
+        ++m_stateGen;
         if (m_recording)
         {
             m_recording->viewport = *vp;
@@ -1991,6 +2019,7 @@ namespace DDrawRhi
             return DDERR_INVALIDPARAMS;
         }
         std::scoped_lock lock(m_lock);
+        ++m_stateGen;
         if (m_recording)
         {
             m_recording->material = *material;
@@ -2019,6 +2048,7 @@ namespace DDrawRhi
             return DDERR_INVALIDPARAMS;
         }
         std::scoped_lock lock(m_lock);
+        ++m_stateGen;
         if (m_recording)
         {
             m_recording->lights.emplace_back(index, *light);
@@ -2056,6 +2086,7 @@ namespace DDrawRhi
             return DDERR_INVALIDPARAMS;
         }
         std::scoped_lock lock(m_lock);
+        ++m_stateGen;
         if (m_recording)
         {
             m_recording->lightEnables.emplace_back(index, enable);
@@ -2103,6 +2134,7 @@ namespace DDrawRhi
             return DDERR_INVALIDPARAMS;
         }
         std::scoped_lock lock(m_lock);
+        ++m_stateGen;
         if (m_recording)
         {
             m_recording->renderStates.emplace_back(i, value);
@@ -2303,6 +2335,7 @@ namespace DDrawRhi
             return DDERR_INVALIDPARAMS;
         }
         std::scoped_lock lock(m_lock);
+        ++m_stateGen;
         if (m_recording)
         {
             if (surface)
@@ -2355,6 +2388,7 @@ namespace DDrawRhi
             return DDERR_INVALIDPARAMS;
         }
         std::scoped_lock lock(m_lock);
+        ++m_stateGen;
         if (m_recording)
         {
             m_recording->stageStates.push_back({stage, t, value});

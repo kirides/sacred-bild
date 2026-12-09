@@ -548,3 +548,12 @@ best effort; a take-over pass whose addresses are not found in ReBorn turns itse
   0.368 ms, fps 538 -> 532), memory unchanged, hitches while walking unchanged, the savegame's first world pass 79 -> 71 ms
   (D3D12), 85 -> 80 ms (Vulkan). D3D12 debug layer, GPU-based validation and Vulkan validation (also as 1.1) clean.
   The sprite batcher still builds atlas pages.
+- 2026-12-09: CPU cost on the game thread (found by the CPU frame-time profile of the town at zoom 2.5, recording was ~22 % of
+  the frame). `Device::drawMerged` skips `setup()`, `drawWords()` and the state comparison for a draw that follows a held
+  one with nothing changed: every setter that feeds a draw's state bumps `m_stateGen`, and the held draws remember it with
+  the bound textures and the binding generation (`TextureBinding::generation`); looking at the textures still uploads their
+  CPU changes, which draws what is held first, and then the slow path runs. A streamed texture whose pixels are in its GPU
+  texture is returned without taking its lock (`m_streamUploaded`). Bulk append of the merged vertices and indices is from the
+  CPU frame-time work (+2.3 % fps). Town at zoom 2.5, three to four runs each against the bulk-append build: D3D12 486 -> 513 fps,
+  game-thread device calls 0.79 -> 0.71 ms; Vulkan 475 -> 485 fps, 0.81 -> 0.78 ms; the 1x view unchanged. Pictures match, debug
+  layer and Vulkan validation clean, walk hitches unchanged.

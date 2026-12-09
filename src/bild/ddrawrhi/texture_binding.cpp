@@ -88,6 +88,8 @@ namespace DDrawRhi
                 return remember(key, set);
             }
 
+            uint32_t generation() const override { return m_generation; }
+
             void forget(nvrhi::ITexture* texture) override
             {
                 ++m_generation;
@@ -210,11 +212,19 @@ namespace DDrawRhi
                 cmd->sampleMoved();     // the textures the quads name
             }
 
-            void forget(nvrhi::ITexture* texture) override { DDrawRhi::Bindless::forget(texture); }
+            uint32_t generation() const override { return m_generation; }
+
+            void forget(nvrhi::ITexture* texture) override
+            {
+                ++m_generation;
+                DDrawRhi::Bindless::forget(texture);
+            }
+
             void forgetOwner(const void*) override {}
 
         private:
             nvrhi::ShaderHandle m_vs, m_ps, m_groundVs, m_groundPs;
+            uint32_t m_generation = 0;
         };
     }
 

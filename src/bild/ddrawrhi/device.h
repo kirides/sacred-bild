@@ -2,6 +2,7 @@
 #include "ddraw9/d3d9_api.h"
 #include "ddraw9/skin.h"
 #include "ddrawrhi/context.h"
+#include "ddrawrhi/texture_binding.h"
 #include "spin_lock.h"
 
 #include <nvrhi/nvrhi.h>
@@ -182,6 +183,7 @@ namespace DDrawRhi
         // The bound textures and samplers made ready for the next draw (texture_binding.h); with the bindless table also
         // their places, for drawWords().
         nvrhi::IBindingSet* textureBindings();
+        TextureBinding::Stages m_stages = {};    // what the last textureBindings() looked at
         // Interleaves strided vertex data into m_scratch in the layout of `fvf`.
         bool gather(DWORD fvf, const D3DDRAWPRIMITIVESTRIDEDDATA& data, DWORD count);
         void capture(StateBlock& block, D3DSTATEBLOCKTYPE type) const;
@@ -269,8 +271,14 @@ namespace DDrawRhi
             PodBuffer<WORD> indices;
             nvrhi::GraphicsState state;     // without buffers until drawn
             uint32_t epoch = 0;
+            // What the state was made from: while all of it holds, the next draw's state is the same.
+            uint32_t stateGen = 0, bindingGen = 0;
+            nvrhi::ITexture* textures[kShaderStages] = {};
         };
         Pending m_pending;
+        // Counts the calls that change what a draw's state is made of (render and stage states, textures, transforms,
+        // viewport, material, lights, targets, world view).
+        uint32_t m_stateGen = 0;
         // drawMerged's state, made again for every draw: kept, as making one clears about a kilobyte.
         nvrhi::GraphicsState m_mergeState;
         // The other draws' state (freshDrawState), kept for the same reason.

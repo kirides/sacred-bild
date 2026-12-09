@@ -47,6 +47,9 @@ namespace DDrawRhi
         // Before the draw of ground quads that name their textures themselves.
         virtual void beforeGroundDraw(Context::Cmd* cmd) = 0;
 
+        // Changes whenever what prepare() gave before may no longer hold (a texture or owner forgotten, sets made again).
+        virtual uint32_t generation() const = 0;
+
         // A texture going away; an owner going away.
         virtual void forget(nvrhi::ITexture* texture) = 0;
         virtual void forgetOwner(const void* owner) = 0;

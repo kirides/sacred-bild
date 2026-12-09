@@ -1296,11 +1296,13 @@ namespace DDrawRhi
         switch (m_stream->state.load(std::memory_order_acquire))
         {
         case TextureStream::Job::Uploaded:
+            m_streamUploaded.store(true, std::memory_order_release);
             return true;
         case TextureStream::Job::Ready:
             Context::commands()->writeTexture(m_gpu, 0, 0, m_stream->upload.data(), width() * 4);
             std::vector<uint8_t>().swap(m_stream->upload);
             m_stream->state.store(TextureStream::Job::Uploaded, std::memory_order_relaxed);
+            m_streamUploaded.store(true, std::memory_order_release);
             return true;
         default:
             return false;
@@ -1317,6 +1319,7 @@ namespace DDrawRhi
         }
         m_cpuPitch = Format::pitch(m_format, width());
         m_cpu = std::move(pixels);
+        m_streamUploaded.store(false, std::memory_order_release);
         m_stream.reset();       // a job still queued is skipped
         m_dirty.store(true, std::memory_order_release);
         TextureStream::countReadOnTheSpot();
@@ -1327,6 +1330,10 @@ namespace DDrawRhi
     {
         if (m_kind == Kind::Texture)
         {
+            if (m_streamUploaded.load(std::memory_order_acquire))
+            {
+                return m_gpu.Get();     // the common case of a streamed texture: nothing to do, no lock
+            }
             if (m_stream)
             {
                 return streamUpload() ? m_gpu.Get() : Context::clearTexture();
