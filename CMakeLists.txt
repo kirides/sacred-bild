@@ -88,6 +88,7 @@ set(DDRAWRHI_SOURCES
   src/bild/ddrawrhi/skin.cpp
   src/bild/ddrawrhi/smaa.cpp
   src/bild/ddrawrhi/surface.cpp
+  src/bild/ddrawrhi/texture_binding.cpp
   src/bild/ddrawrhi/vertex_buffer.cpp
 )
 # Direct3D 12 and Vulkan headers stay in these two files, away from the Direct3D 7 / 9 headers of the precompiled header.

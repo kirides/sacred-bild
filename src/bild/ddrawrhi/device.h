@@ -32,7 +32,7 @@ namespace DDrawRhi
         // The draws' textures sit in the bindless table (bindless.h).
         bool bindlessTextures() const;
 
-        // GroundMesh's quads (ground.h): `quads` quads of `buffer` from `firstQuad` on, 28-byte DDraw9::Ground::Vertex,
+        // GroundMesh's quads (ground.h): `quads` quads of `buffer` from `firstQuad` on, 32-byte DDraw9::Ground::Vertex,
         // drawn with the current state as the game's pretransformed quads at `scale` and `offset` with depth `z`. False
         // (nothing drawn) if the state needs what the ground mode doesn't do.
         bool drawGround(nvrhi::IBuffer* buffer, uint32_t firstQuad, uint32_t quads, float scale, float offsetX,
@@ -177,9 +177,9 @@ namespace DDrawRhi
         using DrawWords = std::array<uint32_t, 9>;
         DrawWords drawWords() const;
         nvrhi::IGraphicsPipeline* pipeline(DWORD fvf, nvrhi::PrimitiveType type, nvrhi::IFramebuffer* fb);
-        nvrhi::IBindingSet* bindings();
-        // The same with [Render] Bindless: the bound textures' and samplers' places (bindless.h), for drawWords().
-        nvrhi::IBindingSet* bindlessBindings();
+        // The bound textures and samplers made ready for the next draw (texture_binding.h); with the bindless table also
+        // their places, for drawWords().
+        nvrhi::IBindingSet* textureBindings();
         // Interleaves strided vertex data into m_scratch in the layout of `fvf`.
         bool gather(DWORD fvf, const D3DDRAWPRIMITIVESTRIDEDDATA& data, DWORD count);
         void capture(StateBlock& block, D3DSTATEBLOCKTYPE type) const;

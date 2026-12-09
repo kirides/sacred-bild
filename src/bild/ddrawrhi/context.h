@@ -154,6 +154,9 @@ namespace DDrawRhi
         void forget(nvrhi::ITexture* texture);
         using ForgetFn = void (*)(nvrhi::ITexture* texture);
         void onForget(ForgetFn fn);
+        // Whether the lists note which textures they wrote or copied (Cmd::sample): only for textures drawn through
+        // a bindless table, whose states NVRHI doesn't track.
+        void trackMovedTextures(bool on);
 
         // A texture of `width` x `height` to write from the CPU or copy into and then read in the frame (a CPU image drawn
         // onto the render target, a copy within one render target). Kept by size and format and handed out again: making

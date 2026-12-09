@@ -1,7 +1,6 @@
 // DDrawRhi's command-list calls, recorded for the render thread (command_stream.h) or made directly.
 #include "ddrawrhi/command_stream.h"
 #include "ddrawrhi/context.h"
-#include "settings/config/render.h"
 
 #include <algorithm>
 #include <cstring>
@@ -142,10 +141,20 @@ namespace DDrawRhi::Context
         s.holds.emplace_back(resource);
     }
 
+    namespace
+    {
+        bool g_trackMoved = false;
+    }
+
+    void trackMovedTextures(bool on)
+    {
+        g_trackMoved = on;
+    }
+
     void Cmd::moved(nvrhi::ITexture* texture)
     {
         // Render targets are always asked for again (sample), whatever wrote them.
-        if (Config::render.bindless && !texture->getDesc().isRenderTarget)
+        if (g_trackMoved && !texture->getDesc().isRenderTarget)
         {
             m_moved.insert(texture);
         }
