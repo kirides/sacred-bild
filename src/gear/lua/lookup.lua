@@ -303,18 +303,46 @@ function L.unfocus() focus = nil end
 
 -- ---- the picker -------------------------------------------------------------------------------------------------------------
 
-local picker = nil         -- the open picker: {kind, opts, text, results, shown_for, index}
+local picker = nil         -- the open picker: {kind, opts, text, results, index, doc}
 local drawing = false
 
-local ROWS = 12
-local PANEL = 'lookup'
+local MAX_ROWS = 60
+
+-- The picker is an RmlUi document in the game's thin tooltip frame (the one of the item comparison): a column (title, hint, search field, a
+-- scrolling list, a foot with the note and the button), so nothing is placed by hand and nothing reaches outside the frame.
+local MARKUP = [[<rml><head><style>
+body { width: 100%; }
+.lk { position: absolute; display: flex; flex-direction: column; width: 440dp; padding: 8dp; background-color: #0c0c14f2; font-size: 13dp; color: #e6e6e6; }
+.lk-title { flex: none; margin: 2dp 4dp 4dp 4dp; font-size: 15dp; color: #f0c860; }
+.lk-hint { flex: none; margin: 0 4dp 6dp 4dp; font-size: 11dp; color: #a9a9b4; }
+input.lk-field { flex: none; display: block; box-sizing: border-box; width: auto; margin: 0 4dp 8dp 4dp; padding: 4dp 6dp; background-color: #0c0c14; border: 1dp #8c7440; color: #ffffff; }
+.lk-list { flex: 0 1 auto; box-sizing: border-box; min-height: 48dp; max-height: 252dp; margin: 0 4dp; overflow-y: auto; border: 1dp #ffffff30; }
+.lk-none { padding: 6dp 8dp; color: #ff9090; }
+button.lk-row { display: block; box-sizing: border-box; width: 100%; height: 24dp; margin: 0; padding: 0 8dp; border: 0; background-color: transparent; color: #e6e6e6; font-size: 13dp; line-height: 24dp; text-align: left; white-space: nowrap; overflow: hidden; }
+button.lk-row:hover, button.lk-row:focus { background-color: #ffffff18; color: #ffe030; }
+button.lk-row.on { background-color: #4a3f2a; color: #ffd780; }
+.lk-foot { flex: none; display: flex; flex-direction: row; align-items: center; margin: 8dp 4dp 0 4dp; }
+.lk-note { flex: 1 1 auto; min-width: 0; margin-right: 8dp; font-size: 11dp; color: #a9a9b4; }
+.lk-foot button { flex: none; }
+</style></head><body data-model="model">
+<div id="lk" class="window lk">
+<div class="lk-title">{{ title }}</div>
+<div class="lk-hint">Type a few letters of the name. Several words in any order, typos are fine.</div>
+<input id="lk-text" type="text" class="lk-field"/>
+<div id="lk-list" class="lk-list" data-nav-scroll>
+<div data-if="none" class="lk-none">Nothing matches</div>
+<button data-for="r : rows" data-attr-id="r.id" class="lk-row" data-class-on="r.on">{{ r.label }}</button>
+</div>
+<div class="lk-foot"><div class="lk-note">{{ note }}</div><button id="lk-close" class="game-button">{{ close_label }}</button></div>
+</div>
+</body></rml>]]
 
 local function close(p, cancelled)
     if picker ~= p then return end
     picker = nil
     focus = nil
     ui.capture_keys(false)
-    ui.show_panel(PANEL, false)
+    if p.doc then p.doc:close() end
     if p.opts.closed then p.opts.closed(cancelled) end
 end
 
@@ -330,44 +358,80 @@ local function choose(p, thing)
     if not opts.multi then close(p, false) end
 end
 
+-- The rows and the note for the current results.
+local function refresh_model(p)
+    local m = p.doc.model
+    local rows = {}
+    local k = kinds[p.kind]
+    for i, thing in ipairs(p.results) do
+        if i > MAX_ROWS then break end
+        local detail = k.detail and k.detail(thing)
+        rows[i] = {id = 'lk-r' .. i, label = L.name(p.kind, thing) .. (detail and ('   (' .. detail .. ')') or ''), on = i == p.index}
+    end
+    m.rows = rows
+    m.none = #p.results == 0
+    m.note = #p.results > MAX_ROWS and ('%d matches: Up and Down scroll, or type more'):format(#p.results) or ''
+end
+
+local function search(p, text)
+    p.text = text
+    p.results = L.search(p.kind, text, MAX_ROWS, p.opts.filter)
+    p.index = math.min(math.max(p.index or 1, 1), math.max(#p.results, 1))
+    if p.doc then refresh_model(p) end
+end
+
+local function open_document(p)
+    local doc, err = ui.rml.load_string(MARKUP, {dp = true, model = {title = p.opts.title or ('Find: ' .. (kinds[p.kind] and kinds[p.kind].label or p.kind)),
+        rows = {}, none = false, note = '', close_label = p.opts.multi and 'Done' or 'Cancel'}})
+    if not doc then gear.log('lookup: the picker document failed: ' .. tostring(err)) return false end
+    p.doc = doc
+    doc:on('#lk-text', 'change', function(e)
+        if picker == p and e.params and e.params.value ~= nil and tostring(e.params.value) ~= p.text then
+            p.index = 1
+            search(p, tostring(e.params.value))
+        end
+    end)
+    doc:on('.lk-row', 'click', function(e)
+        local i = tonumber(tostring(e.current):match('^lk%-r(%d+)$'))
+        if picker == p and i and p.results[i] then choose(p, p.results[i]) end
+    end)
+    doc:on('#lk-close', 'click', function() close(p, not p.opts.multi) end)
+    doc:value('#lk-text', p.text)
+    search(p, p.text)
+    return true
+end
+
 local function draw_picker()
     local p = picker
     if not p then return end
-    local opts = p.opts
-    local panel = ui.panel(PANEL, opts.title or ('Find: ' .. (kinds[p.kind] and kinds[p.kind].label or p.kind)), 330, 120, 380, 330, {})
-    if not panel.open then close(p, true) return end
+    if not p.doc and not open_document(p) then close(p, true) return end
+    local doc = p.doc
     ui.capture_keys(true)
-    local x, y, w = panel.content_x, panel.content_y, panel.content_w
-    ui.text('Type a few letters of the name', x, y, {size = 11, color = 0xFFB0B0B0})
-    local text, entered = L.text_field('picker', x, y + 16, w, p.text, {focus = true, tooltip = 'Several words in any order, typos are fine'})
-    if text ~= p.text or not p.results then
-        p.text, p.results, p.index = text, L.search(p.kind, text, 60, opts.filter), 1
+    -- keys: the list's selection, Enter takes it, Escape cancels
+    local moved = false
+    if ui.key_pressed('down') then p.index = math.min(math.min(#p.results, MAX_ROWS), p.index + 1); moved = true end
+    if ui.key_pressed('up') then p.index = math.max(1, p.index - 1); moved = true end
+    if ui.key_pressed('escape') then close(p, true) return end
+    if ui.key_pressed('enter') and p.results[p.index] then choose(p, p.results[p.index]) if picker ~= p then return end end
+    if moved then
+        refresh_model(p)
+        local row = doc:query('#lk-r' .. p.index)
+        local list = doc:query('#lk-list')
+        local rr, lr = row and row:rect(), list and list:rect()
+        if rr and lr then
+            local top = list:scroll()
+            if rr.y < lr.y then list:scroll(top - (lr.y - rr.y)) elseif rr.y + rr.h > lr.y + lr.h then list:scroll(top + (rr.y + rr.h - lr.y - lr.h)) end
+        end
     end
-    local k = kinds[p.kind]
-    local ry = y + 44
-    local results = p.results
-    if ui.key_pressed('down') then p.index = math.min(#results, p.index + 1) end
-    if ui.key_pressed('up') then p.index = math.max(1, p.index - 1) end
-    if p.index > p.top + ROWS - 1 then p.top = p.index - ROWS + 1 end
-    if p.index < p.top then p.top = p.index end
-    local picked = nil
-    if #results == 0 then
-        ui.text('Nothing matches', x, ry, {size = 12, color = 0xFFFF8080})
+    if not p.focused then p.focused = true; local f = doc:query('#lk-text'); if f then f:focus(true) end end
+    -- centred in the screen: the window's size is known once it is laid out
+    local r = doc:query('#lk'):rect()
+    if r then
+        local l, t, rr, b = ui.screen()
+        doc:style('#lk', 'left', ('%ddp'):format(math.floor((l + rr - r.w) / 2 + 0.5)))
+        doc:style('#lk', 'top', ('%ddp'):format(math.floor((t + b - r.h) / 2 + 0.5)))
     end
-    for row = 0, ROWS - 1 do
-        local thing = results[p.top + row]
-        if not thing then break end
-        local label = L.name(p.kind, thing)
-        local detail = k.detail and k.detail(thing)
-        local sel = (p.top + row) == p.index
-        if sel then ui.rect(x, ry + row * 21, w, 20, ui.rgba(240, 200, 110, 40)) end
-        if ui.button('lookup-r:' .. row, x, ry + row * 21, w, 20, label .. (detail and ('   (' .. detail .. ')') or '')) then picked = thing end
-    end
-    if entered and results[p.index] then picked = results[p.index] end
-    local foot = ry + ROWS * 21 + 4
-    if #results > ROWS then ui.text(('%d matches: Up and Down scroll, or type more'):format(#results), x, foot, {size = 10, color = 0xFFB0B0B0}) end
-    if ui.button('lookup-close', x + w - 70, foot - 2, 70, 20, opts.multi and 'Done' or 'Cancel') then close(p, not opts.multi) return end
-    if picked then choose(p, picked) end
+    doc:draw({layer = 'top', modal = true})
 end
 
 -- Opens the picker for `kind` ('item', 'creature', 'ability' or a registered kind). opts:
@@ -383,9 +447,8 @@ function L.open(kind, opts)
     assert(kinds[kind], 'unknown lookup kind ' .. tostring(kind))
     opts = opts or {}
     if picker then close(picker, true) end
-    picker = {kind = kind, opts = opts, text = opts.text or '', top = 1, index = 1}
+    picker = {kind = kind, opts = opts, text = opts.text or '', index = 1}
     focus = 'picker'
-    ui.show_panel(PANEL, true)
     if not drawing then
         drawing = true
         gear.on('draw', function() draw_picker() end)
