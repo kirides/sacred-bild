@@ -84,6 +84,7 @@ tabs, Start is Play. Text fields need the keyboard.
 | Render | GearGfx | 1 | `Backend=nvrhi`: Sacred Gear's UI is drawn with SacredBild's renderer directly (`bild_gfx.h`) instead of Direct3D 7 calls. 0 = the Direct3D 7 path, for comparing. |
 | Render | BatchParticles | 1 | `Backend=nvrhi`: particles (a world matrix each) are moved into world space and merged into one draw per effect. 0 = one draw per particle, as before. |
 | Render | MergeDraws | 1 | `Backend=nvrhi`: pretransformed draws with the same state as the one before (the interface's quads) are drawn as one. |
+| Render | BatchSkinned | 1 | `Backend=nvrhi` with `Bindless`: consecutive GPU-skinned character pieces that share pipeline, target and buffers go to the GPU as one indirect draw, each piece's constants in an instance stream. 0 = one draw per piece, as before. |
 | Render | Bindless | 1 | `Backend=nvrhi`: textures in one table the shader indexes, so a texture change binds nothing. Falls back by itself where the GPU can't. |
 | Render | TextureStreaming | 1 | `Backend=nvrhi`: textures from `PAK\Texture*.pak` load on background threads into one GPU texture each. A texture not loaded yet draws as transparent for a moment. `TextureBudgetMB` still limits what stays loaded. |
 | Render | PipelineCache | 1 | `Backend=nvrhi`: the GPU pipelines are kept between runs in SacredBild-pipelines-d3d12.bin / -vulkan.bin next to the game; the file is discarded (and made again) when SacredBild, the GPU or its driver changed, or it is damaged. |

@@ -27,6 +27,8 @@ SHADERS = {
         ('FixedPSBindless', 'ps_6_0', 'psMain', ['BINDLESS=1']),
         ('FixedVSGround', 'vs_6_0', 'vsMain', ['GROUND_SLOTS=1']),
         ('FixedPSGround', 'ps_6_0', 'psMain', ['BINDLESS=1', 'GROUND_SLOTS=1']),
+        ('FixedVSSkinStream', 'vs_6_0', 'vsMain', ['SKIN_STREAM=1']),
+        ('FixedPSSkinStream', 'ps_6_0', 'psMain', ['BINDLESS=1', 'SKIN_STREAM=1']),
     ],
     'ui.hlsl': [
         ('UiVS', 'vs_6_0', 'vsMain', []),

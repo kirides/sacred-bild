@@ -20,6 +20,7 @@ namespace DDrawRhi::Context
             SetState,
             Draw,
             DrawIndexed,
+            DrawIndexedIndirect,
             PushConstants,
             BeginTimer,
             EndTimer,
@@ -105,6 +106,7 @@ namespace DDrawRhi::Context
             nvrhi::IBuffer* indexBuffer;
             nvrhi::Format indexFormat;
             uint32_t indexOffset;
+            nvrhi::IBuffer* indirect;
         };
 
         struct VertexBinding
@@ -297,6 +299,8 @@ namespace DDrawRhi::Context
         head.indexBuffer = state.indexBuffer.buffer;
         head.indexFormat = state.indexBuffer.format;
         head.indexOffset = state.indexBuffer.offset;
+        head.indirect = state.indirectParams;
+        hold(state.indirectParams);
         put(out, Op::SetState);
         put(out, head);
         for (nvrhi::IBindingSet* set : state.bindings)
@@ -339,6 +343,18 @@ namespace DDrawRhi::Context
         }
         put(m_stream->bytes, Op::DrawIndexed);
         put(m_stream->bytes, args);
+    }
+
+    void Cmd::drawIndexedIndirect(uint32_t offsetBytes, uint32_t drawCount)
+    {
+        if (m_direct)
+        {
+            m_direct->drawIndexedIndirect(offsetBytes, drawCount);
+            return;
+        }
+        put(m_stream->bytes, Op::DrawIndexedIndirect);
+        put(m_stream->bytes, offsetBytes);
+        put(m_stream->bytes, drawCount);
     }
 
     void Cmd::setPushConstants(const void* data, size_t bytes)
@@ -433,6 +449,7 @@ namespace DDrawRhi::Context
                 state.indexBuffer.buffer = head.indexBuffer;
                 state.indexBuffer.format = head.indexFormat;
                 state.indexBuffer.offset = head.indexOffset;
+                state.indirectParams = head.indirect;
                 state.bindings.resize(0);
                 for (uint8_t i = 0; i < head.bindings; ++i)
                 {
@@ -465,6 +482,14 @@ namespace DDrawRhi::Context
                 ++draws;
                 list->drawIndexed(in.get<nvrhi::DrawArguments>());
                 break;
+            case Op::DrawIndexedIndirect:
+            {
+                const auto offset = in.get<uint32_t>();
+                const auto count = in.get<uint32_t>();
+                draws += count;
+                list->drawIndexedIndirect(offset, count);
+                break;
+            }
             case Op::PushConstants:
             {
                 const auto bytes = static_cast<size_t>(in.get<uint64_t>());

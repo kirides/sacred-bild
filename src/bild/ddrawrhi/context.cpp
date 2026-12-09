@@ -443,10 +443,11 @@ namespace DDrawRhi
                 ring.debugName = "DDrawRhi upload ring";
                 ring.isVertexBuffer = true;
                 ring.isIndexBuffer = true;
+                ring.isDrawIndirectArgs = true;     // the skinned draws' batches (Device::drawSkinned)
                 ring.cpuAccess = nvrhi::CpuAccessMode::Write;
                 ring.structStride = 16;     // ff.hlsl reads the draws' constants from it
                 ring.initialState = nvrhi::ResourceStates::VertexBuffer | nvrhi::ResourceStates::IndexBuffer |
-                    nvrhi::ResourceStates::ShaderResource;
+                    nvrhi::ResourceStates::ShaderResource | nvrhi::ResourceStates::IndirectArgument;
                 ring.keepInitialState = true;
                 g_ring = dev->createBuffer(ring);
                 g_ringData = g_ring ? static_cast<uint8_t*>(dev->mapBuffer(g_ring, nvrhi::CpuAccessMode::Write)) : nullptr;
@@ -456,6 +457,7 @@ namespace DDrawRhi
                 defaults.byteSize = 64;
                 defaults.debugName = "DDrawRhi vertex defaults";
                 defaults.isIndexBuffer = false;
+                defaults.isDrawIndirectArgs = false;
                 defaults.initialState = nvrhi::ResourceStates::VertexBuffer;
                 g_defaults = dev->createBuffer(defaults);
                 if (auto* p = g_defaults ? static_cast<uint8_t*>(dev->mapBuffer(g_defaults, nvrhi::CpuAccessMode::Write)) : nullptr)

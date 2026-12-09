@@ -38,6 +38,8 @@ namespace DDrawRhi
         // `ground`: the draw is of the ground mesh's quads.
         virtual nvrhi::IShader* vertexShader(bool ground) const = 0;
         virtual nvrhi::IShader* pixelShader(bool ground) const = 0;
+        // The skinned pieces' batch shaders (DrawConstants from an instance stream); null where there are none.
+        virtual nvrhi::IShader* skinStreamShader(bool pixel) const { (void)pixel; return nullptr; }
         virtual void addLayouts(nvrhi::GraphicsPipelineDesc& desc) const = 0;
 
         // Everything the next draw needs of `stages` bound, `owner` (the device) the binding sets belong to. The

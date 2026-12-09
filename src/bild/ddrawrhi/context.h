@@ -68,6 +68,8 @@ namespace DDrawRhi
             void setGraphicsState(const nvrhi::GraphicsState& state);
             void draw(const nvrhi::DrawArguments& args);
             void drawIndexed(const nvrhi::DrawArguments& args);
+            // `drawCount` DrawIndexedIndirectArguments from `offsetBytes` of the state's indirect buffer.
+            void drawIndexedIndirect(uint32_t offsetBytes, uint32_t drawCount);
             void setPushConstants(const void* data, size_t bytes);
             // Before a draw that reads `texture` through the bindless table, which NVRHI's state tracking doesn't see: puts
             // it back into the shader-resource state if this list wrote or copied it, or if it is a render target.

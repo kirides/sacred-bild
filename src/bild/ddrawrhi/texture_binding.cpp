@@ -166,6 +166,8 @@ namespace DDrawRhi
                 // The ground's quads name their textures themselves.
                 m_groundVs = Rhi::createShader(nvrhi::ShaderType::Vertex, "vsMain", kFixedVSGroundDxil, kFixedVSGroundSpirv);
                 m_groundPs = Rhi::createShader(nvrhi::ShaderType::Pixel, "psMain", kFixedPSGroundDxil, kFixedPSGroundSpirv);
+                m_skinVs = Rhi::createShader(nvrhi::ShaderType::Vertex, "vsMain", kFixedVSSkinStreamDxil, kFixedVSSkinStreamSpirv);
+                m_skinPs = Rhi::createShader(nvrhi::ShaderType::Pixel, "psMain", kFixedPSSkinStreamDxil, kFixedPSSkinStreamSpirv);
             }
 
             bool ok() const { return m_vs && m_ps && m_groundVs && m_groundPs; }
@@ -173,6 +175,7 @@ namespace DDrawRhi
             bool bindless() const override { return true; }
             nvrhi::IShader* vertexShader(bool ground) const override { return ground ? m_groundVs.Get() : m_vs.Get(); }
             nvrhi::IShader* pixelShader(bool ground) const override { return ground ? m_groundPs.Get() : m_ps.Get(); }
+            nvrhi::IShader* skinStreamShader(bool pixel) const override { return pixel ? m_skinPs.Get() : m_skinVs.Get(); }
 
             void addLayouts(nvrhi::GraphicsPipelineDesc& desc) const override
             {
@@ -223,7 +226,7 @@ namespace DDrawRhi
             void forgetOwner(const void*) override {}
 
         private:
-            nvrhi::ShaderHandle m_vs, m_ps, m_groundVs, m_groundPs;
+            nvrhi::ShaderHandle m_vs, m_ps, m_groundVs, m_groundPs, m_skinVs, m_skinPs;
             uint32_t m_generation = 0;
         };
     }

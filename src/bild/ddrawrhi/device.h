@@ -166,8 +166,11 @@ namespace DDrawRhi
         // keep their order, and anything else recorded draws them first (Context::setPendingFlush).
         bool drawMerged(D3DPRIMITIVETYPE type, const VertexSource& source, const WORD* indices, DWORD indexCount);
     public:
+        // Draws what this device holds back: the skinned batch and the merged draws (only one is held at a time).
         void flushPending();
     private:
+        void flushMerged();
+        void flushSkinBatch();
         // Everything but the buffers and the draw call: textures (uploaded), constants, pipeline, framebuffer, viewport
         // and scissor. False if there is nothing to draw into or the pipeline failed.
         bool setup(DWORD fvf, nvrhi::PrimitiveType prim, nvrhi::GraphicsState& state);
@@ -280,6 +283,18 @@ namespace DDrawRhi
             nvrhi::ITexture* textures[kShaderStages] = {};
         };
         Pending m_pending;
+        // [Render] BatchSkinned: GpuSkin's pieces held for one indirect draw (drawSkinned, flushSkinBatch).
+        struct SkinBatch
+        {
+            bool active = false;
+            nvrhi::GraphicsState state;     // without buffers until drawn
+            nvrhi::IBuffer* vertices = nullptr;
+            nvrhi::IBuffer* indices = nullptr;
+            uint32_t epoch = 0;
+            std::vector<nvrhi::DrawIndexedIndirectArguments> args;
+            std::vector<DrawWords> words;
+        };
+        SkinBatch m_skinBatch;
         // Counts the calls that change what a draw's state is made of (render and stage states, textures, transforms,
         // viewport, material, lights, targets, world view).
         uint32_t m_stateGen = 0;

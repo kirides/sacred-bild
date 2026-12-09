@@ -98,8 +98,11 @@ namespace DDrawRhi
         // ... and of the skinning mode (skin.h), without and with a per-vertex diffuse stream (in slot 2).
         constexpr DWORD kSkinFvf = 0x7FFE0000;
         constexpr DWORD kSkinDiffuseFvf = 0x7FFD0000;
+        // ... and its batches (drawSkinned): the pieces' DrawConstants from an instance stream in slot 3.
+        constexpr DWORD kSkinStreamFvf = 0x7FFC0000;
         constexpr UINT kSkinStride = 52;
-        bool skinKey(DWORD fvf) { return fvf == kSkinFvf || fvf == kSkinDiffuseFvf; }
+        constexpr uint32_t kSkinBatchMax = 4096;
+        bool skinKey(DWORD fvf) { return fvf == kSkinFvf || fvf == kSkinDiffuseFvf || fvf == kSkinStreamFvf; }
 
         // Shared by all devices: the shaders, the binding layout, input layouts by vertex format, pipelines by state.
         struct Shared
@@ -237,6 +240,18 @@ namespace DDrawRhi
                 fallback("TEXD", nvrhi::Format::RGBA32_FLOAT, 20);
                 own("BONES", nvrhi::Format::R32_UINT, 32);
                 own("WEIGHTS", nvrhi::Format::RGBA32_FLOAT, 36);
+                if (fvf == kSkinStreamFvf)
+                {
+                    // One DrawConstants record per command (ff.hlsl's SKIN_STREAM), the command's StartInstanceLocation
+                    // its index.
+                    auto instance = [&](const char* name, nvrhi::Format format, UINT at) {
+                        attrs.push_back(nvrhi::VertexAttributeDesc().setName(name).setFormat(format).setBufferIndex(3)
+                            .setOffset(at).setElementStride(sizeof(DrawConstants)).setIsInstanced(true));
+                    };
+                    instance("DRAWA", nvrhi::Format::RGBA32_UINT, 0);
+                    instance("DRAWB", nvrhi::Format::RGBA32_UINT, 16);
+                    instance("DRAWC", nvrhi::Format::R32_UINT, 32);
+                }
                 return finish();
             }
             if (fvf == kGroundFvf)
@@ -1025,8 +1040,8 @@ namespace DDrawRhi
         }
 
         nvrhi::GraphicsPipelineDesc desc;
-        desc.VS = g_shared->binding->vertexShader(fvf == kGroundFvf);
-        desc.PS = g_shared->binding->pixelShader(fvf == kGroundFvf);
+        desc.VS = fvf == kSkinStreamFvf ? g_shared->binding->skinStreamShader(false) : g_shared->binding->vertexShader(fvf == kGroundFvf);
+        desc.PS = fvf == kSkinStreamFvf ? g_shared->binding->skinStreamShader(true) : g_shared->binding->pixelShader(fvf == kGroundFvf);
         desc.inputLayout = inputLayout(fvf);
         desc.primType = type;
         g_shared->binding->addLayouts(desc);
@@ -1163,12 +1178,52 @@ namespace DDrawRhi
 
     void Device::flushPending()
     {
+        flushSkinBatch();
+        flushMerged();
+    }
+
+    void Device::flushSkinBatch()
+    {
+        SkinBatch& b = m_skinBatch;
+        if (!b.active)
+        {
+            return;
+        }
+        b.active = false;
+        if (g_pendingDevice == this && !m_pending.active)
+        {
+            g_pendingDevice = nullptr;
+        }
+        const uint32_t n = static_cast<uint32_t>(b.args.size());
+        Context::Upload args{}, words{};
+        if (n && b.epoch == Context::epoch() &&
+            Context::upload(n * static_cast<uint32_t>(sizeof(nvrhi::DrawIndexedIndirectArguments)), args) &&
+            Context::upload(n * static_cast<uint32_t>(sizeof(DrawWords)), words))
+        {
+            std::memcpy(args.data, b.args.data(), n * sizeof(nvrhi::DrawIndexedIndirectArguments));
+            std::memcpy(words.data, b.words.data(), n * sizeof(DrawWords));
+            nvrhi::GraphicsState& state = b.state;
+            bindBuffers(state, b.vertices, b.indices);
+            state.vertexBuffers.push_back(nvrhi::VertexBufferBinding().setBuffer(words.buffer).setSlot(3).setOffset(words.offset));
+            state.indirectParams = args.buffer;
+            Context::Cmd* cmd = Context::commandsKeepPending();
+            cmd->setGraphicsState(state);
+            cmd->setPushConstants(b.words.data(), sizeof(DrawWords));     // unread by the batch shaders; the layout has them
+            cmd->drawIndexedIndirect(args.offset, n);
+            state.indirectParams = nullptr;
+        }
+        b.args.clear();
+        b.words.clear();
+    }
+
+    void Device::flushMerged()
+    {
         if (!m_pending.active)
         {
             return;
         }
         m_pending.active = false;
-        if (g_pendingDevice == this)
+        if (g_pendingDevice == this && !m_skinBatch.active)
         {
             g_pendingDevice = nullptr;
         }
@@ -1252,10 +1307,11 @@ namespace DDrawRhi
                 m_pending.epoch != Context::epoch() || !sameState(m_pending.state, state) ||
                 m_pending.vertices.size() / source.stride + source.count > 0xFFFF))
             {
-                flushPending();
+                flushMerged();
             }
             if (!m_pending.active)
             {
+                flushSkinBatch();
                 m_pending.active = true;
                 m_pending.fvf = source.fvf;
                 m_pending.stride = source.stride;
@@ -1576,14 +1632,25 @@ namespace DDrawRhi
             }
         }
 
-        Context::Cmd* cmd = Context::commands();
+        // [Render] BatchSkinned: pieces are held and drawn together by one indirect call (flushSkinBatch) while their
+        // state and buffers stay the same; anything else recorded draws them first (Context::setPendingFlush).
+        const bool stream = draw.vertexColor && draw.diffuse;
+        const bool batch = Config::render.batchSkinned && !stream && g_shared->binding->skinStreamShader(false);
+        Context::Cmd* cmd = batch ? Context::commandsKeepPending() : Context::commands();
+        if (batch)
+        {
+            if (g_pendingDevice && g_pendingDevice != this)
+            {
+                flushPendingDevice();
+            }
+            flushMerged();
+        }
         if (Context::epoch() != m_epoch)
         {
             m_epoch = Context::epoch();
             m_vsDirty = m_psDirty = true;
         }
         // Per-vertex diffuse colors into the upload ring (slot 2).
-        const bool stream = draw.vertexColor && draw.diffuse;
         Context::Upload colors = {};
         if (stream)
         {
@@ -1630,7 +1697,7 @@ namespace DDrawRhi
             m_paletteId = draw.paletteId;
             m_paletteEpoch = m_epoch;
         }
-        const DWORD key = stream ? kSkinDiffuseFvf : kSkinFvf;
+        const DWORD key = stream ? kSkinDiffuseFvf : batch ? kSkinStreamFvf : kSkinFvf;
         m_skin = &draw;
         m_vsDirty = true;       // the draw's own flags and color
         nvrhi::GraphicsState& state = freshDrawState();
@@ -1639,6 +1706,34 @@ namespace DDrawRhi
         m_constantsFvf = ~0u;   // the next draw writes its own
         if (!ready)
         {
+            return true;
+        }
+        if (batch)
+        {
+            SkinBatch& b = m_skinBatch;
+            if (b.active && (b.epoch != Context::epoch() || b.vertices != vertices || b.indices != indices ||
+                b.args.size() >= kSkinBatchMax || !sameState(b.state, state)))
+            {
+                flushSkinBatch();
+            }
+            if (!b.active)
+            {
+                b.active = true;
+                b.state = state;
+                b.vertices = vertices;
+                b.indices = indices;
+                b.epoch = Context::epoch();
+                g_pendingDevice = this;
+                Context::setPendingFlush(&flushPendingDevice);
+            }
+            nvrhi::DrawIndexedIndirectArguments a;
+            a.indexCount = indexCount;
+            a.instanceCount = 1;
+            a.startIndexLocation = firstIndex;
+            a.baseVertexLocation = static_cast<int32_t>(firstVertex);
+            a.startInstanceLocation = static_cast<uint32_t>(b.args.size());
+            b.args.push_back(a);
+            b.words.push_back(drawWords());
             return true;
         }
         // The color stream (slot 2) is indexed like the vertices and starts at this draw's data, so with one the mesh is

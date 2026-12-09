@@ -50,8 +50,26 @@ struct DrawConstants
 };
 [[vk::push_constant]] ConstantBuffer<DrawConstants> draw : register(b0);
 
-#define vsBase draw.vsBase
-#define boneBase draw.boneBase
+#ifdef SKIN_STREAM
+// The skinned draws a batch draws with one indirect call (device.cpp's drawSkinned): each command's DrawConstants come
+// from an instance stream (StartInstanceLocation names the command's record), not from the push constants, and reach
+// the pixel shader as flat outputs.
+static DrawConstants streamed;
+#define DRAW streamed
+DrawConstants unpackDraw(uint4 a, uint4 b, uint c)
+{
+    DrawConstants d;
+    d.vsBase = a.x; d.boneBase = a.y; d.textureFactor = a.z; d.alpha = a.w;
+    d.stage0 = b.x; d.stage1 = b.y; d.alphaArgs = b.z; d.textureSlots = b.w;
+    d.samplerSlots = c;
+    return d;
+}
+#else
+#define DRAW draw
+#endif
+
+#define vsBase DRAW.vsBase
+#define boneBase DRAW.boneBase
 
 float4 vsVector(uint at) { return asfloat(data[vsBase + at]); }
 float4x4 vsMatrix(uint at) { return float4x4(vsVector(at), vsVector(at + 1), vsVector(at + 2), vsVector(at + 3)); }
@@ -113,12 +131,21 @@ SamplerState samplerArray[32] : register(s0);
 #ifdef GROUND_SLOTS
 #define tex0 textureTable[NonUniformResourceIndex(pixelSlots & 0xFFFF)]
 #define tex1 textureTable[NonUniformResourceIndex(pixelSlots >> 16)]
+#elif defined(SKIN_STREAM)
+// Uniform within a command, but one wave may hold several commands' pixels.
+#define tex0 textureTable[NonUniformResourceIndex(DRAW.textureSlots & 0xFFFF)]
+#define tex1 textureTable[NonUniformResourceIndex(DRAW.textureSlots >> 16)]
 #else
-#define tex0 textureTable[draw.textureSlots & 0xFFFF]
-#define tex1 textureTable[draw.textureSlots >> 16]
+#define tex0 textureTable[DRAW.textureSlots & 0xFFFF]
+#define tex1 textureTable[DRAW.textureSlots >> 16]
 #endif
-#define samp0 samplerArray[draw.samplerSlots & 0xFFFF]
-#define samp1 samplerArray[draw.samplerSlots >> 16]
+#ifdef SKIN_STREAM
+#define samp0 samplerArray[NonUniformResourceIndex(DRAW.samplerSlots & 0xFFFF)]
+#define samp1 samplerArray[NonUniformResourceIndex(DRAW.samplerSlots >> 16)]
+#else
+#define samp0 samplerArray[DRAW.samplerSlots & 0xFFFF]
+#define samp1 samplerArray[DRAW.samplerSlots >> 16]
+#endif
 #else
 Texture2D tex0 : register(t0);
 Texture2D tex1 : register(t1);
@@ -143,6 +170,11 @@ struct VSIn
 #ifdef GROUND_SLOTS
     uint slots : SLOTS;
 #endif
+#ifdef SKIN_STREAM
+    uint4 drawA : DRAWA;        // per instance: DrawConstants 0-3, 4-7, 8
+    uint4 drawB : DRAWB;
+    uint drawC : DRAWC;
+#endif
 };
 
 struct VSOut
@@ -154,6 +186,11 @@ struct VSOut
     float2 uv1 : TEXCOORD1;
 #ifdef GROUND_SLOTS
     nointerpolation uint slots : SLOTS;
+#endif
+#ifdef SKIN_STREAM
+    nointerpolation uint4 drawA : DRAWA;
+    nointerpolation uint4 drawB : DRAWB;
+    nointerpolation uint drawC : DRAWC;
 #endif
 };
 
@@ -193,6 +230,12 @@ float2 texCoord(uint stage, VSIn v)
 VSOut vsMain(VSIn v)
 {
     VSOut o;
+#ifdef SKIN_STREAM
+    streamed = unpackDraw(v.drawA, v.drawB, v.drawC);
+    o.drawA = v.drawA;
+    o.drawB = v.drawB;
+    o.drawC = v.drawC;
+#endif
     const float4 color1 = (vsFlags & FLAG_DIFFUSE) == 0 ? float4(1, 1, 1, 1)
         : (vsFlags & FLAG_SKINCOLOR) != 0 ? skinColor : unpackColor(v.diffuse);
     const float4 color2 = (vsFlags & FLAG_SPECULAR) != 0 ? unpackColor(v.specular) : float4(0, 0, 0, 0);
@@ -449,17 +492,20 @@ bool alphaPasses(float alpha)
 
 float4 psMain(VSOut i) : SV_Target
 {
+#ifdef SKIN_STREAM
+    streamed = unpackDraw(i.drawA, i.drawB, i.drawC);
+#endif
 #ifdef GROUND_SLOTS
     pixelSlots = i.slots;
 #endif
-    stage0 = (draw.stage0.xxxx >> uint4(0, 8, 16, 24)) & 255;
-    stage1 = (draw.stage1.xxxx >> uint4(0, 8, 16, 24)) & 255;
-    stage0b = uint4(draw.alphaArgs & 63, (draw.alphaArgs >> 6) & 63, (draw.alphaArgs >> 12) & 1, 0);
-    stage1b = uint4((draw.alphaArgs >> 16) & 63, (draw.alphaArgs >> 22) & 63, (draw.alphaArgs >> 28) & 1, 0);
-    textureFactor = unpackColor(draw.textureFactor);
-    alphaFunc = draw.alpha & 15;
-    alphaRef = float((draw.alpha >> 8) & 255);
-    psFlags = ((draw.alpha & 16) != 0 ? FLAG_SPECULARON : 0) | ((draw.alpha & 32) != 0 ? FLAG_FILTER2D : 0);
+    stage0 = (DRAW.stage0.xxxx >> uint4(0, 8, 16, 24)) & 255;
+    stage1 = (DRAW.stage1.xxxx >> uint4(0, 8, 16, 24)) & 255;
+    stage0b = uint4(DRAW.alphaArgs & 63, (DRAW.alphaArgs >> 6) & 63, (DRAW.alphaArgs >> 12) & 1, 0);
+    stage1b = uint4((DRAW.alphaArgs >> 16) & 63, (DRAW.alphaArgs >> 22) & 63, (DRAW.alphaArgs >> 28) & 1, 0);
+    textureFactor = unpackColor(DRAW.textureFactor);
+    alphaFunc = DRAW.alpha & 15;
+    alphaRef = float((DRAW.alpha >> 8) & 255);
+    psFlags = ((DRAW.alpha & 16) != 0 ? FLAG_SPECULARON : 0) | ((DRAW.alpha & 32) != 0 ? FLAG_FILTER2D : 0);
     float4 current = i.diffuse;
     if (stage0.x > 1)
     {
