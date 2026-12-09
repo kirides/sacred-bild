@@ -280,6 +280,7 @@ void ConfigFile::load(const std::wstring& gameDir)
     Config::render.batchParticles = readInt(ini, L"Render", L"BatchParticles", Config::render.batchParticles) != 0;
     Config::render.mergeDraws = readInt(ini, L"Render", L"MergeDraws", Config::render.mergeDraws) != 0;
     Config::render.batchSkinned = readInt(ini, L"Render", L"BatchSkinned", Config::render.batchSkinned) != 0;
+    Config::render.instanceSkinned = readInt(ini, L"Render", L"InstanceSkinned", Config::render.instanceSkinned) != 0;
     Config::render.bindless = readInt(ini, L"Render", L"Bindless", Config::render.bindless) != 0;
     Config::render.textureStreaming = readInt(ini, L"Render", L"TextureStreaming", Config::render.textureStreaming) != 0;
     Config::render.pipelineCache = readInt(ini, L"Render", L"PipelineCache", Config::render.pipelineCache) != 0;

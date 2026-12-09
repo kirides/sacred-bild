@@ -50,6 +50,9 @@ namespace Config
         // [DDraw] Backend=nvrhi with the bindless table: consecutive GPU-skinned pieces with the same pipeline, target and
         // buffers are drawn by one indirect call, each piece's constants in an instance stream.
         bool batchSkinned = true;
+        // ... and with this, the world view's skinned pieces are held until the world is drawn and the same piece of all
+        // characters drawn by one instanced command: fewer GPU commands, but the pieces leave the game's draw order.
+        bool instanceSkinned = false;
         // [DDraw] Backend=nvrhi: the draws' textures sit in one table the shader indexes, so a texture change binds nothing
         // (where the GPU can; else, or turned off, every texture pair has a binding set).
         bool bindless = true;

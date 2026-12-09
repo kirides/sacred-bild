@@ -171,6 +171,10 @@ namespace DDrawRhi
     private:
         void flushMerged();
         void flushSkinBatch();
+    public:
+        // [Render] InstanceSkinned: draws the held skinned pieces (end of the world view, before the frame is executed).
+        void flushHeld();
+    private:
         // Everything but the buffers and the draw call: textures (uploaded), constants, pipeline, framebuffer, viewport
         // and scissor. False if there is nothing to draw into or the pipeline failed.
         bool setup(DWORD fvf, nvrhi::PrimitiveType prim, nvrhi::GraphicsState& state);
@@ -295,6 +299,27 @@ namespace DDrawRhi
             std::vector<DrawWords> words;
         };
         SkinBatch m_skinBatch;
+        // [Render] InstanceSkinned: the world view's skinned pieces, held until it is drawn (flushHeld).
+        struct Held
+        {
+            struct Piece
+            {
+                uint32_t state;             // in `states`
+                nvrhi::IBuffer* vertices;
+                nvrhi::IBuffer* indices;
+                uint32_t firstIndex, indexCount;
+                int32_t baseVertex;
+                DrawWords words;
+            };
+            std::vector<nvrhi::GraphicsState> states;   // without buffers
+            std::vector<nvrhi::BindingSetHandle> keep;  // the states' binding sets, alive until drawn
+            std::vector<Piece> pieces;
+            std::vector<uint32_t> order, cmdOrder, cmdHead, remap, fill;
+            std::vector<nvrhi::DrawIndexedIndirectArguments> args;
+            std::vector<DrawWords> words;
+            uint32_t epoch = 0;
+        };
+        Held m_held;
         // Counts the calls that change what a draw's state is made of (render and stage states, textures, transforms,
         // viewport, material, lights, targets, world view).
         uint32_t m_stateGen = 0;

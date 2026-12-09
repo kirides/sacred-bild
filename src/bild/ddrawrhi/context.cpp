@@ -698,9 +698,11 @@ namespace DDrawRhi
             }
 
             void runPendingFwd();
+            void runHeldFwd();
             // Hands what is recorded to the render thread; returns the job's serial. Context lock held.
             uint64_t submit(nvrhi::ITexture* present, bool idle, const RECT* rect = nullptr)
             {
+                runHeldFwd();
                 runPendingFwd();
                 Job job;
                 if (g_open)
@@ -1064,9 +1066,35 @@ namespace DDrawRhi
 
         namespace
         {
+            PendingFn g_heldFn = nullptr;
+            bool g_inHeld = false;
+        }
+
+        void setHeldFlush(PendingFn fn)
+        {
+            g_heldFn = fn;
+        }
+
+        void runHeld()
+        {
+            if (g_heldFn && !g_inHeld)
+            {
+                g_inHeld = true;
+                g_heldFn();
+                g_inHeld = false;
+            }
+        }
+
+        namespace
+        {
             void runPendingFwd()
             {
                 runPending();
+            }
+
+            void runHeldFwd()
+            {
+                runHeld();
             }
         }
 
@@ -1374,6 +1402,7 @@ namespace DDrawRhi
             // Merged draws still held point at binding sets (raw pointers in the held state) that the forget functions
             // below destroy for this texture: draw them first, or the flush reads freed sets (a crash when the game
             // releases its textures while leaving a game, "Beenden").
+            runHeld();
             runPending();
             g_lastFramebuffer = nullptr;
             for (auto it = g_framebuffers.begin(); it != g_framebuffers.end();)

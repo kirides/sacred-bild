@@ -15,6 +15,7 @@
 #include <nvrhi/utils.h>
 
 #include <algorithm>
+#include <tuple>
 #include <cmath>
 #include <cstddef>
 #include <cstring>
@@ -804,6 +805,10 @@ namespace DDrawRhi
         std::scoped_lock lock(m_lock);
         ++m_stateGen;
         m_worldView = on;
+        if (!on)
+        {
+            flushHeld();
+        }
     }
 
     bool Device::writeBlock(const void* data, size_t bytes, uint32_t& at)
@@ -1136,6 +1141,16 @@ namespace DDrawRhi
     {
         Device* g_pendingDevice = nullptr;
 
+        Device* g_heldDevice = nullptr;
+
+        void flushHeldDevice()
+        {
+            if (g_heldDevice)
+            {
+                g_heldDevice->flushHeld();
+            }
+        }
+
         void flushPendingDevice()
         {
             if (g_pendingDevice)
@@ -1214,6 +1229,142 @@ namespace DDrawRhi
         }
         b.args.clear();
         b.words.clear();
+    }
+
+    void Device::flushHeld()
+    {
+        Held& h = m_held;
+        if (h.pieces.empty())
+        {
+            return;
+        }
+        if (g_heldDevice == this)
+        {
+            g_heldDevice = nullptr;
+        }
+        // The same piece of every character together: one command each, its instances the characters. Grouped in
+        // order of first appearance (a hash map and a counting pass, not a sort: thousands of pieces a frame).
+        const uint32_t n = static_cast<uint32_t>(h.pieces.size());
+        struct GroupKey
+        {
+            uint32_t state;
+            const void* vertices;
+            const void* indices;
+            uint32_t firstIndex, indexCount;
+            int32_t baseVertex;
+            bool operator==(const GroupKey&) const = default;
+        };
+        struct GroupHash
+        {
+            size_t operator()(const GroupKey& k) const
+            {
+                size_t x = k.state * 0x9E3779B1u ^ reinterpret_cast<size_t>(k.vertices) ^ reinterpret_cast<size_t>(k.indices) * 31u;
+                x = x * 0x9E3779B1u ^ k.firstIndex;
+                x = x * 0x9E3779B1u ^ k.indexCount;
+                return x * 0x9E3779B1u ^ static_cast<uint32_t>(k.baseVertex);
+            }
+        };
+        static std::unordered_map<GroupKey, uint32_t, GroupHash> groups;
+        groups.clear();
+        h.order.resize(n);      // the group of each piece
+        h.args.clear();
+        // Groups with the same state and buffers next to each other: by state first (few), then buffers (few arenas).
+        for (uint32_t i = 0; i < n; ++i)
+        {
+            const Held::Piece& p = h.pieces[i];
+            const auto [it, added] = groups.try_emplace(GroupKey{p.state, p.vertices, p.indices, p.firstIndex, p.indexCount, p.baseVertex},
+                static_cast<uint32_t>(h.args.size()));
+            if (added)
+            {
+                nvrhi::DrawIndexedIndirectArguments a;
+                a.indexCount = p.indexCount;
+                a.instanceCount = 0;
+                a.startIndexLocation = p.firstIndex;
+                a.baseVertexLocation = p.baseVertex;
+                a.startInstanceLocation = 0;
+                h.args.push_back(a);
+            }
+            h.order[i] = it->second;
+            ++h.args[it->second].instanceCount;
+        }
+        // Commands sorted by (state, buffers) so each run shares one state; then their instances' places.
+        std::vector<uint32_t>& cmdOrder = h.cmdOrder;
+        cmdOrder.resize(h.args.size());
+        h.cmdHead.resize(h.args.size());
+        for (uint32_t c = 0; c < cmdOrder.size(); ++c)
+        {
+            cmdOrder[c] = c;
+        }
+        for (uint32_t i = 0; i < n; ++i)
+        {
+            h.cmdHead[h.order[i]] = i;      // any piece of the command: its state and buffers
+        }
+        std::sort(cmdOrder.begin(), cmdOrder.end(), [&](uint32_t a, uint32_t b) {
+            const Held::Piece& pa = h.pieces[h.cmdHead[a]];
+            const Held::Piece& pb = h.pieces[h.cmdHead[b]];
+            return std::make_tuple(pa.state, pa.vertices, pa.indices, a) < std::make_tuple(pb.state, pb.vertices, pb.indices, b);
+        });
+        std::vector<nvrhi::DrawIndexedIndirectArguments> sorted(h.args.size());
+        std::vector<uint32_t>& remap = h.remap;
+        remap.resize(h.args.size());
+        uint32_t next = 0;
+        for (uint32_t c = 0; c < cmdOrder.size(); ++c)
+        {
+            sorted[c] = h.args[cmdOrder[c]];
+            sorted[c].startInstanceLocation = next;
+            remap[cmdOrder[c]] = c;
+            next += sorted[c].instanceCount;
+        }
+        h.args.swap(sorted);
+        h.words.resize(n);
+        std::vector<uint32_t>& fill = h.fill;
+        fill.assign(h.args.size(), 0);
+        std::vector<uint32_t> headOf(h.args.size());
+        for (uint32_t i = 0; i < n; ++i)
+        {
+            const uint32_t c = remap[h.order[i]];
+            h.words[h.args[c].startInstanceLocation + fill[c]++] = h.pieces[i].words;
+            headOf[c] = i;
+        }
+        Context::Upload args{}, words{};
+        const uint32_t commands = static_cast<uint32_t>(h.args.size());
+        if (h.epoch == Context::epoch() &&
+            Context::upload(commands * static_cast<uint32_t>(sizeof(nvrhi::DrawIndexedIndirectArguments)), args) &&
+            Context::upload(n * static_cast<uint32_t>(sizeof(DrawWords)), words))
+        {
+            std::memcpy(args.data, h.args.data(), commands * sizeof(nvrhi::DrawIndexedIndirectArguments));
+            std::memcpy(words.data, h.words.data(), n * sizeof(DrawWords));
+            Context::Cmd* cmd = Context::commandsKeepPending();
+            // One state and indirect call per run of commands with the same state and buffers.
+            uint32_t first = 0;
+            while (first < commands)
+            {
+                const Held::Piece& head = h.pieces[headOf[first]];
+                uint32_t last = first + 1;
+                while (last < commands)
+                {
+                    const Held::Piece& p = h.pieces[headOf[last]];
+                    if (p.state != head.state || p.vertices != head.vertices || p.indices != head.indices)
+                    {
+                        break;
+                    }
+                    ++last;
+                }
+                nvrhi::GraphicsState& state = h.states[head.state];
+                bindBuffers(state, head.vertices, head.indices);
+                state.vertexBuffers.push_back(nvrhi::VertexBufferBinding().setBuffer(words.buffer).setSlot(3).setOffset(words.offset));
+                state.indirectParams = args.buffer;
+                cmd->setGraphicsState(state);
+                cmd->setPushConstants(h.words.data() + h.args[first].startInstanceLocation, sizeof(DrawWords));
+                cmd->drawIndexedIndirect(args.offset + first * static_cast<uint32_t>(sizeof(nvrhi::DrawIndexedIndirectArguments)),
+                    last - first);
+                state.indirectParams = nullptr;
+                first = last;
+            }
+        }
+        h.pieces.clear();
+        h.states.clear();
+        h.keep.clear();
     }
 
     void Device::flushMerged()
@@ -1706,6 +1857,35 @@ namespace DDrawRhi
         m_constantsFvf = ~0u;   // the next draw writes its own
         if (!ready)
         {
+            return true;
+        }
+        if (batch && Config::render.instanceSkinned && m_worldView)
+        {
+            Held& h = m_held;
+            if (!h.pieces.empty() && h.epoch != Context::epoch())
+            {
+                flushHeld();
+            }
+            uint32_t at = 0;
+            while (at < h.states.size() && !sameState(h.states[at], state))
+            {
+                ++at;
+            }
+            if (at == h.states.size())
+            {
+                h.states.push_back(state);
+                for (nvrhi::IBindingSet* set : state.bindings)
+                {
+                    h.keep.push_back(set);
+                }
+            }
+            if (h.pieces.empty())
+            {
+                h.epoch = Context::epoch();
+                g_heldDevice = this;
+                Context::setHeldFlush(&flushHeldDevice);
+            }
+            h.pieces.push_back({at, vertices, indices, firstIndex, indexCount, static_cast<int32_t>(firstVertex), drawWords()});
             return true;
         }
         if (batch)

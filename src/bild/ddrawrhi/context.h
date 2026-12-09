@@ -104,6 +104,9 @@ namespace DDrawRhi
         // frame is executed or shown. One at a time.
         using PendingFn = void (*)();
         void setPendingFlush(PendingFn fn);
+        // Draws a device holds over many other draws (the instanced skinned pieces): only before the frame is executed or
+        // a texture forgotten, not before every recording.
+        void setHeldFlush(PendingFn fn);
         // Counts the command list's openings: volatile constant buffers must be written again in a new one.
         uint32_t epoch();
         // The serial of the submission that takes what is being recorded now, and whether the GPU is done with one. Lock held.
