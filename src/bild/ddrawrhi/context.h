@@ -151,7 +151,9 @@ namespace DDrawRhi
         nvrhi::ITexture* clearTexture();
 
         // Samplers by Direct3D 7 stage state: address U and V (D3DTADDRESS_*), MAG/MIN filter linear, mip filter.
-        nvrhi::ISampler* sampler(DWORD addressU, DWORD addressV, bool magLinear, bool minLinear, DWORD mipFilter, DWORD border);
+        // `anisotropy` > 1: anisotropic filtering (all filters linear).
+        nvrhi::ISampler* sampler(DWORD addressU, DWORD addressV, bool magLinear, bool minLinear, DWORD mipFilter, DWORD border,
+            uint32_t anisotropy = 1);
 
         // Framebuffers by their color and depth textures (depth may be null), cached until one of them is forgotten.
         nvrhi::IFramebuffer* framebuffer(nvrhi::ITexture* color, nvrhi::ITexture* depth);

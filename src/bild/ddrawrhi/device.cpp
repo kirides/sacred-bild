@@ -1171,9 +1171,12 @@ namespace DDrawRhi
                 : m_textures[s] ? m_textures[s]->texture() : nullptr;    // uploads CPU changes
             stages.textures[s] = texture ? texture : Context::whiteTexture();
             const DWORD* t = m_tss[s];
-            stages.samplers[s] = Context::sampler(t[D3DTSS_ADDRESSU], t[D3DTSS_ADDRESSV], t[D3DTSS_MAGFILTER] != D3DTFG_POINT,
-                t[D3DTSS_MINFILTER] != D3DTFN_POINT, t[D3DTSS_MIPFILTER],
-                t[D3DTSS_ADDRESSU] == D3DTADDRESS_BORDER || t[D3DTSS_ADDRESSV] == D3DTADDRESS_BORDER ? t[D3DTSS_BORDERCOLOR] : 0);
+            // GroundMips: the ground's sheet arrays are sampled through their mips (the game asks for none: it has none).
+            const bool mips = s < 2 && m_groundArrays[s] && m_groundMipAnisotropy > 0;
+            stages.samplers[s] = Context::sampler(t[D3DTSS_ADDRESSU], t[D3DTSS_ADDRESSV], mips || t[D3DTSS_MAGFILTER] != D3DTFG_POINT,
+                mips || t[D3DTSS_MINFILTER] != D3DTFN_POINT, mips ? DWORD(D3DTFP_LINEAR) : t[D3DTSS_MIPFILTER],
+                t[D3DTSS_ADDRESSU] == D3DTADDRESS_BORDER || t[D3DTSS_ADDRESSV] == D3DTADDRESS_BORDER ? t[D3DTSS_BORDERCOLOR] : 0,
+                mips ? static_cast<uint32_t>(m_groundMipAnisotropy) : 1u);
         }
         static_assert(kShaderStages == TextureBinding::kStages);
         m_stages = stages;
@@ -2114,7 +2117,7 @@ namespace DDrawRhi
     }
 
     bool Device::drawGround(nvrhi::IBuffer* buffer, uint32_t firstQuad, uint32_t quads, float scale, float offsetX,
-        float offsetY, float z, bool onePass, nvrhi::ITexture* const* arrays)
+        float offsetY, float z, bool onePass, nvrhi::ITexture* const* arrays, int mipAnisotropy)
     {
         std::scoped_lock lock(m_lock);
         if (!m_target || !buffer)
@@ -2194,10 +2197,12 @@ namespace DDrawRhi
         {
             m_groundArrays[0] = arrays[0];
             m_groundArrays[1] = arrays[1] ? arrays[1] : arrays[0];
+            m_groundMipAnisotropy = mipAnisotropy;
         }
         const bool ready = setup(arr ? (onePass ? kGroundOneArrFvf : kGroundArrFvf) : onePass ? kGroundOneFvf : kGroundFvf,
             nvrhi::PrimitiveType::TriangleList, state);
         m_groundArrays[0] = m_groundArrays[1] = nullptr;
+        m_groundMipAnisotropy = 0;
         m_rs[D3DRENDERSTATE_SRCBLEND] = src;
         if (!ready)
         {

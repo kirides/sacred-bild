@@ -32,11 +32,59 @@ namespace DDrawRhi::Ground
             nvrhi::TextureHandle texture;
             uint32_t width = 0, height = 0;
             nvrhi::Format format = nvrhi::Format::UNKNOWN;
+            uint32_t mips = 1;
             uint32_t used = 0, capacity = 0;
         };
         constexpr size_t kMaxArrays = 16;
         constexpr uint64_t kArrayTexels = 16ull << 20;
         std::vector<SheetArray> g_arrays;      // Context lock
+
+        uint32_t mipCount(uint32_t w, uint32_t h)
+        {
+            uint32_t n = 1;
+            while ((w | h) > 1)
+            {
+                w = std::max(1u, w >> 1);
+                h = std::max(1u, h >> 1);
+                ++n;
+            }
+            return n;
+        }
+
+        // [Render] GroundMips: the next level of a BGRA8 image, 2x2 boxes weighted by alpha (a transparent texel's color,
+        // often black, doesn't darken the edge of what is opaque next to it; the blend masks' alpha stays a plain mean).
+        void halve(const uint8_t* src, uint32_t w, uint32_t h, std::vector<uint8_t>& dst, uint32_t& dw, uint32_t& dh)
+        {
+            dw = std::max(1u, w >> 1);
+            dh = std::max(1u, h >> 1);
+            dst.resize(size_t(dw) * dh * 4);
+            for (uint32_t y = 0; y < dh; ++y)
+            {
+                for (uint32_t x = 0; x < dw; ++x)
+                {
+                    uint32_t c[3] = {}, plain[3] = {}, a = 0;
+                    for (uint32_t j = 0; j < 2; ++j)
+                    {
+                        for (uint32_t i = 0; i < 2; ++i)
+                        {
+                            const uint8_t* p = src + (size_t(std::min(y * 2 + j, h - 1)) * w + std::min(x * 2 + i, w - 1)) * 4;
+                            for (int k = 0; k < 3; ++k)
+                            {
+                                c[k] += p[k] * uint32_t(p[3]);
+                                plain[k] += p[k];
+                            }
+                            a += p[3];
+                        }
+                    }
+                    uint8_t* q = &dst[(size_t(y) * dw + x) * 4];
+                    for (int k = 0; k < 3; ++k)
+                    {
+                        q[k] = static_cast<uint8_t>(a ? (c[k] + a / 2) / a : (plain[k] + 2) / 4);
+                    }
+                    q[3] = static_cast<uint8_t>((a + 2) / 4);
+                }
+            }
+        }
     }
 
     PlaceResult placeInArray(IDirect3DDevice7* device, IDirectDrawSurface7* surface, int& group, uint32_t& slice)
@@ -47,6 +95,10 @@ namespace DDrawRhi::Ground
             return PlaceResult::Unsupported;
         }
         s->finishLoading();
+        // GroundMips: the levels are made here from the pixels (BGRA8 arrays with mip chains); a texture whose pixels
+        // can't be read goes into an array without.
+        thread_local std::vector<uint8_t> pixels, next;
+        const bool mips = Config::render.groundMips && s->readBgra8(pixels);
         std::scoped_lock lock(Context::lock());
         nvrhi::ITexture* texture = s->texture();
         if (!texture || texture == Context::clearTexture())
@@ -62,7 +114,8 @@ namespace DDrawRhi::Ground
         for (size_t i = 0; i < g_arrays.size(); ++i)
         {
             const SheetArray& a = g_arrays[i];
-            if (a.width == d.width && a.height == d.height && a.format == d.format && a.used < a.capacity)
+            if (a.width == d.width && a.height == d.height && (mips ? a.mips > 1 : a.mips == 1 && a.format == d.format) &&
+                a.used < a.capacity)
             {
                 at = i;
                 break;
@@ -77,21 +130,39 @@ namespace DDrawRhi::Ground
             SheetArray a;
             a.width = d.width;
             a.height = d.height;
-            a.format = d.format;
+            a.format = mips ? nvrhi::Format::BGRA8_UNORM : d.format;
+            a.mips = mips ? mipCount(d.width, d.height) : 1;
             a.capacity = static_cast<uint32_t>(std::clamp<uint64_t>(kArrayTexels / (uint64_t(d.width) * d.height), 4, 256));
             a.texture = Context::device()->createTexture(nvrhi::TextureDesc().setDimension(nvrhi::TextureDimension::Texture2DArray)
-                .setWidth(d.width).setHeight(d.height).setArraySize(a.capacity).setFormat(d.format)
+                .setWidth(d.width).setHeight(d.height).setArraySize(a.capacity).setFormat(a.format).setMipLevels(a.mips)
                 .setDebugName("ground sheets").setInitialState(nvrhi::ResourceStates::ShaderResource).setKeepInitialState(true));
             if (!a.texture)
             {
                 LOG("NVRHI backend: ground: a {}x{} array of {} sheets could not be created", d.width, d.height, a.capacity);
                 return PlaceResult::Unsupported;
             }
-            LOG("NVRHI backend: ground: sheet array {} ({}x{}, {} slices, format {})", g_arrays.size() + 1, d.width, d.height,
-                a.capacity, static_cast<int>(d.format));
+            LOG("NVRHI backend: ground: sheet array {} ({}x{}, {} slices, format {}, {} mip levels)", g_arrays.size() + 1,
+                d.width, d.height, a.capacity, static_cast<int>(a.format), a.mips);
             g_arrays.push_back(std::move(a));
         }
         SheetArray& a = g_arrays[at];
+        if (a.mips > 1)
+        {
+            uint32_t w = d.width, h = d.height;
+            Context::commands()->writeTexture(a.texture, a.used, 0, pixels.data(), size_t(w) * 4);
+            for (uint32_t level = 1; level < a.mips; ++level)
+            {
+                uint32_t nw = 0, nh = 0;
+                halve(pixels.data(), w, h, next, nw, nh);
+                pixels.swap(next);
+                w = nw;
+                h = nh;
+                Context::commands()->writeTexture(a.texture, a.used, level, pixels.data(), size_t(w) * 4);
+            }
+            group = static_cast<int>(at);
+            slice = a.used++;
+            return PlaceResult::Ok;
+        }
         nvrhi::TextureSlice to;
         to.arraySlice = a.used;
         to.width = d.width;
@@ -112,6 +183,11 @@ namespace DDrawRhi::Ground
         {
             a.used = 0;     // the arrays stay, emptied
         }
+    }
+
+    bool arrayMips(int group)
+    {
+        return group >= 0 && static_cast<size_t>(group) < g_arrays.size() && g_arrays[static_cast<size_t>(group)].mips > 1;
     }
 
     nvrhi::ITexture* arrayTexture(int group)
@@ -212,6 +288,6 @@ namespace DDrawRhi::Ground
             return false;
         }
         return dev && mesh && dev->drawGround(mesh->buffer.buffer, d.firstQuad, d.quads, d.scale, d.offsetX, d.offsetY, d.z,
-            d.onePass, arrays);
+            d.onePass, arrays, arrayMips(d.arrays[0]) || arrayMips(d.arrays[1]) ? std::max(1, Config::render.groundAnisotropy) : 0);
     }
 }

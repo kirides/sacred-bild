@@ -1315,10 +1315,12 @@ namespace DDrawRhi
             return g_clear;
         }
 
-        nvrhi::ISampler* sampler(DWORD addressU, DWORD addressV, bool magLinear, bool minLinear, DWORD mipFilter, DWORD border)
+        nvrhi::ISampler* sampler(DWORD addressU, DWORD addressV, bool magLinear, bool minLinear, DWORD mipFilter, DWORD border,
+            uint32_t anisotropy)
         {
+            anisotropy = std::clamp<uint32_t>(anisotropy, 1, 16);
             const uint32_t key = (addressU & 7) | (addressV & 7) << 3 | (magLinear ? 1u : 0u) << 6 | (minLinear ? 1u : 0u) << 7 |
-                (mipFilter & 3) << 8 | (border ? 1u : 0u) << 10;
+                (mipFilter & 3) << 8 | (border ? 1u : 0u) << 10 | anisotropy << 11;
             // The same state draw after draw: one entry in front of the map.
             static uint32_t lastKey = ~0u;
             static nvrhi::ISampler* last = nullptr;
@@ -1349,6 +1351,10 @@ namespace DDrawRhi
             desc.magFilter = magLinear;
             desc.minFilter = minLinear;
             desc.mipFilter = mipFilter == D3DTFP_LINEAR;
+            if (anisotropy > 1)
+            {
+                desc.setAllFilters(true).setMaxAnisotropy(static_cast<float>(anisotropy));
+            }
             if (border)
             {
                 desc.borderColor = nvrhi::Color(((border >> 16) & 255) / 255.0f, ((border >> 8) & 255) / 255.0f,

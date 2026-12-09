@@ -539,7 +539,8 @@ float3 arrayCoord(float2 uv)
 }
 #define SAMPLE0(uv) tex0.Sample(samp0, arrayCoord(uv))
 #define SAMPLE1(uv) tex1.Sample(samp1, arrayCoord(uv))
-#define SAMPLELEVEL(t, uv) t.SampleLevel(samp0, arrayCoord(uv), 0)
+// GroundMips: one-pass samples sit in a branch, so their gradients are taken before it (all six, in uniform flow).
+#define SAMPLELEVEL(t, uv) t.SampleGrad(samp0, arrayCoord(uv), gx, gy)
 #else
 #define SAMPLE0(uv) tex0.Sample(samp0, uv)
 #define SAMPLE1(uv) tex1.Sample(samp1, uv)
@@ -548,8 +549,8 @@ float3 arrayCoord(float2 uv)
 
 #ifdef GROUND_ONEPASS
 // Sample j of a one-pass tile: from atlas page 0 (stage 0's texture) or page 1 (stage 1's), bit 16 + j of the roles.
-// No mipmaps on the pages: SampleLevel, which also stays valid in the branch.
-float4 groundSample(uint roles, uint j, float2 uv)
+// No mipmaps on the pages: SampleLevel, which also stays valid in the branch (arrays: SampleGrad with the gradients).
+float4 groundSample(uint roles, uint j, float2 uv, float2 gx, float2 gy)
 {
     float4 t;
     [branch] if (((roles >> (16 + j)) & 1) != 0)
@@ -569,6 +570,12 @@ float4 groundOnePass(VSOut i)
     const uint r = i.roles;
     const float4 d = i.diffuse;
     const float2 uv[6] = {i.uvA.xy, i.uvA.zw, i.uvB.xy, i.uvB.zw, i.uvC.xy, i.uvC.zw};
+    float2 gx[6], gy[6];
+    [unroll] for (uint k = 0; k < 6; ++k)
+    {
+        gx[k] = ddx(uv[k]);
+        gy[k] = ddy(uv[k]);
+    }
     float3 color = 0;
     float through = 1;          // how much of the target shows through
     float3 pending = 0;
@@ -577,7 +584,7 @@ float4 groundOnePass(VSOut i)
         const uint role = (r >> (2 * j)) & 3;
         if (role == 0)
             break;
-        const float4 t = groundSample(r, j, uv[j]);
+        const float4 t = groundSample(r, j, uv[j], gx[j], gy[j]);
         if (role == 2)
         {
             pending = t.rgb * d.rgb;

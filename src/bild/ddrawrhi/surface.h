@@ -133,6 +133,9 @@ namespace DDrawRhi
         bool pending() const;
         // Waits for a streamed texture's pixels (or reads them on this thread).
         void finishLoading();
+        // A texture's pixels as BGRA8 (width * 4 a row), from its system memory copy or its pak entry (streamed); false
+        // if it has neither (GPU-only, or the pak can't be read).
+        bool readBgra8(std::vector<uint8_t>& out);
 
         // IUnknown
         STDMETHOD(QueryInterface)(REFIID riid, LPVOID* out) override;

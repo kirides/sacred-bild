@@ -1362,6 +1362,27 @@ namespace DDrawRhi
         }
     }
 
+    bool Surface::readBgra8(std::vector<uint8_t>& out)
+    {
+        const UINT w = width(), h = height();
+        if (m_kind != Kind::Texture || !w || !h)
+        {
+            return false;
+        }
+        out.resize(size_t(w) * h * 4);
+        if (m_stream)
+        {
+            std::vector<uint8_t> pixels;
+            return TextureStream::read(m_stream->source, pixels) &&
+                pixels.size() >= size_t(w) * h * m_stream->source.bytesPerPixel() &&
+                toBgra8(m_format, m_desc.ddpfPixelFormat, pixels.data(), static_cast<int>(w * m_stream->source.bytesPerPixel()),
+                    w, h, out.data(), w * 4);
+        }
+        std::scoped_lock lock(m_lock);
+        return !m_cpu.empty() && !m_mapped &&
+            toBgra8(m_format, m_desc.ddpfPixelFormat, m_cpu.data(), static_cast<int>(m_cpuPitch), w, h, out.data(), w * 4);
+    }
+
     bool Surface::streamUpload()
     {
         std::scoped_lock lock(m_lock);

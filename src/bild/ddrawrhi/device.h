@@ -39,7 +39,7 @@ namespace DDrawRhi
         // drawn with the current state as the game's pretransformed quads at `scale` and `offset` with depth `z`. False
         // (nothing drawn) if the state needs what the ground mode doesn't do.
         bool drawGround(nvrhi::IBuffer* buffer, uint32_t firstQuad, uint32_t quads, float scale, float offsetX,
-            float offsetY, float z, bool onePass = false, nvrhi::ITexture* const* arrays = nullptr);
+            float offsetY, float z, bool onePass = false, nvrhi::ITexture* const* arrays = nullptr, int mipAnisotropy = 0);
         // GpuSkin's pieces (skin.h): `vertexCount` DDraw9::Skin::Vertex of `vertices` from `firstVertex` on, the triangle list at `firstIndex`
         // of `indices`, skinned by `draw`'s palette and lit with the current state. False (nothing drawn: the caller
         // skins on the CPU) if the state needs what the skinning mode doesn't do.
@@ -243,6 +243,7 @@ namespace DDrawRhi
         uint32_t m_stageState[3] = {};
         uint32_t m_textureSlots = 0, m_samplerSlots = 0;    // bindless: the next draw's (setup)
         nvrhi::ITexture* m_groundArrays[2] = {};            // drawGround's sheet arrays for stages 0 and 1 (setup)
+        int m_groundMipAnisotropy = 0;                      // > 0: their sampling uses the mips, with this anisotropy
         uint32_t m_paletteId = 0;               // the palette at m_boneBase (0: none)
         uint32_t m_paletteEpoch = 0;
         std::vector<float> m_palette;
