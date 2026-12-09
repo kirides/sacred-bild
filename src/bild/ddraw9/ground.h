@@ -2,6 +2,7 @@
 #include <windows.h>
 
 #include <cstdint>
+#include <string>
 
 struct IDirect3DDevice7;
 struct IDirectDrawSurface7;
@@ -48,6 +49,8 @@ namespace DDraw9::Ground
         float offsetX, offsetY;
         float z;
         bool onePass = false;   // OnePassVertex quads; firstQuad and quads count those
+        // [Render] GroundArrays: the sheet arrays (placeInArray's groups) for stages 0 and 1; -1 none (bound textures).
+        int arrays[2] = {-1, -1};
     };
 
     // True if `device` is the backend's and it can run the shader.
@@ -56,6 +59,12 @@ namespace DDraw9::Ground
     bool bindless(IDirect3DDevice7* device);
     // True if `device` draws OnePassVertex quads.
     bool onePass(IDirect3DDevice7* device);
+    // [Render] GroundArrays (NVRHI backend): the ground's sheets as slices of texture arrays, one per size and format.
+    // placeInArray copies `surface` into one: 0 done, 1 the arrays are full (start over), 2 not possible.
+    bool arrays(IDirect3DDevice7* device);
+    int placeInArray(IDirect3DDevice7* device, IDirectDrawSurface7* surface, int& group, uint32_t& slice);
+    void resetArrays(IDirect3DDevice7* device);
+    std::string arraysSummary(IDirect3DDevice7* device);
     // The entry of the texture table for `surface`, loading it first if it still is; the caller keeps a reference on
     // the surface as long as quads name the entry.
     bool textureSlot(IDirect3DDevice7* device, IDirectDrawSurface7* surface, uint32_t& slot);

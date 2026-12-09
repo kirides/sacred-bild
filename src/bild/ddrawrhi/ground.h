@@ -2,6 +2,7 @@
 #include "ddraw9/ground.h"
 
 #include <cstdint>
+#include <string>
 
 struct IDirect3DDevice7;
 struct IDirectDrawSurface7;
@@ -21,4 +22,11 @@ namespace DDrawRhi::Ground
     void releaseMesh(Mesh* mesh);
     bool write(IDirect3DDevice7* device, Mesh* mesh, uint32_t first, const DDraw9::Ground::Vertex* vertices, uint32_t count);
     bool draw(IDirect3DDevice7* device, Mesh* mesh, const DDraw9::Ground::Draw& draw);
+
+    // [Render] GroundArrays: `surface` copied into a slice of the sheet array of its size and format (Draw::arrays names
+    // the array by `group`).
+    enum class PlaceResult { Ok, Full, Unsupported };
+    PlaceResult placeInArray(IDirect3DDevice7* device, IDirectDrawSurface7* surface, int& group, uint32_t& slice);
+    void resetArrays();
+    std::string arraysSummary();
 }

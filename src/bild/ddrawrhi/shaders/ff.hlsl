@@ -128,7 +128,13 @@ static uint pixelSlots;
 
 #ifdef BINDLESS
 // bindless.cpp's sizes. The slots are push constants, uniform over the draw: no NonUniformResourceIndex.
+#ifdef GROUND_ARRAY
+// [Render] GroundArrays: the ground's sheets as slices of texture arrays (render/ground_textures.cpp); the table's
+// entries for them are array views.
+Texture2DArray textureTable[8192] : register(t0, space1);
+#else
 Texture2D textureTable[8192] : register(t0, space1);
+#endif
 SamplerState samplerArray[32] : register(s0);
 #ifdef GROUND_SLOTS
 #define tex0 textureTable[NonUniformResourceIndex(pixelSlots & 0xFFFF)]
@@ -149,8 +155,13 @@ SamplerState samplerArray[32] : register(s0);
 #define samp1 samplerArray[DRAW.samplerSlots >> 16]
 #endif
 #else
+#ifdef GROUND_ARRAY
+Texture2DArray tex0 : register(t0);
+Texture2DArray tex1 : register(t1);
+#else
 Texture2D tex0 : register(t0);
 Texture2D tex1 : register(t1);
+#endif
 SamplerState samp0 : register(s0);
 SamplerState samp1 : register(s1);
 #endif
@@ -442,6 +453,7 @@ float4 stage(uint4 s, uint4 sb, float4 current, float4 diffuse, float4 specular,
     return float4(color.rgb, alpha);
 }
 
+#ifndef GROUND_ARRAY
 // [Render] SpriteFilter: an edge-directed magnification filter in the manner of xBR (level 1), for the game's
 // point-sampled 2D art (ground tiles, sprites) in the world view. Each screen pixel looks at the texel it falls in (E)
 // and the 5x5 texels around it, mirrored so that the corner of E nearest to the pixel is the lower right one. Where an
@@ -498,6 +510,8 @@ float4 filter2D(float2 uv)
     return lerp(E, other, cover);
 }
 
+#endif
+
 bool alphaPasses(float alpha)
 {
     const float a = round(saturate(alpha) * 255.0);
@@ -514,6 +528,24 @@ bool alphaPasses(float alpha)
     }
 }
 
+#ifdef GROUND_ARRAY
+// GroundArrays: a ground coordinate carries its sheet's slice as u + 2 * slice (the cell coordinates lie within -0.01 ..
+// 1.01, render/ground_mesh.cpp), so neither the vertex format nor the vertex shader changes. Wrap addressing then works
+// on the sheet itself.
+float3 arrayCoord(float2 uv)
+{
+    const float slice = floor((uv.x + 0.5) * 0.5);
+    return float3(uv.x - 2.0 * slice, uv.y, slice);
+}
+#define SAMPLE0(uv) tex0.Sample(samp0, arrayCoord(uv))
+#define SAMPLE1(uv) tex1.Sample(samp1, arrayCoord(uv))
+#define SAMPLELEVEL(t, uv) t.SampleLevel(samp0, arrayCoord(uv), 0)
+#else
+#define SAMPLE0(uv) tex0.Sample(samp0, uv)
+#define SAMPLE1(uv) tex1.Sample(samp1, uv)
+#define SAMPLELEVEL(t, uv) t.SampleLevel(samp0, uv, 0)
+#endif
+
 #ifdef GROUND_ONEPASS
 // Sample j of a one-pass tile: from atlas page 0 (stage 0's texture) or page 1 (stage 1's), bit 16 + j of the roles.
 // No mipmaps on the pages: SampleLevel, which also stays valid in the branch.
@@ -521,9 +553,9 @@ float4 groundSample(uint roles, uint j, float2 uv)
 {
     float4 t;
     [branch] if (((roles >> (16 + j)) & 1) != 0)
-        t = tex1.SampleLevel(samp0, uv, 0);
+        t = SAMPLELEVEL(tex1, uv);
     else
-        t = tex0.SampleLevel(samp0, uv, 0);
+        t = SAMPLELEVEL(tex0, uv);
     return t;
 }
 
@@ -583,11 +615,15 @@ float4 psMain(VSOut i) : SV_Target
     if (stage0.x > 1)
     {
         const float4 texel0 = stage0b.z == 0 ? float4(1, 1, 1, 1)
-            : (psFlags & FLAG_FILTER2D) != 0 ? filter2D(i.uv0) : tex0.Sample(samp0, i.uv0);
+#ifdef GROUND_ARRAY
+            : SAMPLE0(i.uv0);
+#else
+            : (psFlags & FLAG_FILTER2D) != 0 ? filter2D(i.uv0) : SAMPLE0(i.uv0);
+#endif
         current = stage(stage0, stage0b, current, i.diffuse, i.specular, texel0);
         if (stage1.x > 1)
         {
-            const float4 texel1 = stage1b.z != 0 ? tex1.Sample(samp1, i.uv1) : float4(1, 1, 1, 1);
+            const float4 texel1 = stage1b.z != 0 ? SAMPLE1(i.uv1) : float4(1, 1, 1, 1);
             current = stage(stage1, stage1b, current, i.diffuse, i.specular, texel1);
         }
     }

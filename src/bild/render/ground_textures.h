@@ -41,6 +41,8 @@ namespace GroundTextures
         // Forgets every texture; quads built from them are gone too.
         virtual void reset() = 0;
         virtual std::string summary() const = 0;    // for the statistics line
+        // The groups are sheet arrays (Ground::Draw::arrays), the coordinates u + 2 * slice.
+        virtual bool arrays() const { return false; }
     };
 
     // Textures copied into pages of 4096x4096 (wrap gutter), one binding per page. Any device.
@@ -48,4 +50,7 @@ namespace GroundTextures
     // The game's own surfaces named by bindless table entries; a reference is held on each. For devices where
     // DDraw9::Ground::bindless() says so.
     std::unique_ptr<Source> makeBindless(IDirect3DDevice7* device);
+    // [Render] GroundArrays: each texture a slice of a texture array of its size and format, any size (texture packs);
+    // a group per array. For devices where DDraw9::Ground::arrays() says so.
+    std::unique_ptr<Source> makeArrays(IDirect3DDevice7* device);
 }

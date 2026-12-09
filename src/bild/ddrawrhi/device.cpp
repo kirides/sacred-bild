@@ -102,7 +102,15 @@ namespace DDrawRhi
         // ... and of [Render] GroundOnePass's tiles (DDraw9::Ground::OnePassVertex).
         constexpr DWORD kGroundOneFvf = 0x7FFB0000;
         constexpr UINT kGroundOneStride = 64;
-        bool groundKey(DWORD fvf) { return fvf == kGroundFvf || fvf == kGroundOneFvf; }
+        // ... and both with [Render] GroundArrays' sheet arrays bound (the same vertices, other pixel shaders).
+        constexpr DWORD kGroundArrFvf = 0x7FFA0000;
+        constexpr DWORD kGroundOneArrFvf = 0x7FF90000;
+        bool groundKey(DWORD fvf)
+        {
+            return fvf == kGroundFvf || fvf == kGroundOneFvf || fvf == kGroundArrFvf || fvf == kGroundOneArrFvf;
+        }
+        bool groundOneKey(DWORD fvf) { return fvf == kGroundOneFvf || fvf == kGroundOneArrFvf; }
+        bool groundArrKey(DWORD fvf) { return fvf == kGroundArrFvf || fvf == kGroundOneArrFvf; }
         constexpr uint32_t kQuadsPerDraw = 16384;     // 16-bit indices
         // ... and of the skinning mode (skin.h), without and with a per-vertex diffuse stream (in slot 2).
         constexpr DWORD kSkinFvf = 0x7FFE0000;
@@ -208,6 +216,10 @@ namespace DDrawRhi
 
         nvrhi::IInputLayout* inputLayout(DWORD fvf)
         {
+            if (groundArrKey(fvf))
+            {
+                return inputLayout(fvf == kGroundArrFvf ? kGroundFvf : kGroundOneFvf);
+            }
             auto it = g_shared->inputLayouts.find(fvf);
             if (it != g_shared->inputLayouts.end())
             {
@@ -1080,9 +1092,10 @@ namespace DDrawRhi
         }
 
         nvrhi::GraphicsPipelineDesc desc;
-        desc.VS = fvf == kSkinStreamFvf ? g_shared->binding->skinStreamShader(false) : fvf == kGroundOneFvf
-            ? g_shared->binding->groundOnePassShader(false) : g_shared->binding->vertexShader(fvf == kGroundFvf);
-        desc.PS = fvf == kSkinStreamFvf ? g_shared->binding->skinStreamShader(true) : fvf == kGroundOneFvf
+        desc.VS = fvf == kSkinStreamFvf ? g_shared->binding->skinStreamShader(false) : groundOneKey(fvf)
+            ? g_shared->binding->groundOnePassShader(false) : g_shared->binding->vertexShader(fvf == kGroundFvf || fvf == kGroundArrFvf);
+        desc.PS = fvf == kSkinStreamFvf ? g_shared->binding->skinStreamShader(true) : groundArrKey(fvf)
+            ? g_shared->binding->groundArrayShader(fvf == kGroundOneArrFvf) : fvf == kGroundOneFvf
             ? g_shared->binding->groundOnePassShader(true) : g_shared->binding->pixelShader(fvf == kGroundFvf);
         desc.inputLayout = inputLayout(fvf);
         desc.primType = type;
@@ -1154,7 +1167,8 @@ namespace DDrawRhi
         TextureBinding::Stages stages;
         for (DWORD s = 0; s < kShaderStages; ++s)
         {
-            nvrhi::ITexture* texture = m_textures[s] ? m_textures[s]->texture() : nullptr;    // uploads CPU changes
+            nvrhi::ITexture* texture = s < 2 && m_groundArrays[s] ? m_groundArrays[s]
+                : m_textures[s] ? m_textures[s]->texture() : nullptr;    // uploads CPU changes
             stages.textures[s] = texture ? texture : Context::whiteTexture();
             const DWORD* t = m_tss[s];
             stages.samplers[s] = Context::sampler(t[D3DTSS_ADDRESSU], t[D3DTSS_ADDRESSV], t[D3DTSS_MAGFILTER] != D3DTFG_POINT,
@@ -2100,7 +2114,7 @@ namespace DDrawRhi
     }
 
     bool Device::drawGround(nvrhi::IBuffer* buffer, uint32_t firstQuad, uint32_t quads, float scale, float offsetX,
-        float offsetY, float z, bool onePass)
+        float offsetY, float z, bool onePass, nvrhi::ITexture* const* arrays)
     {
         std::scoped_lock lock(m_lock);
         if (!m_target || !buffer)
@@ -2174,7 +2188,16 @@ namespace DDrawRhi
         {
             m_rs[D3DRENDERSTATE_SRCBLEND] = D3DBLEND_ONE;
         }
-        const bool ready = setup(onePass ? kGroundOneFvf : kGroundFvf, nvrhi::PrimitiveType::TriangleList, state);
+        // [Render] GroundArrays: both stages get a sheet array (the shader declares arrays for both).
+        const bool arr = arrays && arrays[0];
+        if (arr)
+        {
+            m_groundArrays[0] = arrays[0];
+            m_groundArrays[1] = arrays[1] ? arrays[1] : arrays[0];
+        }
+        const bool ready = setup(arr ? (onePass ? kGroundOneArrFvf : kGroundArrFvf) : onePass ? kGroundOneFvf : kGroundFvf,
+            nvrhi::PrimitiveType::TriangleList, state);
+        m_groundArrays[0] = m_groundArrays[1] = nullptr;
         m_rs[D3DRENDERSTATE_SRCBLEND] = src;
         if (!ready)
         {

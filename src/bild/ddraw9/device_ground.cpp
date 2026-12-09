@@ -182,7 +182,7 @@ namespace DDraw9
     bool Device::drawGround(const Ground::Draw& draw)
     {
         std::scoped_lock lock(m_lock);
-        if (draw.onePass || !initGround() || !draw.mesh || draw.firstQuad + draw.quads > draw.mesh->capacity)
+        if (draw.onePass || draw.arrays[0] >= 0 || !initGround() || !draw.mesh || draw.firstQuad + draw.quads > draw.mesh->capacity)
         {
             return false;
         }
@@ -299,6 +299,33 @@ namespace DDraw9
     bool Ground::onePass(IDirect3DDevice7* device)
     {
         return !Device::from(device) && DDrawRhi::Ground::available(device);
+    }
+
+    bool Ground::arrays(IDirect3DDevice7* device)
+    {
+        return !Device::from(device) && DDrawRhi::Ground::available(device);
+    }
+
+    int Ground::placeInArray(IDirect3DDevice7* device, IDirectDrawSurface7* surface, int& group, uint32_t& slice)
+    {
+        if (Device::from(device))
+        {
+            return 2;
+        }
+        return static_cast<int>(DDrawRhi::Ground::placeInArray(device, surface, group, slice));
+    }
+
+    void Ground::resetArrays(IDirect3DDevice7* device)
+    {
+        if (!Device::from(device))
+        {
+            DDrawRhi::Ground::resetArrays();
+        }
+    }
+
+    std::string Ground::arraysSummary(IDirect3DDevice7* device)
+    {
+        return Device::from(device) ? std::string() : DDrawRhi::Ground::arraysSummary();
     }
 
     bool Ground::textureSlot(IDirect3DDevice7* device, IDirectDrawSurface7* surface, uint32_t& slot)

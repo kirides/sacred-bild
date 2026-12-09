@@ -680,6 +680,11 @@ namespace
                     }
                     Ground::Draw d = {gr.mesh, 0, gr.onePass ? gr.uploaded / 2 : gr.uploaded, invZoom, slotX[s] * invZoom,
                         slotY[s] * invZoom, kGroundZ, gr.onePass};
+                    if (g.textures->arrays())
+                    {
+                        d.arrays[0] = gr.group0;
+                        d.arrays[1] = twoTextures || gr.onePass ? gr.group1 : -1;
+                    }
                     if (!proxy->drawDirect(&drawCallback, &d))
                     {
                         failed = true;
@@ -879,9 +884,11 @@ void GroundMesh::beginFrame(cWorldView* view, IDirect3DDevice7* device)
         }
         else
         {
-            g.textures = GroundTextures::makeAtlas();
+            const bool arrays = Config::render.groundArrays && Ground::arrays(g.real);
+            g.textures = arrays ? GroundTextures::makeArrays(g.real) : GroundTextures::makeAtlas();
             g.onePass = Config::render.groundOnePass && Ground::onePass(g.real);
-            LOG("Ground mesh: textures copied into atlas pages{}", g.onePass ? ", one quad a tile (GroundOnePass)" : "");
+            LOG("Ground mesh: textures copied into {}{}", arrays ? "texture arrays (GroundArrays)" : "atlas pages",
+                g.onePass ? ", one quad a tile (GroundOnePass)" : "");
         }
     }
     ++g.frame;

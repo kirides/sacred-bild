@@ -98,6 +98,7 @@ namespace Config
         // [Render] GroundOnePass: NVRHI backend, atlas pages: a tile's base texture and blend layers drawn as one quad, the
         // layers blended in the shader instead of one more quad over the tile each.
         bool groundOnePass = true;
+        bool groundArrays = true;
         // Filtering of the game world's textures: 0 the game's own point sampling, 1 sharp bilinear (crisp texels, soft
         // edges; Direct3D 9 backend, point sampling elsewhere), 2 bilinear (smoother when zoomed in). The interface
         // follows [UI] LinearFilter.

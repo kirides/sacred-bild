@@ -298,6 +298,7 @@ void ConfigFile::load(const std::wstring& gameDir)
     Config::render.trimSprites = readInt(ini, L"Render", L"TrimSprites", Config::render.trimSprites) != 0;
     Config::render.groundBindless = readInt(ini, L"Render", L"GroundBindless", Config::render.groundBindless) != 0;
     Config::render.groundOnePass = readInt(ini, L"Render", L"GroundOnePass", Config::render.groundOnePass) != 0;
+    Config::render.groundArrays = readInt(ini, L"Render", L"GroundArrays", Config::render.groundArrays) != 0;
     {
         Config::render.worldScale = std::clamp(static_cast<float>(_wtof(readString(ini, L"Render", L"WorldScale", L"1").c_str())), 1.0f, 3.0f);
         const std::wstring smaa = readString(ini, L"Render", L"SMAA", L"Off");
