@@ -27,6 +27,22 @@
 local native = ...
 local kernel = {slot_reservations = {}}   -- slot_reservations: mod -> its gear.game.reserve_slots list
 
+-- A handler array is never changed in place: a dispatch walks the array it started with, so a handler may add or remove handlers
+-- while it runs, and no copy is made per event and frame.
+function kernel.list_with(list, item)
+    local out = {}
+    if list then for i = 1, #list do out[i] = list[i] end end
+    out[#out + 1] = item
+    return out
+end
+function kernel.list_without(list, gone)
+    local out = {}
+    for i = 1, #list do
+        if not gone(list[i]) then out[#out + 1] = list[i] end
+    end
+    return out
+end
+
 -- Opt-in profiler (environment SACREDGEAR_PROF): per-native, per-handler and per-tick-phase times, Lua memory; dumped to the log every 5 s.
 if os.getenv('SACREDGEAR_PROF') then
     local clock, wrapnat = native.time, {}

@@ -570,7 +570,7 @@ end
 -- The declared keys' handlers: fired once per press, with exactly the bound modifiers held.
 local function poll_keys()
     if #key_handlers == 0 then return end
-    for _, h in ipairs({unpack(key_handlers)}) do
+    for _, h in ipairs(key_handlers) do
         if not h.mod.disabled then
             local text = key_binding(h.entry, h.def)
             local down = false
@@ -683,13 +683,11 @@ local function make_keys_api(mod)
     function api.on(id, fn)
         assert(type(fn) == 'function', 'handler must be a function')
         local h = {mod = mod, id = id, def = def_of(id), fn = fn, entry = mod.entry}
-        key_handlers[#key_handlers + 1] = h
+        key_handlers = kernel.list_with(key_handlers, h)
         return h
     end
     function api.off(h)
-        for i = #key_handlers, 1, -1 do
-            if key_handlers[i] == h then table.remove(key_handlers, i) end
-        end
+        key_handlers = kernel.list_without(key_handlers, function(o) return o == h end)
     end
     -- gear.keys.trigger(id): fires the handlers of the declared key as if the player pressed it (a close button of the mod's own window uses it).
     function api.trigger(id)
@@ -1665,10 +1663,8 @@ local function make_env(mod)
     function gear.on(event, fn)
         assert(type(event) == 'string', 'event name must be a string')
         assert(type(fn) == 'function', 'handler must be a function')
-        local list = handlers[event]
-        if not list then list = {}; handlers[event] = list end
         local h = {mod = mod, fn = fn, event = event}
-        list[#list + 1] = h
+        handlers[event] = kernel.list_with(handlers[event], h)
         if event == 'level.factor' then native.level_factor_active(true) end
         if event == 'combat.constant' then native.combat_constant_active(true) end
         if event == 'creature.ability' then native.creature_ability_active(true) end
@@ -1698,9 +1694,8 @@ local function make_env(mod)
     function gear.off(h)
         local list = h and handlers[h.event]
         if not list then return end
-        for i = #list, 1, -1 do
-            if list[i] == h then table.remove(list, i) end
-        end
+        list = kernel.list_without(list, function(o) return o == h end)
+        handlers[h.event] = list
         if h.event == 'level.factor' and #list == 0 then native.level_factor_active(false) end
         if h.event == 'combat.constant' and #list == 0 then native.combat_constant_active(false) end
         if h.event == 'creature.ability' and #list == 0 then native.creature_ability_active(false) end
@@ -2043,15 +2038,11 @@ local function unload_mod(e)
     local m = e.m
     kernel.dispatch_to(m, 'unload')
     kernel.restore_socketables(m)
-    for _, list in pairs(handlers) do
-        for i = #list, 1, -1 do
-            if list[i].mod == m then table.remove(list, i) end
-        end
+    for name, list in pairs(handlers) do
+        handlers[name] = kernel.list_without(list, function(o) return o.mod == m end)
     end
     for name, d in pairs(EV.declared) do if d.mod == m.id then EV.declared[name] = nil end end
-    for i = #key_handlers, 1, -1 do
-        if key_handlers[i].mod == m then table.remove(key_handlers, i) end
-    end
+    key_handlers = kernel.list_without(key_handlers, function(o) return o.mod == m end)
     for i = #mods, 1, -1 do
         if mods[i] == m then table.remove(mods, i) end
     end
@@ -2385,7 +2376,7 @@ end
 function kernel.dispatch_to(mod, event, ...)
     local list = handlers[event]
     if not list then return end
-    for _, h in ipairs({unpack(list)}) do
+    for _, h in ipairs(list) do
         if h.mod == mod and not mod.disabled then
             call(mod, event, h.fn, ...)
         end
@@ -2396,10 +2387,9 @@ end
 function kernel.dispatch(event, ...)
     local list = handlers[event]
     if not list then return end
-    -- A copy: handlers may add or remove handlers while they run.
-    local snapshot = {unpack(list)}
-    for i = 1, #snapshot do
-        local h = snapshot[i]
+    -- Handlers may add or remove handlers while they run: that makes a new array (kernel.list_with), this one stays.
+    for i = 1, #list do
+        local h = list[i]
         if not h.mod.disabled then
             call(h.mod, event, h.fn, ...)
         end

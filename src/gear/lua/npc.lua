@@ -509,6 +509,9 @@ end
 
 local function click_frame(state)
     if state.mode ~= 'game' or state.escape_menu or state.message_box or state.exclusive or dialog then return end
+    -- No NPC of this mod in the savegame: nothing to click, so the world under the cursor is not asked for every frame. (A network
+    -- game asks all the same: the NPC may be the host's.)
+    if not pending and #data().list == 0 and not gear.mp.active() then return end
     local hero = gear.world.hero()
     if not hero then return end
     if pending then

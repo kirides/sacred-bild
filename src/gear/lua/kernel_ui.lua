@@ -738,7 +738,7 @@ local function apply_game_layout()
         if e then
             local sx, sy = from_virtual(e.x, e.y)
             native.ui_move_window(w.slot, sx - w.x, sy - w.y, true)
-            uis.win_frame = nil
+            uis.win_frame, uis.win_one = nil, nil
         end
     end
     -- the token of what is there now: placing a window changes its frame only, which the token leaves out
@@ -2833,7 +2833,7 @@ local function make_ui(mod)
     function ui.set_window_position(name, x, y)
         for _, w in ipairs(uis.windows_now()) do
             if w.name:upper() == tostring(name):upper() and w.movable then
-                uis.win_frame = nil
+                uis.win_frame, uis.win_one = nil, nil
                 if not native.ui_move_window(w.slot, x - w.x, y - w.y, true) then return false end
                 local vx, vy = to_virtual(x, y)
                 layout_set('game:' .. w.name, {x = vx, y = vy})
@@ -2846,7 +2846,7 @@ local function make_ui(mod)
     function ui.reset_window(name)
         for _, w in ipairs(uis.windows_now()) do
             if w.name:upper() == tostring(name):upper() then
-                uis.win_frame = nil
+                uis.win_frame, uis.win_one = nil, nil
                 native.ui_move_window(w.slot, 0, 0, false)
                 if layout_get()['game:' .. w.name] then layout_set('game:' .. w.name, nil) end
                 return true
@@ -2883,15 +2883,22 @@ local function make_ui(mod)
     -- alone, without building the list)
     function ui.window(name)
         local want = tostring(name):upper()
-        if native.ui_window and (uis.win_frame ~= uis.frame or not uis.win_cache) then return native.ui_window(want) end
-        for _, w in ipairs(uis.windows_now()) do
-            if w.name:upper() == want then
-                local c = {}
-                for k, v in pairs(w) do c[k] = v end
-                return c
+        local found
+        if native.ui_window and (uis.win_frame ~= uis.frame or not uis.win_cache) then
+            -- asked once per frame and name: several mods watch the same window (the chest) every frame
+            local one = uis.win_one
+            if not one or one.frame ~= uis.frame then one = {frame = uis.frame}; uis.win_one = one end
+            found = one[want]
+            if found == nil then found = native.ui_window(want) or false; one[want] = found end
+        else
+            for _, w in ipairs(uis.windows_now()) do
+                if w.name:upper() == want then found = w break end
             end
         end
-        return nil
+        if not found then return nil end
+        local c = {}
+        for k, v in pairs(found) do c[k] = v end
+        return c
     end
     function ui.state() return native.ui_state() end
     -- ui.tooltip_rect(w, h, opts) -> x, y: where to put a w x h tooltip (or any popup beside the cursor) so that it is
