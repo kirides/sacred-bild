@@ -84,6 +84,7 @@ set(DDRAWRHI_SOURCES
   src/bild/ddrawrhi/context.cpp
   src/bild/ddrawrhi/device.cpp
   src/bild/ddrawrhi/directdraw.cpp
+  src/bild/ddrawrhi/bc_encode.cpp
   src/bild/ddrawrhi/ground.cpp
   src/bild/ddrawrhi/skin.cpp
   src/bild/ddrawrhi/smaa.cpp

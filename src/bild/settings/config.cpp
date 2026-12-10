@@ -303,6 +303,7 @@ void ConfigFile::load(const std::wstring& gameDir)
     Config::render.spriteMips = readInt(ini, L"Render", L"SpriteMips", Config::render.spriteMips) != 0;
     Config::render.spriteArrays = readInt(ini, L"Render", L"SpriteArrays", Config::render.spriteArrays) != 0;
     Config::render.groundMips = readInt(ini, L"Render", L"GroundMips", Config::render.groundMips) != 0;
+    Config::render.groundCompression = readInt(ini, L"Render", L"GroundCompression", Config::render.groundCompression) != 0;
     Config::render.groundAnisotropy = std::clamp(readInt(ini, L"Render", L"GroundAnisotropy", Config::render.groundAnisotropy), 1, 16);
     {
         Config::render.worldScale = std::clamp(static_cast<float>(_wtof(readString(ini, L"Render", L"WorldScale", L"1").c_str())), 1.0f, 3.0f);

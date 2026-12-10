@@ -100,6 +100,9 @@ namespace Config
         bool groundOnePass = true;
         bool groundArrays = true;
         bool groundMips = true;
+        // [Render] GroundCompression: with GroundMips, the ground's sheet arrays are block compressed on the CPU as the
+        // sheets come in: BC1 for sheets without graded alpha (a quarter of BGRA8), BC2 for the others (half).
+        bool groundCompression = false;
         int groundAnisotropy = 4;
         bool spriteMips = false;
         // [Render] SpriteArrays: with SpriteMips, the sprite pieces go to an array of 64x64 slices (one each, the rest of
