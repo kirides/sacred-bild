@@ -193,6 +193,27 @@ namespace DDrawRhi
     }
 
 
+    namespace
+    {
+        // Every color channel at most its alpha (BGRA8 rows).
+        bool premultiplied(const uint8_t* bgra, uint32_t pitch, uint32_t width, uint32_t height)
+        {
+            for (uint32_t y = 0; y < height; ++y)
+            {
+                const uint32_t* line = reinterpret_cast<const uint32_t*>(bgra + size_t(pitch) * y);
+                for (uint32_t x = 0; x < width; ++x)
+                {
+                    const uint32_t p = line[x], a = p >> 24;
+                    if (((p >> 16) & 255) > a || ((p >> 8) & 255) > a || (p & 255) > a)
+                    {
+                        return false;
+                    }
+                }
+            }
+            return true;
+        }
+    }
+
     bool toBgra8(d9::D3DFORMAT format, const DDPIXELFORMAT& pf, const uint8_t* src, int srcPitch, uint32_t width,
         uint32_t height, uint8_t* dst, uint32_t dstPitch)
     {
@@ -262,7 +283,11 @@ namespace DDrawRhi
             }
             }
         }
-        if (format == d9::D3DFMT_A4R4G4B4 || format == d9::D3DFMT_A1R5G5B5 || format == d9::D3DFMT_A8R8G8B8)
+        // Not for premultiplied images (every color channel at most its alpha: Sacred Gear's RmlUi pictures and font
+        // glyphs): they are blended with ONE, so a color under alpha 0 is added to the frame as it is; filled, it grew
+        // every glyph by a light texel and made the text look bold and blocky.
+        if ((format == d9::D3DFMT_A4R4G4B4 || format == d9::D3DFMT_A1R5G5B5 || format == d9::D3DFMT_A8R8G8B8) &&
+            !premultiplied(dst, dstPitch, width, height))
         {
             Pixels::fillTransparent(dst, dstPitch, width, height);
         }
