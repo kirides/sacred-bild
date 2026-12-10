@@ -14,6 +14,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <memory>
@@ -611,6 +612,15 @@ namespace
         const float invZoom = 1.0f / zoom;
         const float width = static_cast<float>(Resolution::width());
         const float height = static_cast<float>(Resolution::height());
+        // Zoomed, the game places its statics at (x - half) / zoom + half: half * zoom on from the view's corner, in
+        // units of the zoomed view. The ground's offset holds the whole units of that only (x87, so 1280 * 1.3f is
+        // 1663.9999): up to a unit apart, a line of the ground (the snow under a cliff) showed past a static's edge.
+        // The ground takes the fraction too.
+        auto fraction = [&](float half) {
+            const double shift = static_cast<double>(half) * static_cast<double>(zoom);
+            return static_cast<float>(shift - std::floor(shift));
+        };
+        const float shiftX = fraction(width * 0.5f), shiftY = fraction(height * 0.5f);
         int maxPass = -1;
         float slotX[9], slotY[9];
         bool visible[9] = {};
@@ -632,8 +642,8 @@ namespace
             c->frame = g.frame;
             // Loaded tile (64 * row, 64 * column) of this slot.
             const int sr = s / 3 * 64, sc = s % 3 * 64;
-            slotX[s] = g.offsetX + 48.0f * static_cast<float>(sc - sr);
-            slotY[s] = g.offsetY + 24.0f * static_cast<float>(sc + sr);
+            slotX[s] = g.offsetX + shiftX + 48.0f * static_cast<float>(sc - sr);
+            slotY[s] = g.offsetY + shiftY + 24.0f * static_cast<float>(sc + sr);
             if ((c->maxX + slotX[s]) * invZoom < 0.0f || (c->minX + slotX[s]) * invZoom > width ||
                 (c->maxY + slotY[s]) * invZoom < 0.0f || (c->minY + slotY[s]) * invZoom > height)
             {

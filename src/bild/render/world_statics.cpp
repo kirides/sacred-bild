@@ -374,6 +374,14 @@ namespace
                     p.z = g.spriteDepth(view, p.y, height);
                 }
             }
+            if (z != 1.0f)
+            {
+                // Zoomed, a pixel's center falls anywhere in a texel, and the texel next to it blends in: at a piece's
+                // left edge, that of the piece (or ground) under it, often light where it was meant to be covered (a
+                // light line where a cliff or a roof meets what lies behind). The left edge reaches a unit further.
+                // (The top edge as well traded those lines for others: the pieces' first rows are often light.)
+                v[0].x = v[1].x = left - 1.0f / z;
+            }
             const uint32_t handle = *reinterpret_cast<const uint32_t*>(q - 4);
             if (handle != texture)
             {

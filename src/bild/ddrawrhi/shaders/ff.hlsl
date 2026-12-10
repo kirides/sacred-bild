@@ -270,13 +270,18 @@ VSOut vsMain(VSIn v)
     if ((vsFlags & FLAG_RHW) != 0)
     {
         // Screen pixels of the render target, Direct3D 9's pixel centers (integer coordinates) moved to the half pixel
-        // of today's APIs; w = 1 / rhw keeps texturing perspective correct.
+        // of today's APIs; w = 1 / rhw keeps texturing perspective correct. An edge on whole pixels (the game's sprites)
+        // runs exactly through pixel centers, and the rounding of the scale to clip space put it a hair to either side:
+        // where it fell right of (below) the center, a sprite's first column (row) was left out, a 1-pixel line of
+        // what is behind. Two 256ths of a pixel to the left and up (beyond the rasterizer's 1/256 snapping) keep
+        // those pixels in, as Direct3D 9's top-left rule did, and leave edges between the centers where they were.
         float4 p = v.position;
         if ((vsFlags & FLAG_GROUND) != 0)
             p = float4(v.position.xy * groundTransform.x + groundTransform.yz, groundTransform.w, 1.0);
         const float w = p.w != 0.0 ? 1.0 / p.w : 1.0;
-        const float x = (p.x + 0.5) * target.z * 2.0 - 1.0;
-        const float y = 1.0 - (p.y + 0.5) * target.w * 2.0;
+        const float kCenter = 0.5 - 1.0 / 128.0;
+        const float x = (p.x + kCenter) * target.z * 2.0 - 1.0;
+        const float y = 1.0 - (p.y + kCenter) * target.w * 2.0;
         o.position = float4(x * w, y * w, p.z * w, w);
         o.diffuse = color1;
         o.specular = color2;
