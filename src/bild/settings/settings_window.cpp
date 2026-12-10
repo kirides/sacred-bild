@@ -8,6 +8,7 @@
 #include "config/launcher.h"
 #include "config/net.h"
 #include "config/render.h"
+#include "config/game.h"
 #include "config/screenshot.h"
 #include "config/ui.h"
 #include "log.h"
@@ -243,6 +244,12 @@ namespace
             .tip(L"Smooth: any zoom between the limits, with a slight easing; numpad + / -, the controller's zoom buttons "
                  L"and the mouse wheel (the right stick) zoom.\nSteps: one step per press, from the list in the ini "
                  L"([Camera] ZoomSteps).\nOriginal: the game's own three steps.");
+        ui.combo(L"Original steps' distance:", {L"Camera", L"OriginalScale"},
+              {{L"By the screen height", L"0"}, {L"50 %", L"0.5"}, {L"75 %", L"0.75"}, {L"100 % (the game's own)", L"1"}},
+              Config::camera.originalScale > 0.0f ? Fmt::format(L"{}", Config::camera.originalScale) : L"0")
+            .enabledIf([](const Form& f) { return f.value(L"Camera", L"Zoom") == L"Original"; })
+            .tip(L"With 'Original': the game's three steps show more of the world the higher the resolution. They become "
+                 L"0.5, 1 and 2 times this. By the screen height = 100 % up to 1080p, 50 % at 4k.");
         ui.combo(L"Closest zoom:", {L"Camera", L"ZoomMin"}, zoomChoices({0.25, 0.3, 0.35, 0.4, 0.5, 0.6, 0.75}, 0.5f),
               Fmt::format(L"{}", Config::camera.zoomMin))
             .enabledIf([](const Form& f) { return f.value(L"Camera", L"Zoom") != L"Original"; })
@@ -283,6 +290,12 @@ namespace
             .tip(L"Direct3D 9 and NVRHI renderers: every character the game puts into its font textures is drawn again with the "
                  L"same font at the UI size, so text is sharp instead of stretched from 1024 x 768. The layout and "
                  L"line breaks stay the game's.");
+        ui.combo(L"Alt label size:", {L"UI", L"LabelScale"},
+              {{L"By the screen height", L"0"}, {L"100 % (the game's own)", L"1"}, {L"125 %", L"1.25"}, {L"150 %", L"1.5"},
+               {L"200 %", L"2"}, {L"300 %", L"3"}},
+              Config::ui.labelScale > 0.0f ? Fmt::format(L"{}", Config::ui.labelScale) : L"0")
+            .tip(L"Size of the Alt labels (names of items, NPCs and objects, dialog texts), which the game draws at their "
+                 L"1024 x 768 size. By the screen height = 100 % up to 1080p, 200 % at 4k.");
         ui.group(L"Renderer");
         ui.combo(L"DirectDraw:", {L"DDraw", L"Backend"},
               {{L"SacredBild (Direct3D 9)", L"d3d9"}, {L"SacredBild NVRHI (experimental)", L"nvrhi"},
@@ -328,6 +341,13 @@ namespace
               Config::render.worldScale >= 2.0f ? L"2" : Config::render.worldScale >= 1.5f ? L"1.5" : L"1")
             .tip(L"Draw the game world at a multiple of the resolution and scale it down before the interface: smoother "
                  L"edges, at the cost of GPU time. Needs the NVRHI renderer.");
+        ui.check(L"Bindless textures", {L"Render", L"Bindless"}, Config::render.bindless)
+            .tip(L"Textures sit in one table the shaders pick from, so changing a texture binds nothing. Falls back by "
+                 L"itself where the GPU can't do it.");
+        ui.check(L"Load textures in the background", {L"Render", L"TextureStreaming"}, Config::render.textureStreaming)
+            .tip(L"The game's textures load on background threads straight into the GPU, with no copy kept in memory. A "
+                 L"texture not loaded yet shows as transparent for a moment. 'Texture memory' still limits what stays "
+                 L"loaded.");
         ui.check(L"Smooth the world's pixel art (xBR)", {L"Render", L"SpriteFilter"}, Config::render.spriteFilter)
             .tip(L"Magnify ground tiles and sprites with an edge-directed filter in the manner of xBR: diagonal edges come "
                  L"out smooth instead of in stair steps when zoomed in. Needs the NVRHI renderer.");
@@ -341,16 +361,33 @@ namespace
                  L"on a large page, and the images they come from need no copy of their own on the GPU. On a busy save "
                  L"about 150 MB less video memory and 200 MB more free address space for the game. Needs the NVRHI "
                  L"renderer.");
+        ui.group(L"Ground");
+        const auto groundArrays = [](const Form& f) {
+            return f.on(L"Render", L"GroundMesh") && !f.on(L"Render", L"GroundBindless") && f.on(L"Render", L"GroundArrays");
+        };
+        ui.check(L"Ground textures from the bindless table", {L"Render", L"GroundBindless"}, Config::render.groundBindless)
+            .enabledIf([](const Form& f) { return f.on(L"Render", L"GroundMesh") && f.on(L"Render", L"Bindless"); })
+            .tip(L"With the ground on the GPU: its tiles pick their textures from the bindless table instead of atlas "
+                 L"pages or arrays. Off is faster: on a Radeon 680M the ground took half the GPU time.");
+        ui.check(L"Ground textures in texture arrays", {L"Render", L"GroundArrays"}, Config::render.groundArrays)
+            .enabledIf([](const Form& f) { return f.on(L"Render", L"GroundMesh") && !f.on(L"Render", L"GroundBindless"); })
+            .tip(L"With the ground on the GPU: its textures go into texture arrays, one slice each, instead of large atlas "
+                 L"pages: any texture size (texture packs), and they can have mipmaps. Off = atlas pages.");
+        ui.check(L"Each ground tile in one pass", {L"Render", L"GroundOnePass"}, Config::render.groundOnePass)
+            .enabledIf([](const Form& f) { return f.on(L"Render", L"GroundMesh") && !f.on(L"Render", L"GroundBindless"); })
+            .tip(L"With the ground on the GPU: a tile and its blend layers are drawn as one quad whose shader blends them, "
+                 L"instead of one more quad per layer. Less to blend into the frame, which integrated GPUs pay for.");
         ui.check(L"Mipmaps for the ground", {L"Render", L"GroundMips"}, Config::render.groundMips)
+            .enabledIf(groundArrays)
             .tip(L"The ground's textures get smaller copies for when the camera is zoomed out, so the ground doesn't "
                  L"shimmer or sparkle; zoomed in nothing changes. Needs the NVRHI renderer with the ground on the GPU.");
         ui.combo(L"Ground anisotropic filtering:", {L"Render", L"GroundAnisotropy"}, {1, 2, 4, 8, 16}, Config::render.groundAnisotropy,
               [](int n) { return n == 1 ? std::wstring(L"Off") : std::to_wstring(n) + L" x"; })
-            .enabledIf([](const Form& f) { return f.value(L"Render", L"GroundMips") == L"1"; })
+            .enabledIf([groundArrays](const Form& f) { return groundArrays(f) && f.on(L"Render", L"GroundMips"); })
             .tip(L"With mipmaps for the ground: keeps the ground sharp in the direction it is shrunk less (the tiles are "
                  L"2:1 diamonds). Higher costs a little GPU time.");
         ui.check(L"Compress ground textures (BC1/BC2)", {L"Render", L"GroundCompression"}, Config::render.groundCompression)
-            .enabledIf([](const Form& f) { return f.value(L"Render", L"GroundMips") == L"1"; })
+            .enabledIf([groundArrays](const Form& f) { return groundArrays(f) && f.on(L"Render", L"GroundMips"); })
             .tip(L"Compress the ground's textures as they load (BC1, or BC2 where they have soft edges): about 70 MB "
                  L"less video memory on a busy save, slightly lossy colours (not visible in screenshots), about 0.1 s more "
                  L"when an area's ground first loads. Needs mipmaps for the ground and the NVRHI renderer.");
@@ -358,6 +395,10 @@ namespace
         ui.check(L"GPU API validation", {L"Debug", L"RhiValidation"}, Config::debug.rhiValidation)
             .tip(L"NVRHI renderer: the Direct3D 12 debug layer or Vulkan's validation layer and NVRHI's own checks, "
                  L"messages in SacredBild.log. Slow; for finding renderer bugs.");
+        ui.check(L"Log what the GPU did when it fails", {L"Debug", L"RhiDred"}, Config::debug.rhiDred)
+            .enabledIf([](const Form& f) { return f.value(L"Render", L"Api") != L"vulkan"; })
+            .tip(L"Direct3D 12: when the GPU device is removed (the game freezes or the screen stops updating), the log "
+                 L"gets what the GPU was doing and the memory it faulted on (DRED). Costs a little GPU time.");
         ui.column();
         ui.group(L"Drawing");
         ui.check(L"Draw static objects itself", {L"Render", L"TakeOverStatics"}, Config::render.takeOverStatics)
@@ -365,6 +406,19 @@ namespace
                  L"of the game's (same picture, merged into few draws).");
         ui.check(L"Merge particles", {L"Render", L"BatchParticles"}, Config::render.batchParticles)
             .tip(L"Draw each particle effect in one call instead of one call per particle.");
+        ui.check(L"Merge character pieces into indirect draws", {L"Render", L"BatchSkinned"}, Config::render.batchSkinned)
+            .enabledIf([](const Form& f) { return f.on(L"Render", L"Bindless"); })
+            .tip(L"With bindless textures: consecutive GPU-animated character pieces that share their state go to the GPU "
+                 L"as one indirect draw instead of one draw each.");
+        ui.indent();
+        ui.check(L"Instance the same piece of all characters", {L"Render", L"InstanceSkinned"}, Config::render.instanceSkinned)
+            .enabledIf([](const Form& f) { return f.on(L"Render", L"Bindless") && f.on(L"Render", L"BatchSkinned"); })
+            .tip(L"Hold the world's character pieces until the world is drawn and send each piece of all characters that "
+                 L"share it as one instanced command. Fewer GPU commands; the draw order is kept by the depth buffer.");
+        ui.unindent();
+        ui.check(L"Draw only the visible part of sprites", {L"Render", L"TrimSprites"}, Config::render.trimSprites)
+            .tip(L"Draw the world's sprites as the outline of their visible texels instead of the whole quad: the same "
+                 L"picture with about a third of the sprite pixels. Measured no faster on a Radeon 680M or a 7900 XTX.");
         ui.check(L"Merge consecutive interface draws", {L"Render", L"MergeDraws"}, Config::render.mergeDraws)
             .tip(L"Draw consecutive 2D draws with the same state (the interface's quads) as one.");
         ui.check(L"Sacred Gear UI draws directly", {L"Render", L"GearGfx"}, Config::render.gearGfx)
@@ -535,6 +589,18 @@ namespace
             .tip(L"The left stick pushed less than halfway walks (as Shift) instead of running.");
         ui.check(L"Combat art buttons click the target", {L"Controller", L"ArtClick"}, Config::controller.artClick)
             .tip(L"A combat art slot button selects the slot and right-clicks the target, as the keys 6-0 and a click.");
+        ui.check(L"Aim at enemies by themselves", {L"Controller", L"AutoAim"}, Config::controller.autoAim)
+            .tip(L"Enemies near where you aim are targeted by themselves. Off: only the ones chosen with the right stick.");
+        ui.check(L"Keep the target lock after a kill", {L"Controller", L"KeepLock"}, Config::controller.keepLock)
+            .tip(L"A target lock moves on to the next enemy after a kill instead of ending.");
+        ui.combo(L"Target switching:", {L"Controller", L"TargetSwitchSensitivity"},
+              withValue({10, 25, 50, 75, 100}, Config::controller.targetSwitchSensitivity), Config::controller.targetSwitchSensitivity,
+              [](int n) { return n == 50 ? std::wstring(L"50 (normal)") : std::to_wstring(n); })
+            .tip(L"How little the right stick has to be pushed to switch to another target (higher = less).");
+        ui.check(L"Highlight the target", {L"Controller", L"TargetGlow"}, Config::controller.targetGlow)
+            .tip(L"The targeted enemy pulses brighter.");
+        ui.check(L"Radial menu on LT", {L"Controller", L"Radial"}, Config::controller.radial)
+            .tip(L"Holding LT opens a radial menu; the D-pad's left and right then cycle usable things.");
         ui.check(L"Button prompts", {L"Controller", L"Prompts"}, Config::controller.prompts)
             .tip(L"Button icons beside what a button does (SacredBild (Direct3D 9) renderer).");
         ui.endEnabledIf();
@@ -553,6 +619,11 @@ namespace
             .enabledIf(own)
             .tip(L"Frames the CPU may prepare ahead of the GPU. 1 = lowest input latency. "
                  L"Needs one of SacredBild's renderers.");
+        ui.group(L"Game fixes");
+        ui.check(L"Area attacks reach into neighbouring sectors", {L"Game", L"AreaSectors"}, Config::game.areaSectors)
+            .tip(L"Area combat arts (Multi-Hit, area attacks) always search the eight sectors around the spot. The game "
+                 L"only does when the spot is within 80 units of them, so areas next to a sector border missed "
+                 L"creatures next door.");
         ui.column();
         ui.group(L"DirectDraw");
         ui.edit(L"Chain ddraw:", {L"DDraw", L"Chain"}, Config::ddraw.chain)
