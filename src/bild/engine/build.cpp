@@ -4,6 +4,7 @@
 #include "controller/controller.h"
 #include "diag/d3d_stats.h"
 #include "perf/fast_math.h"
+#include "perf/granny_simd.h"
 #include "perf/fast_inflate.h"
 #include "perf/texture_loader.h"
 #include "render/font_shadow.h"
@@ -167,6 +168,7 @@ void Sacred::installHooks()
     GroundQuads::install();
     SpriteQuads::install();
     WorldStatics::install();
+    GrannySimd::install();
     GpuSkin::install();
     GrannyParallel::install();
     SkinCheck::install();
