@@ -511,6 +511,21 @@ TextureAtlas::Page* TextureAtlas::createPage(int format, bool mips)
     {
         size /= 2;
     }
+    // Each page also takes address space (a 4096 page with levels about 130 MB, an 8192 page at 16 bpp about 250 MB, as
+    // the driver maps them): with the game's 2 GB nearly used up, Direct3D 12 fails inside and removes the device. A
+    // further page only while plenty stays free; without it the pages there are get reset as needed.
+    const int64_t estimate = int64_t(size) * size * (mips ? 8 : int64_t(m_formats[format].dwRGBBitCount / 8) * 2);
+    constexpr int64_t kReserve = int64_t(384) << 20;
+    if (pages > 0 && int64_t(D3DStats::freeAddressSpace()) - estimate < kReserve)
+    {
+        if (!m_addressSpaceLogged)
+        {
+            m_addressSpaceLogged = true;
+            LOG("Atlas: no further {}{}x{} page, the game's address space is running out ({}); pages are reused instead",
+                mips ? "sprite-mips " : "", size, size, D3DStats::memorySummary());
+        }
+        return nullptr;
+    }
     IDirectDrawSurface7* surface = nullptr;
     for (;;)
     {

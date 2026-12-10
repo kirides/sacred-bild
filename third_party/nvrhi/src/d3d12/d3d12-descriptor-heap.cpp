@@ -103,6 +103,18 @@ namespace nvrhi::d3d12
         }
 
         RefCountPtr<ID3D12DescriptorHeap> oldHeap = m_Heap; 
+        // SacredBild: command lists recorded or still running use the old shader-visible heap; destroying it under them
+        // removes the device (DXGI_ERROR_INVALID_CALL). It is kept for good; growing is rare.
+        if (m_ShaderVisibleHeap)
+        {
+            m_RetiredHeaps.push_back(m_ShaderVisibleHeap);
+        }
+        if (m_Context.messageCallback)
+        {
+            char diag[160];
+            snprintf(diag, sizeof(diag), "Descriptor heap (type %d) grows from %u to %u slots", int(m_HeapType), oldSize, newSize);
+            m_Context.messageCallback->message(MessageSeverity::Warning, diag);
+        }
 
         HRESULT hr = allocateResources(m_HeapType, newSize, isShaderVisible);
         

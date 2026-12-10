@@ -131,6 +131,7 @@ private:
     std::vector<std::unique_ptr<Page>> m_pages;
     std::unordered_map<IDirectDrawSurface7*, Entry> m_entries;
     uint32_t m_generation = 1;
+    bool m_addressSpaceLogged = false;
     struct PieceKey
     {
         IDirectDrawSurface7* texture;
