@@ -866,7 +866,8 @@ namespace DDrawRhi
 
     Device::DrawWords Device::drawWords() const
     {
-        const DrawConstants c = {m_vsBase, m_boneBase, m_textureFactor, m_alphaState, m_stageState[0], m_stageState[1],
+        const DrawConstants c = {m_vsBase, m_boneBase, m_textureFactor, m_alphaState | (m_spriteMips0 ? 64u : 0u), m_stageState[0],
+            m_stageState[1],
             m_stageState[2], m_textureSlots, m_samplerSlots};
         static_assert(sizeof(c) == sizeof(DrawWords));
         DrawWords words;
@@ -1176,6 +1177,10 @@ namespace DDrawRhi
             // level 0 is the one picked anyway), elsewhere (UI) not.
             const bool spriteMips = (m_inWorld || m_worldView) && texture && !(s < 2 && m_groundArrays[s]) && texture->getDesc().mipLevels > 1;
             const bool mips = spriteMips || (s < 2 && m_groundArrays[s] && m_groundMipAnisotropy > 0);
+            if (s == 0)
+            {
+                m_spriteMips0 = spriteMips;
+            }
             stages.samplers[s] = Context::sampler(t[D3DTSS_ADDRESSU], t[D3DTSS_ADDRESSV], (mips && !spriteMips) || t[D3DTSS_MAGFILTER] != D3DTFG_POINT,
                 mips || t[D3DTSS_MINFILTER] != D3DTFN_POINT, mips ? DWORD(D3DTFP_LINEAR) : t[D3DTSS_MIPFILTER],
                 t[D3DTSS_ADDRESSU] == D3DTADDRESS_BORDER || t[D3DTSS_ADDRESSV] == D3DTADDRESS_BORDER ? t[D3DTSS_BORDERCOLOR] : 0,

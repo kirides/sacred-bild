@@ -150,9 +150,10 @@ namespace
             }
         }
 
-        void add(DeviceProxy* proxy, const Vertex* v)
+        // `follow`: quads that come right after this one and must share its draw (a piece's edge strips).
+        void add(DeviceProxy* proxy, const Vertex* v, uint32_t follow = 0)
         {
-            if (quads == kQuads)
+            if (quads + 1 + follow > kQuads)
             {
                 draw(proxy);
             }
@@ -374,14 +375,6 @@ namespace
                     p.z = g.spriteDepth(view, p.y, height);
                 }
             }
-            if (z != 1.0f)
-            {
-                // Zoomed, a pixel's center falls anywhere in a texel, and the texel next to it blends in: at a piece's
-                // left edge, that of the piece (or ground) under it, often light where it was meant to be covered (a
-                // light line where a cliff or a roof meets what lies behind). The left edge reaches a unit further.
-                // (The top edge as well traded those lines for others: the pieces' first rows are often light.)
-                v[0].x = v[1].x = left - 1.0f / z;
-            }
             const uint32_t handle = *reinterpret_cast<const uint32_t*>(q - 4);
             if (handle != texture)
             {
@@ -405,7 +398,27 @@ namespace
             }
             if (zero < maxX && minX < w && zero < maxY && minY < h)
             {
-                g_batch.add(proxy, v);
+                g_batch.add(proxy, v, z != 1.0f ? 2 : 0);
+                if (z != 1.0f)
+                {
+                    // Zoomed, a piece keeps the fraction of its position while the ground and the pieces around are a
+                    // unit off at most: a gap at its left and top edges, where the pixels show what lies behind (snow
+                    // under a cliff, a roof's light rows). Strips a unit wide in front of those edges close it, each
+                    // the edge's own texel column or row drawn out; the piece itself is left as it is (stretching it
+                    // moves its texels: new lines). Added after the piece, the batcher maps them through its atlas
+                    // cell (coordinates inside the quad before) instead of placing a piece of their own.
+                    const float pad = 1.0f / z;
+                    constexpr float kSpan = 1.0f / 1024.0f;     // the edge texels, not a blend with the next
+                    Vertex l[4] = {v[0], v[1], v[0], v[1]};     // 0 1 out at left - pad (0 at the corner), 2 3 on the edge
+                    l[0].x = l[1].x = left - pad;
+                    l[0].y = l[2].y = top - pad;
+                    l[2].u = l[3].u = v[0].u + (v[2].u - v[0].u) * kSpan;
+                    g_batch.add(proxy, l);
+                    Vertex t[4] = {v[0], v[0], v[2], v[2]};     // 0 2 out at top - pad, 1 3 on the edge
+                    t[0].y = t[2].y = top - pad;
+                    t[1].v = t[3].v = v[0].v + (v[1].v - v[0].v) * kSpan;
+                    g_batch.add(proxy, t);
+                }
                 ++*reinterpret_cast<uint32_t*>(view + 0x97094);
             }
         }

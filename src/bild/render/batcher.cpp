@@ -1052,6 +1052,13 @@ uint32_t quadHash(const uint32_t bits[4])
 }
 
 // A quad's texture coordinates' bounds, as bits (the lookup key).
+__forceinline bool within(const uint32_t bits[4], float u0, float v0, float u1, float v1)
+{
+    float b[4];
+    std::memcpy(b, bits, sizeof(b));
+    return u0 >= b[0] && v0 >= b[1] && u1 <= b[2] && v1 <= b[3];
+}
+
 __forceinline void quadBounds(const uint8_t* p, UINT stride, float& u0, float& v0, float& u1, float& v1, uint32_t bits[4])
 {
     u0 = FLT_MAX, u1 = -FLT_MAX, v0 = FLT_MAX, v1 = -FLT_MAX;
@@ -1123,6 +1130,12 @@ bool Batcher::preparePieces(IDirectDrawSurface7* texture, const uint8_t* verts, 
         const QuadSlot* slot = nullptr;
         if (last && std::memcmp(last->bits, bits, sizeof(bits)) == 0)
         {
+            slot = last;
+        }
+        else if (last && within(last->bits, u0, v0, u1, v1))
+        {
+            // Inside the quad before (the edge strips world_statics adds after a piece): that piece's cell, whose
+            // remap holds for any coordinates in it, not a piece of its own for a texel column or row.
             slot = last;
         }
         else

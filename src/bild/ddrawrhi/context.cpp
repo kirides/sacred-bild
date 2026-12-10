@@ -191,6 +191,64 @@ namespace DDrawRhi
     }
 
 
+    namespace
+    {
+        // Fully transparent texels take the color of their visible neighbors. The game's sprites keep white (or any
+        // color) under alpha 0; bilinear filtering blends that into the edge of what is visible once a texel no
+        // longer lands on a pixel center (zoomed): a light line along cutouts (a wall ending where the piece below
+        // begins). Alpha stays: nothing that was hidden shows, only the color blended in at the edges changes.
+        void fillTransparent(uint8_t* dst, uint32_t pitch, uint32_t width, uint32_t height)
+        {
+            const auto row = [&](uint32_t y) { return reinterpret_cast<uint32_t*>(dst + size_t(pitch) * y); };
+            for (uint32_t y = 0; y < height; ++y)
+            {
+                uint32_t* out = row(y);
+                const uint32_t* up = y ? row(y - 1) : nullptr;
+                const uint32_t* down = y + 1 < height ? row(y + 1) : nullptr;
+                for (uint32_t x = 0; x < width; ++x)
+                {
+                    if (out[x] >> 24)
+                    {
+                        continue;
+                    }
+                    // The 8 neighbors, weighted by their alpha (the half-visible count less), the transparent ones not.
+                    uint32_t r = 0, g = 0, b = 0, sum = 0;
+                    const auto add = [&](uint32_t p) {
+                        const uint32_t a = p >> 24;
+                        r += ((p >> 16) & 255) * a;
+                        g += ((p >> 8) & 255) * a;
+                        b += (p & 255) * a;
+                        sum += a;
+                    };
+                    for (const uint32_t* line : {up, static_cast<const uint32_t*>(out), down})
+                    {
+                        if (!line)
+                        {
+                            continue;
+                        }
+                        if (x)
+                        {
+                            add(line[x - 1]);
+                        }
+                        if (line != out)
+                        {
+                            add(line[x]);
+                        }
+                        if (x + 1 < width)
+                        {
+                            add(line[x + 1]);
+                        }
+                    }
+                    if (sum)
+                    {
+                        // Only the neighbors visible before this pass: the ones filled here keep alpha 0, adding nothing.
+                        out[x] = (r / sum) << 16 | (g / sum) << 8 | (b / sum);
+                    }
+                }
+            }
+        }
+    }
+
     bool toBgra8(d9::D3DFORMAT format, const DDPIXELFORMAT& pf, const uint8_t* src, int srcPitch, uint32_t width,
         uint32_t height, uint8_t* dst, uint32_t dstPitch)
     {
@@ -259,6 +317,10 @@ namespace DDrawRhi
                 return true;
             }
             }
+        }
+        if (format == d9::D3DFMT_A4R4G4B4 || format == d9::D3DFMT_A1R5G5B5 || format == d9::D3DFMT_A8R8G8B8)
+        {
+            fillTransparent(dst, dstPitch, width, height);
         }
         return true;
     }

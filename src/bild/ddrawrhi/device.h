@@ -240,6 +240,7 @@ namespace DDrawRhi
         uint32_t m_lastVs[348] = {};
         uint32_t m_lastVsBytes = 0, m_lastVsEpoch = 0;
         uint32_t m_textureFactor = 0, m_alphaState = 0;
+        bool m_spriteMips0 = false;     // stage 0 samples an atlas page through its levels (SpriteMips): coverage from level 0
         uint32_t m_stageState[3] = {};
         uint32_t m_textureSlots = 0, m_samplerSlots = 0;    // bindless: the next draw's (setup)
         nvrhi::ITexture* m_groundArrays[2] = {};            // drawGround's sheet arrays for stages 0 and 1 (setup)

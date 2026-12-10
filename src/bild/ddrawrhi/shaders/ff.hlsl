@@ -42,7 +42,7 @@ struct DrawConstants
     uint vsBase;            // the vertex block: device.cpp's VertexConstants (16-byte elements of `data`)
     uint boneBase;          // FLAG_SKIN: the palette, 3 rows a bone
     uint textureFactor;     // D3DCOLOR
-    uint alpha;             // alpha function | specular << 4 | 2D filter << 5 | reference << 8
+    uint alpha;             // alpha function | specular << 4 | 2D filter << 5 | sprite mips << 6 | reference << 8
     uint stage0;            // COLOROP | COLORARG1 << 8 | COLORARG2 << 16 | ALPHAOP << 24
     uint stage1;
     uint alphaArgs;         // per stage, 16 bits apart: ALPHAARG1 | ALPHAARG2 << 6 | texture bound << 12
@@ -552,6 +552,20 @@ float3 arrayCoord(float2 uv)
 #define SAMPLELEVEL(t, uv) t.SampleLevel(samp0, uv, 0)
 #endif
 
+#ifndef GROUND_ARRAY
+// Level 0's alpha filtered bilinearly (the sprite sampler's minification without levels), whatever the magnification
+// filter: the 2x2 the sample falls in and its weights.
+float bilinearAlpha0(float2 uv)
+{
+    uint w, h, levels;
+    tex0.GetDimensions(0, w, h, levels);
+    const float2 t = uv * float2(w, h) - 0.5;
+    const float2 f = frac(t);
+    const float4 a = tex0.GatherAlpha(samp0, (floor(t) + 1.0) / float2(w, h));     // (0,1) (1,1) (1,0) (0,0)
+    return lerp(lerp(a.w, a.z, f.x), lerp(a.x, a.y, f.x), f.y);
+}
+#endif
+
 #ifdef GROUND_ONEPASS
 // Sample j of a one-pass tile: from atlas page 0 (stage 0's texture) or page 1 (stage 1's), bit 16 + j of the roles.
 // No mipmaps on the pages: SampleLevel, which also stays valid in the branch (arrays: SampleGrad with the gradients).
@@ -626,11 +640,16 @@ float4 psMain(VSOut i) : SV_Target
     float4 current = i.diffuse;
     if (stage0.x > 1)
     {
-        const float4 texel0 = stage0b.z == 0 ? float4(1, 1, 1, 1)
+        float4 texel0 = stage0b.z == 0 ? float4(1, 1, 1, 1)
 #ifdef GROUND_ARRAY
             : SAMPLE0(i.uv0);
 #else
             : (psFlags & FLAG_FILTER2D) != 0 ? filter2D(i.uv0) : SAMPLE0(i.uv0);
+        // SpriteMips: the color through the levels, the coverage from level 0 as without them. A level's alpha is the
+        // mean of 2x2, so a cutout's edge moves in by up to a texel of level 0 where it meets a transparent one: where
+        // two pieces meet (a wall above, its continuation below) a gap opens, a line of what lies behind.
+        if ((DRAW.alpha & 64) != 0 && stage0b.z != 0)
+            texel0.a = bilinearAlpha0(i.uv0);
 #endif
         current = stage(stage0, stage0b, current, i.diffuse, i.specular, texel0);
         if (stage1.x > 1)
