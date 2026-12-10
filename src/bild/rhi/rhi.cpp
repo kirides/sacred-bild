@@ -37,7 +37,9 @@ namespace Rhi
         };
 
         MessageLog g_messages;
-        std::unique_ptr<Detail::Backend> g_backend;
+        // Not destroyed when the process ends (only by shutdown()): static destructors of other files still release
+        // textures and binding sets then, which need their device, and the driver cleans up behind a process anyway.
+        std::unique_ptr<Detail::Backend>& g_backend = *new std::unique_ptr<Detail::Backend>();
         nvrhi::DeviceHandle g_device;           // the backend's, or NVRHI's validation layer over it
         Settings g_settings;
         uint32_t g_width = 0, g_height = 0;

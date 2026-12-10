@@ -68,7 +68,7 @@ Vulkan backend: in 32-bit builds Vulkan's non-dispatchable handles (`VkImage`, `
 - `include/nvrhi/nvrhi.h` `TextureDesc::sharesMemory` (opt-in: the contents are undefined until written; never for render
   targets or UAVs); `include/nvrhi/d3d12.h` `DeviceDesc::pAdapter` / `placedResources`.
 - `d3d12-device.cpp` creates a D3D12 Memory Allocator (`Context::allocator`, default pools not zeroed) and releases it
-  with the device; `d3d12-texture.cpp` makes such textures with `CreateResource3` / `CreateResource` placed in its heaps,
+  with the device, after the queues (whose command lists still hold textures); `d3d12-texture.cpp` makes such textures with `CreateResource3` / `CreateResource` placed in its heaps,
   the allocation owned by the texture (`PlacedAllocation`, released after the resource).
 - `BufferDesc::sharesMemory` the same for GPU-only buffers (`d3d12-buffer.cpp`, Vulkan `allocateBufferMemory`); D3D12MA
   allocates from two pools of fixed-size heaps that stay (`Context::texturePool`, `bufferPool`).
