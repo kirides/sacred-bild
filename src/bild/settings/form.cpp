@@ -39,6 +39,7 @@ namespace
     constexpr int kTabChromeY = 18;
 
     constexpr UINT_PTR kGamepadTimer = 1;
+    constexpr UINT kShownMessage = WM_APP + 1;     // posted by init: the main dialog is on screen
     constexpr UINT kGamepadMs = 16;
     constexpr DWORD kRepeatDelayMs = 400;   // a held direction moves again after this, then every kRepeatMs
     constexpr DWORD kRepeatMs = 100;
@@ -853,7 +854,8 @@ void Ui::Form::init(HWND dlg)
     addTooltips();
     updateEnabled();
     updatePages();
-    SetForegroundWindow(dlg);
+    // The dialog is not shown yet: it takes the foreground once it is (kShownMessage).
+    PostMessageW(dlg, kShownMessage, 0, 0);
     SetTimer(dlg, kGamepadTimer, kGamepadMs, nullptr);
 }
 
@@ -1436,6 +1438,15 @@ INT_PTR CALLBACK Ui::Form::dialogProc(HWND dlg, UINT msg, WPARAM wp, LPARAM lp)
             return TRUE;
         }
         break;
+    case kShownMessage:
+        // Allowed for a program the player just started (a launcher passes that on with AllowSetForegroundWindow);
+        // if Windows refuses, the task bar button flashes until the player switches to it.
+        if (!page && !SetForegroundWindow(dlg))
+        {
+            FLASHWINFO flash{sizeof(flash), dlg, FLASHW_ALL | FLASHW_TIMERNOFG, 0, 0};
+            FlashWindowEx(&flash);
+        }
+        return TRUE;
     case WM_TIMER:
         if (!page && wp == kGamepadTimer)
         {
