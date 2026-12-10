@@ -1705,7 +1705,7 @@ Draws the creature's model with a colour multiplied over it. `spec`: a colour (0
 
 #### `creature:set_model(model) -> boolean?, string?`
 
-Gives the creature the model of another creature type (an id or a name such as an Ice Elf's): its mesh and clips come from that type, while its own type keeps deciding its stats, class and abilities (a companion stays a hero). A model that lacks a clip the creature's action wants plays the engine's fallback (idle or walk), and equipment shows only where the model has the bones it hangs on. nil: its own model again. The mesh is loaded again at once. Single player; ends with the savegame, so a mod sets it again after a load.
+Gives the creature the model of another creature type (an id or a name such as an Ice Elf's): its mesh and clips come from that type, while its own type keeps deciding its stats, class and abilities (a companion stays a hero). Where the model has no clip for the weapon style it plays the same action one handed or bare handed, and in a fight it keeps its normal stance. On another model a hero shows only what it holds in its hands, where the model has the bones: armor, hood and hair are meshes for the hero's own skeleton. nil: its own model again. The mesh is loaded again at once. Single player; ends with the savegame, so a mod sets it again after a load.
 
 - `model`: `integer|string` (optional)
 - returns `ok` `boolean?`

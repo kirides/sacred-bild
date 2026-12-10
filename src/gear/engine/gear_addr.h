@@ -422,6 +422,11 @@ namespace Gear::Addr
     inline Sacred::Thiscall<uint32_t(void* object, uint32_t motion, float a, uint32_t b)> cObject3D_playAnim{};
     // ENG 004118B0: thiscall (model manager, uint32_t out[5], model name, motion), ret 0xC: the clip of a motion of a model; out[3] is 0 if it has none
     inline Sacred::Thiscall<uint32_t*(void* manager, uint32_t* out, const char* name, uint32_t motion)> cModelManager_getMotion{};
+    // The creature's per-frame update (follow-up attacks and the battle stance start their clips here) and its own playAnim.
+    inline Sacred::Thiscall<void(void* creature, uint32_t flag)> cCreature_update{};
+    inline Sacred::Thiscall<uint32_t(void* creature, uint32_t motion, float a, uint32_t b)> cCreature_playAnim{};
+    // Shows one equipment slot (0..18, 500 the default clothing) on the creature's body.
+    inline Sacred::Thiscall<uint32_t(void* creature, uint32_t slot)> cCreature_showEquipment{};
     // ENG 00626C50 + 0x30: the object under a physical pixel as the cursor ranks it (thiscall (world view, x, y, exclude id, rect*), ret 0x10);
     // the function starts 0x30 bytes before (SacredBild detours its entry).
     inline uintptr_t cWorldView_pick{};

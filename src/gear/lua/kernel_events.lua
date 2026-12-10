@@ -71,7 +71,9 @@ local function check_session()
         kernel.dispatch('session.stop')
         labels = {}
         kernel.boss.reset()
-        native.clear_pets()
+        -- Switching to another party hero is a new session too, and the creatures stay: their models and sizes are kept. Another
+        -- savegame clears them in kernel.savegame.poll.
+        if not h or not native.game_command then native.clear_pets() end
         if native.zone_clear then native.zone_clear() end
     end
     if h then

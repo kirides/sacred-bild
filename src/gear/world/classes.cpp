@@ -108,6 +108,75 @@ namespace
         TypeSwap& operator=(const TypeSwap&) = delete;
     };
 
+    // The creature update picks clips by the type's model name without going through the object's type (follow-up attacks, the
+    // battle stance), and must not see another type (the class logic reads it): only its clip lookups are renamed.
+    struct NameAlias
+    {
+        const char* from = nullptr;
+        const char* to = nullptr;
+    };
+    thread_local NameAlias t_alias;
+
+    const char* modelName(uint32_t type)
+    {
+        void* manager = Addr::g_pTypeManager && Addr::cTypeManager_modelName ? *reinterpret_cast<void**>(Addr::g_pTypeManager.address) : nullptr;
+        return manager ? Addr::cTypeManager_modelName(manager, type) : nullptr;
+    }
+
+    struct AliasScope
+    {
+        NameAlias previous;
+        explicit AliasScope(void* creature) : previous(t_alias)
+        {
+            if (!creature || !g_ownAny.load(std::memory_order_relaxed))
+            {
+                return;
+            }
+            uint32_t type = 0;
+            const uint32_t model = modelFor(reinterpret_cast<uintptr_t>(creature));
+            if (model && readAt(reinterpret_cast<uintptr_t>(creature), kType, type))
+            {
+                const char* from = modelName(type);
+                const char* to = modelName(model);
+                t_alias = {from, to};
+            }
+            else
+            {
+                t_alias = {};
+            }
+        }
+        ~AliasScope() { t_alias = previous; }
+        AliasScope(const AliasScope&) = delete;
+        AliasScope& operator=(const AliasScope&) = delete;
+    };
+
+    decltype(Addr::cCreature_update)::Ptr g_origUpdate = nullptr;
+    void __fastcall hookUpdate(void* creature, void* edx, uint32_t flag)
+    {
+        AliasScope alias(creature);
+        g_origUpdate(creature, edx, flag);
+    }
+    decltype(Addr::cCreature_playAnim)::Ptr g_origCreatureAnim = nullptr;
+    uint32_t __fastcall hookCreatureAnim(void* creature, void* edx, uint32_t motion, float a, uint32_t b)
+    {
+        AliasScope alias(creature);
+        return g_origCreatureAnim(creature, edx, motion, a, b);
+    }
+
+    // A hero's armor, hood and hair are meshes for the hero's own skeleton: on another body only what it holds in its hands is shown.
+    decltype(Addr::cCreature_showEquipment)::Ptr g_origShowEquipment = nullptr;
+    uint32_t __fastcall hookShowEquipment(void* creature, void* edx, uint32_t slot)
+    {
+        constexpr uint32_t kWeaponSlot = 12, kOffHandSlot = 13;
+        const uint32_t s = slot & 0xFFFF;
+        if (s != kWeaponSlot && s != kOffHandSlot && g_ownAny.load(std::memory_order_relaxed) &&
+            modelFor(reinterpret_cast<uintptr_t>(creature)))
+        {
+            return 0;
+        }
+        return g_origShowEquipment(creature, edx, slot);
+    }
+
     bool reloadModel(uintptr_t address)
     {
         uint32_t flags = 0;
@@ -121,8 +190,14 @@ namespace
         }
         __try
         {
-            Addr::cObject3D_loadModel(reinterpret_cast<void*>(address), 0);
-            Addr::cObject3D_loadModel(reinterpret_cast<void*>(address), 1);
+            // Through the object's own virtual: a hero's takes the equipment off and puts it on the new mesh (the plain
+            // cObject3D load leaves it floating where the hero stood).
+            using Load = uint32_t(__fastcall*)(void*, void*, uint32_t);
+            constexpr size_t kLoadModelSlot = 0x28 / sizeof(void*);
+            void* object = reinterpret_cast<void*>(address);
+            const Load load = reinterpret_cast<Load>((*reinterpret_cast<void***>(object))[kLoadModelSlot]);
+            load(object, nullptr, 0);
+            load(object, nullptr, 1);
             return true;
         }
         __except (EXCEPTION_EXECUTE_HANDLER)
@@ -181,8 +256,18 @@ namespace
     decltype(Addr::cModelManager_getMotion)::Ptr g_origGetMotion = nullptr;
     uint32_t* __fastcall hookGetMotion(void* manager, void* edx, uint32_t* out, const char* name, uint32_t motion)
     {
+        const bool aliased = t_alias.from && t_alias.to && name && std::strcmp(name, t_alias.from) == 0;
+        if (aliased)
+        {
+            name = t_alias.to;
+        }
+        // Another body keeps its normal stance in a fight: motion slots 14..26 are the battle stances, 1..13 the idle ones.
+        if ((t_swap || aliased) && motion >= 14 && motion < 27)
+        {
+            motion -= 13;
+        }
         uint32_t* r = g_origGetMotion(manager, edx, out, name, motion);
-        if (t_swap && out && !out[3] && motion < 0x100)
+        if ((t_swap || aliased) && out && !out[3] && motion < 0x100)
         {
             uint32_t other[64];
             const size_t n = motionSubstitutes(motion, other);
@@ -389,6 +474,9 @@ bool Classes::install()
     {
         ok = Patch::hook(g_origLoadModel, Addr::cObject3D_loadModel, hookLoadModel, "cObject3D_loadModel") && ok;
     }
+    if (Addr::cCreature_update) ok = Patch::hook(g_origUpdate, Addr::cCreature_update, hookUpdate, "cCreature_update") && ok;
+    if (Addr::cCreature_playAnim) ok = Patch::hook(g_origCreatureAnim, Addr::cCreature_playAnim, hookCreatureAnim, "cCreature_playAnim") && ok;
+    if (Addr::cCreature_showEquipment) ok = Patch::hook(g_origShowEquipment, Addr::cCreature_showEquipment, hookShowEquipment, "cCreature_showEquipment") && ok;
     if (Addr::cCreature_playMotionArt) ok = Patch::hook(g_origPlayArt, Addr::cCreature_playMotionArt, hookPlayArt, "cCreature_playMotionArt") && ok;
     if (Addr::cObject3D_playAnim) ok = Patch::hook(g_origPlayAnim, Addr::cObject3D_playAnim, hookPlayAnim, "cObject3D_playAnim") && ok;
     if (Addr::cModelManager_getMotion) ok = Patch::hook(g_origGetMotion, Addr::cModelManager_getMotion, hookGetMotion, "cModelManager_getMotion") && ok;
