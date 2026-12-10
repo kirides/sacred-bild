@@ -1,3 +1,10 @@
+## v0.31.0 (2026-12-10)
+
+- New: the portraits of a creature or hero with another model (`creature:set_model`) show that model's portrait, where the game has one.
+- Fixed: after changing the model, a hero's equipment no longer floats where the hero stood, and only what it holds in its hands is shown on the new body.
+- Fixed: such a creature keeps the new body's animations in repeated attacks and its normal stance in a fight.
+- Fixed: switching the controlled hero no longer resets models, sizes and tints.
+
 ## v0.30.1 (2026-12-09)
 
 - Fixed: a creature or hero with another body (`creature:set_model`) could freeze or be unable to walk after taking up another weapon, or play a walk while standing. Where the new body has no clip for the weapon style, it now plays the same action one-handed or bare-handed.
