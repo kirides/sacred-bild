@@ -609,7 +609,10 @@ namespace nvrhi::d3d12
             m_FenceEvent = nullptr;
         }
 
-        // sacred-bild: placed resources. The textures placed in its heaps are gone with the device's users.
+        // sacred-bild: placed resources. The queues' command lists still hold what they used (waitForIdle retires
+        // nothing); they go first, while the allocator and the descriptor heaps are there to take it back.
+        for (auto& pQueue : m_Queues)
+            pQueue.reset();
         if (m_Context.texturePool)
         {
             m_Context.texturePool->Release();

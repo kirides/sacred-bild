@@ -339,7 +339,11 @@ namespace nvrhi::vulkan
 
     Device::~Device()
     {
-        destroyPlacedAllocator(m_Context);      // sacred-bild: placed resources (its textures are gone by now)
+        // sacred-bild: placed resources. The queues' command lists still hold what they used; they go first, while
+        // the allocator is there to take its memory back.
+        for (auto& queue : m_Queues)
+            queue.reset();
+        destroyPlacedAllocator(m_Context);
         if (m_TimerQueryPool)
         {
             m_Context.device.destroyQueryPool(m_TimerQueryPool);
