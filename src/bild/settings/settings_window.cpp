@@ -331,6 +331,20 @@ namespace
         ui.check(L"Smooth the world's pixel art (xBR)", {L"Render", L"SpriteFilter"}, Config::render.spriteFilter)
             .tip(L"Magnify ground tiles and sprites with an edge-directed filter in the manner of xBR: diagonal edges come "
                  L"out smooth instead of in stair steps when zoomed in. Needs the NVRHI renderer.");
+        ui.check(L"Mipmaps for sprites", {L"Render", L"SpriteMips"}, Config::render.spriteMips)
+            .tip(L"Buildings, trees and props get smaller copies of their images for when the camera is zoomed out, so "
+                 L"foliage and fine detail don't sparkle. Costs a little render-thread time in busy scenes. Needs the NVRHI "
+                 L"renderer.");
+        ui.check(L"Pack sprites tightly (less video memory)", {L"Render", L"SpriteArrays"}, Config::render.spriteArrays)
+            .enabledIf([](const Form& f) { return f.value(L"Render", L"SpriteMips") == L"1"; })
+            .tip(L"With mipmaps for sprites: each sprite piece gets a 64 x 64 slot of its own instead of a bordered cell "
+                 L"on a large page, and the images they come from need no copy of their own on the GPU. On a busy save "
+                 L"about 150 MB less video memory and 200 MB more free address space for the game. Needs the NVRHI "
+                 L"renderer.");
+        ui.check(L"Compress ground textures (BC1/BC2)", {L"Render", L"GroundCompression"}, Config::render.groundCompression)
+            .tip(L"Compress the ground's textures as they load (BC1, or BC2 where they have soft edges): about 70 MB "
+                 L"less video memory on a busy save, slightly lossy colours (not visible in screenshots), about 0.1 s more "
+                 L"when an area's ground first loads. Needs the NVRHI renderer.");
         ui.group(L"Diagnostics");
         ui.check(L"GPU API validation", {L"Debug", L"RhiValidation"}, Config::debug.rhiValidation)
             .tip(L"NVRHI renderer: the Direct3D 12 debug layer or Vulkan's validation layer and NVRHI's own checks, "
