@@ -1,3 +1,7 @@
+## v0.31.1 (2026-12-10)
+
+- Improved: less frame time for mods that ask every frame whether it is a network game (`gear.mp.active`) or for one of the game's windows (`gear.ui.window`), and for key bindings of mods.
+
 ## v0.31.0 (2026-12-10)
 
 - New: the portraits of a creature or hero with another model (`creature:set_model`) show that model's portrait, where the game has one.

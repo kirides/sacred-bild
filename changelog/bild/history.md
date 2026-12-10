@@ -1,3 +1,8 @@
+## v0.12.1 (2026-12-10)
+
+- Fixed: with the Direct3D 12 renderer the game could run out of memory after loading in busy areas. Loading now sends textures to the graphics card in parts instead of all at once, which leaves far more of the game's limited memory free (largest free block 130 to 370 MB in a test).
+- Changed: `SpriteArrays` and `GroundCompression` are now on by default. They use less video memory and leave more of the game's memory free (with both, the largest free block grew to about 440 MB in the same test).
+
 ## v0.12.0 (2026-12-10)
 
 - Fixed: the game could crash while closing (`Backend=nvrhi`, mostly with Direct3D 12).
