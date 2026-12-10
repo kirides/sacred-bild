@@ -58,6 +58,7 @@ SHADERS = {
         ('BlitVS', 'vs_6_0', 'vsMain', []),
         ('BlitCopyPS', 'ps_6_0', 'psCopy', []),
         ('BlitFillPS', 'ps_6_0', 'psFill', []),
+        ('BlitMipDownPS', 'ps_6_0', 'psMipDown', []),
     ],
 }
 

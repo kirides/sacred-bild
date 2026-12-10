@@ -366,7 +366,9 @@ namespace DDrawRhi
             std::unordered_map<const void*, nvrhi::BindingSetHandle> g_copySets;
 
             // Copies and fills.
-            nvrhi::ShaderHandle g_blitVS, g_copyPS, g_fillPS;
+            nvrhi::ShaderHandle g_blitVS, g_copyPS, g_fillPS, g_mipDownPS;
+            // mipDown's framebuffers (target level) and binding sets (source level), by texture and level.
+            std::unordered_map<const nvrhi::ITexture*, std::vector<std::pair<nvrhi::FramebufferHandle, nvrhi::BindingSetHandle>>> g_mipTargets;
             nvrhi::BindingLayoutHandle g_blitLayout;
             nvrhi::BufferHandle g_blitConstants;
             struct BlitPipelineKey
@@ -477,6 +479,7 @@ namespace DDrawRhi
                 g_blitVS = Rhi::createShader(nvrhi::ShaderType::Vertex, "vsMain", kBlitVSDxil, kBlitVSSpirv);
                 g_copyPS = Rhi::createShader(nvrhi::ShaderType::Pixel, "psCopy", kBlitCopyPSDxil, kBlitCopyPSSpirv);
                 g_fillPS = Rhi::createShader(nvrhi::ShaderType::Pixel, "psFill", kBlitFillPSDxil, kBlitFillPSSpirv);
+                g_mipDownPS = Rhi::createShader(nvrhi::ShaderType::Pixel, "psMipDown", kBlitMipDownPSDxil, kBlitMipDownPSSpirv);
                 nvrhi::BindingLayoutDesc layout;
                 layout.visibility = nvrhi::ShaderType::All;
                 layout.bindings = {
@@ -527,7 +530,7 @@ namespace DDrawRhi
                 }
                 nvrhi::GraphicsPipelineDesc desc;
                 desc.VS = g_blitVS;
-                desc.PS = mode == 0 ? g_copyPS : g_fillPS;
+                desc.PS = mode == 0 ? g_copyPS : mode == 2 ? g_mipDownPS : g_fillPS;
                 desc.primType = nvrhi::PrimitiveType::TriangleList;
                 desc.bindingLayouts = {g_blitLayout};
                 desc.renderState.rasterState.setCullNone();
@@ -1419,6 +1422,7 @@ namespace DDrawRhi
             g_uiSets.erase(reinterpret_cast<const uint8_t*>(texture) + 1);
             g_copySets.erase(texture);
             g_copySets.erase(reinterpret_cast<const uint8_t*>(texture) + 1);
+            g_mipTargets.erase(texture);
             for (ForgetFn fn : g_forgetFns)
             {
                 fn(texture);
@@ -1506,6 +1510,60 @@ namespace DDrawRhi
             state.viewport.addViewportAndScissorRect(nvrhi::Viewport(static_cast<float>(d.width), static_cast<float>(d.height)));
             cmd->setGraphicsState(state);
             cmd->draw(nvrhi::DrawArguments().setVertexCount(6));
+        }
+
+        void mipDown(nvrhi::ITexture* texture, const RECT& rect)
+        {
+            const nvrhi::TextureDesc& d = texture->getDesc();
+            if (d.mipLevels < 2 || !d.isRenderTarget || !g_mipDownPS)
+            {
+                return;
+            }
+            std::vector<std::pair<nvrhi::FramebufferHandle, nvrhi::BindingSetHandle>>* levels = nullptr;
+            {
+                std::scoped_lock lock(g_lock);
+                levels = &g_mipTargets[texture];
+                if (levels->empty())
+                {
+                    levels->resize(d.mipLevels);
+                    for (uint32_t m = 1; m < d.mipLevels; ++m)
+                    {
+                        (*levels)[m].first = Rhi::device()->createFramebuffer(nvrhi::FramebufferDesc().addColorAttachment(
+                            nvrhi::FramebufferAttachment().setTexture(texture).setSubresources(nvrhi::TextureSubresourceSet(m, 1, 0, 1))));
+                        nvrhi::BindingSetDesc set;
+                        set.bindings = {
+                            nvrhi::BindingSetItem::ConstantBuffer(0, g_blitConstants),
+                            nvrhi::BindingSetItem::Texture_SRV(0, texture, nvrhi::Format::UNKNOWN, nvrhi::TextureSubresourceSet(m - 1, 1, 0, 1)),
+                            nvrhi::BindingSetItem::Sampler(0, sampler(D3DTADDRESS_CLAMP, D3DTADDRESS_CLAMP, false, false, D3DTFP_NONE, 0)),
+                        };
+                        (*levels)[m].second = Rhi::device()->createBindingSet(set, g_blitLayout);
+                    }
+                }
+            }
+            Cmd* cmd = commands();
+            LONG x0 = rect.left, y0 = rect.top, x1 = rect.right, y1 = rect.bottom;
+            for (uint32_t m = 1; m < d.mipLevels; ++m)
+            {
+                const uint32_t w = std::max(1u, d.width >> m), h = std::max(1u, d.height >> m);
+                x0 >>= 1;
+                y0 >>= 1;
+                x1 = std::min<LONG>((x1 + 1) >> 1, static_cast<LONG>(w));
+                y1 = std::min<LONG>((y1 + 1) >> 1, static_cast<LONG>(h));
+                nvrhi::IFramebuffer* fb = (*levels)[m].first;
+                BlitConstants c = {};
+                c.dst[0] = x0 * 2.0f / w - 1.0f;
+                c.dst[1] = 1.0f - y0 * 2.0f / h;
+                c.dst[2] = x1 * 2.0f / w - 1.0f;
+                c.dst[3] = 1.0f - y1 * 2.0f / h;
+                cmd->writeBuffer(g_blitConstants, &c, sizeof(c));
+                nvrhi::GraphicsState state;
+                state.pipeline = blitPipeline(fb, 2, true, false);
+                state.framebuffer = fb;
+                state.bindings = {(*levels)[m].second};
+                state.viewport.addViewportAndScissorRect(nvrhi::Viewport(static_cast<float>(w), static_cast<float>(h)));
+                cmd->setGraphicsState(state);
+                cmd->draw(nvrhi::DrawArguments().setVertexCount(6));
+            }
         }
 
         void fill(nvrhi::ITexture* color, nvrhi::ITexture* depth, const RECT& rect, const float rgba[4], bool writeColor,

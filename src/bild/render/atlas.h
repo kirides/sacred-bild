@@ -62,6 +62,10 @@ public:
         int pageSize = 8192;        // halved (down to 1024) when the device refuses a page
         int maxPagesPerFormat = 2;
         int maxTextureSize = 512;
+        // [Render] SpriteMips (NVRHI): a gutter this wide and cells on a grid of 4, so the pages' `mips` levels (made
+        // from level 0) don't read across into the neighbours. 0 mips: none.
+        int gutter = 1;
+        int mips = 0;
     };
 
     TextureAtlas(IDirectDraw7* ddraw, const Options& options, BeforeModifyFn beforeModify, void* context);
@@ -89,6 +93,8 @@ public:
 
 private:
     void describe(IDirectDrawSurface7* texture, Entry& entry);
+    int cellWidth(const Entry& e) const;
+    int cellHeight(const Entry& e) const;
     int formatIndex(const DDPIXELFORMAT& pf);
     Page* allocate(int format, int w, int h, uint32_t frame, int& x, int& y);
     bool fit(Page& page, int w, int h, int& x, int& y);

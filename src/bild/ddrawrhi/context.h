@@ -174,6 +174,8 @@ namespace DDrawRhi
 
         // `srcRect` of `src` into `dstRect` of the color target `dst`, stretched (linear or point). Lock held.
         void copy(nvrhi::ITexture* src, const RECT& srcRect, nvrhi::ITexture* dst, const RECT& dstRect, bool linear);
+        // [Render] SpriteMips: levels 1.. of `rect` (level 0 texels) of a render-target texture with mips, from level 0.
+        void mipDown(nvrhi::ITexture* texture, const RECT& rect);
         // Fills `rect` of `color` (if writeColor) and `depth` (if writeDepth) with one color and one depth. Lock held.
         void fill(nvrhi::ITexture* color, nvrhi::ITexture* depth, const RECT& rect, const float rgba[4], bool writeColor,
             bool writeDepth, float z);

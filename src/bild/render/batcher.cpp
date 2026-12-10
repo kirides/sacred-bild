@@ -4,6 +4,7 @@
 #include "diag/d3d_stats.h"
 #include "log.h"
 #include "settings/config/ddraw.h"
+#include "settings/config/render.h"
 
 #include <algorithm>
 #include <cfloat>
@@ -86,6 +87,11 @@ Batcher::Batcher(IDirect3DDevice7* real, IDirectDraw7* ddraw, const Options& opt
     atlas.pageSize = floorPowerOfTwo(std::max(options.atlasPageSize, 1));
     atlas.maxPagesPerFormat = std::max(options.atlasPages, 0);
     atlas.maxTextureSize = options.atlasMaxTextureSize;
+    if (Config::ddraw.nvrhi && Config::render.spriteMips)
+    {
+        atlas.gutter = 4;
+        atlas.mips = 3;
+    }
     D3DDEVICEDESC7 caps = {};
     if (atlas.copies && SUCCEEDED(m_real->GetCaps(&caps)) && caps.dwMaxTextureWidth && caps.dwMaxTextureHeight)
     {

@@ -304,17 +304,17 @@ bool TextureAtlas::place(IDirectDrawSurface7* texture, Entry& e, uint32_t frame,
     if (!e.page)
     {
         int x = 0, y = 0;
-        Page* page = allocate(e.format, e.width + 2, e.height + 2, frame, x, y);
+        Page* page = allocate(e.format, cellWidth(e), cellHeight(e), frame, x, y);
         if (!page)
         {
             return false;
         }
         e.page = page;
-        e.x = static_cast<uint16_t>(x + 1);
-        e.y = static_cast<uint16_t>(y + 1);
+        e.x = static_cast<uint16_t>(x + m_options.gutter);
+        e.y = static_cast<uint16_t>(y + m_options.gutter);
         e.clampEdges = clampEdges;
         page->textures.push_back(texture);
-        page->liveArea += int64_t(e.width + 2) * (e.height + 2);
+        page->liveArea += int64_t(cellWidth(e)) * cellHeight(e);
         const float inv = 1.0f / static_cast<float>(page->size);
         e.scaleU = e.width * inv;
         e.scaleV = e.height * inv;
@@ -351,6 +351,18 @@ void TextureAtlas::beginFrame()
             D3DStats::count(D3DStats::CAtlasReset);
         }
     }
+}
+
+int TextureAtlas::cellWidth(const Entry& e) const
+{
+    const int w = e.width + 2 * m_options.gutter;
+    return m_options.mips > 1 ? (w + 3) & ~3 : w;
+}
+
+int TextureAtlas::cellHeight(const Entry& e) const
+{
+    const int h = e.height + 2 * m_options.gutter;
+    return m_options.mips > 1 ? (h + 3) & ~3 : h;
 }
 
 TextureAtlas::Page* TextureAtlas::allocate(int format, int w, int h, uint32_t frame, int& x, int& y)
@@ -459,7 +471,12 @@ TextureAtlas::Page* TextureAtlas::createPage(int format)
         desc.dwHeight = static_cast<DWORD>(size);
         desc.ddpfPixelFormat = m_formats[format];
         desc.ddsCaps.dwCaps = DDSCAPS_TEXTURE | DDSCAPS_VIDEOMEMORY;
+        if (m_options.mips > 1 && Config::ddraw.nvrhi)
+        {
+            DDrawRhi::Surface::requestMips(static_cast<UINT>(m_options.mips));
+        }
         const HRESULT hr = m_ddraw->CreateSurface(&desc, &surface, nullptr);
+        DDrawRhi::Surface::requestMips(0);
         if (SUCCEEDED(hr) && surface)
         {
             break;
@@ -516,25 +533,29 @@ void TextureAtlas::drop(IDirectDrawSurface7* texture, Entry& e)
         *it = list.back();
         list.pop_back();
     }
-    e.page->liveArea -= int64_t(e.width + 2) * (e.height + 2);
+    e.page->liveArea -= int64_t(cellWidth(e)) * cellHeight(e);
     e.page = nullptr;   // the space stays unused until the page is reset
 }
 
 bool TextureAtlas::upload(IDirectDrawSurface7* texture, Entry& e, bool gutterOnly)
 {
     D3DStats::Scope timer{D3DStats::TAtlasUpload};
-    // NVRHI: texture and gutter in one upload and one copy.
-    if (!gutterOnly && Config::ddraw.nvrhi)
+    // NVRHI: texture and gutter in one upload and one copy. A wider gutter (SpriteMips) only this way.
+    if ((!gutterOnly || m_options.gutter > 1) && Config::ddraw.nvrhi)
     {
         DDrawRhi::Surface* page = DDrawRhi::Surface::from(e.page->surface);
         DDrawRhi::Surface* source = DDrawRhi::Surface::from(texture);
-        if (page && source && page->copyWithGutter(*source, e.x, e.y, e.clampEdges))
+        if (page && source && page->copyWithGutter(*source, e.x, e.y, e.clampEdges, static_cast<UINT>(m_options.gutter)))
         {
             texture->GetUniquenessValue(&e.uniqueness);
             ++m_uploads;
             D3DStats::count(D3DStats::CAtlasUpload);
             return true;
         }
+    }
+    if (m_options.gutter > 1)
+    {
+        return false;
     }
     if (!gutterOnly)
     {
