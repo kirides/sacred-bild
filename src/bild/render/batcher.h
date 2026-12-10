@@ -213,6 +213,7 @@ private:
         float scaleU, scaleV, offsetU, offsetV;
         IDirectDrawSurface7* page;
         void* pageInfo;             // its TextureAtlas::Page (LRU)
+        void* piece;                // its TextureAtlas::Entry (SpriteArrays: the slice's last use)
     };
     static constexpr uint32_t kQuadSlots = 64, kMaxQuadSlots = 4096;    // a table grows when it overflows
     std::unordered_map<IDirectDrawSurface7*, std::vector<QuadSlot>> m_quadSlots;

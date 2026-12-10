@@ -552,19 +552,25 @@ float3 arrayCoord(float2 uv)
 #define SAMPLELEVEL(t, uv) t.SampleLevel(samp0, uv, 0)
 #endif
 
-#ifndef GROUND_ARRAY
 // Level 0's alpha filtered bilinearly (the sprite sampler's minification without levels), whatever the magnification
 // filter: the 2x2 the sample falls in and its weights.
 float bilinearAlpha0(float2 uv)
 {
+#ifdef GROUND_ARRAY
+    const float3 c = arrayCoord(uv);
+    uint w, h, elements, levels;
+    tex0.GetDimensions(0, w, h, elements, levels);
+    const float2 t = c.xy * float2(w, h) - 0.5;
+    const float4 a = tex0.GatherAlpha(samp0, float3((floor(t) + 1.0) / float2(w, h), c.z));
+#else
     uint w, h, levels;
     tex0.GetDimensions(0, w, h, levels);
     const float2 t = uv * float2(w, h) - 0.5;
-    const float2 f = frac(t);
     const float4 a = tex0.GatherAlpha(samp0, (floor(t) + 1.0) / float2(w, h));     // (0,1) (1,1) (1,0) (0,0)
+#endif
+    const float2 f = frac(t);
     return lerp(lerp(a.w, a.z, f.x), lerp(a.x, a.y, f.x), f.y);
 }
-#endif
 
 #ifdef GROUND_ONEPASS
 // Sample j of a one-pass tile: from atlas page 0 (stage 0's texture) or page 1 (stage 1's), bit 16 + j of the roles.
@@ -643,6 +649,9 @@ float4 psMain(VSOut i) : SV_Target
         float4 texel0 = stage0b.z == 0 ? float4(1, 1, 1, 1)
 #ifdef GROUND_ARRAY
             : SAMPLE0(i.uv0);
+        // SpriteArrays (this shader with a sprite slice array): coverage from level 0, as below.
+        if ((DRAW.alpha & 64) != 0 && stage0b.z != 0)
+            texel0.a = bilinearAlpha0(i.uv0);
 #else
             : (psFlags & FLAG_FILTER2D) != 0 ? filter2D(i.uv0) : SAMPLE0(i.uv0);
         // SpriteMips: the color through the levels, the coverage from level 0 as without them. A level's alpha is the

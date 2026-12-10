@@ -38,6 +38,10 @@ public:
         int64_t usedArea = 0;       // texels handed out since the last reset
         int64_t liveArea = 0;       // of those, texels still holding a copy (destroyed textures leave holes)
         bool full = false;          // an allocation did not fit
+        // [Render] SpriteArrays: an array of `slices` square slices of `size` texels, a piece in each (no shelves).
+        int slices = 0;
+        std::vector<Entry*> sliceOwner;                 // by slice; null: free
+        std::vector<int> freeSlices;
     };
 
     struct Entry
@@ -62,6 +66,10 @@ public:
         uint32_t pieceFrame = 0;
         DWORD pieceUniqueness = 0;
         bool piecesChanged = false;
+        // SpriteArrays: the piece's slice, and the last frame a draw used it (the batcher notes it; the least recently
+        // used slice is taken when the array is full).
+        uint16_t slice = 0;
+        uint32_t used = 0;
     };
     static constexpr int kPieceGutter = 4;
 
@@ -79,6 +87,13 @@ public:
         // Bytes a texel of a page takes on the GPU; 0: the format's own. The NVRHI backend keeps 16-bit formats as
         // BGRA8 (4), and with Direct3D 12 in a 32-bit process each GPU allocation also takes as much address space.
         int gpuBytesPerTexel = 0;
+        // [Render] SpriteArrays (NVRHI, with pieceMips): pieces go to arrays of square slices instead of cells on
+        // pages: no gutter, no padding, the array grows by doubling up to maxSlices and then reuses the least recently
+        // used slices. Pieces larger than a slice aren't taken.
+        bool sliceArrays = false;
+        int sliceSize = 64;
+        int firstSlices = 256;
+        int maxSlices = 2048;
     };
 
     TextureAtlas(IDirectDraw7* ddraw, const Options& options, BeforeModifyFn beforeModify, void* context);
@@ -97,6 +112,7 @@ public:
     // are off or the texture can't have copies. Placed with place() like a texture; valid until the texture is drained.
     Entry* piece(IDirectDrawSurface7* texture, const Entry& base, int x0, int y0, int x1, int y1);
     bool pieces() const { return m_options.pieceMips > 1 && m_options.copies; }
+    bool sliceArrays() const { return pieces() && m_options.sliceArrays; }
     // Changes whenever a piece's copy may have moved or gone (its page emptied, it dropped, it erased): cached
     // placements of pieces are stale.
     uint32_t generation() const { return m_generation; }
@@ -119,6 +135,9 @@ private:
     Page* allocate(int format, bool mips, int w, int h, uint32_t frame, int& x, int& y);
     bool fit(Page& page, int w, int h, int& x, int& y);
     Page* createPage(int format, bool mips);
+    // SpriteArrays: a free slice of the format's array (growing it, or taking the least recently used slice).
+    Page* allocateSlice(int format, uint32_t frame, int& slice);
+    IDirectDrawSurface7* createArray(int format, int slices);
     void resetPage(Page& page);
     void drop(Entry& entry);
     bool upload(IDirectDrawSurface7* texture, Entry& entry, bool gutterOnly);

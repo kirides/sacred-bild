@@ -91,6 +91,7 @@ Batcher::Batcher(IDirect3DDevice7* real, IDirectDraw7* ddraw, const Options& opt
     if (Config::ddraw.nvrhi && Config::render.spriteMips)
     {
         atlas.pieceMips = 3;
+        atlas.sliceArrays = Config::render.spriteArrays;
     }
     if (Config::ddraw.nvrhi)
     {
@@ -1228,10 +1229,12 @@ bool Batcher::preparePieces(IDirectDrawSurface7* texture, const uint8_t* verts, 
                 s.generation = generation;
                 s.scaleU = w * inv;
                 s.scaleV = h * inv;
-                s.offsetU = (static_cast<float>(piece->x) - piece->srcX) * inv;
+                // SpriteArrays: the slice rides in u (2 per slice, ff.hlsl's arrayCoord).
+                s.offsetU = (static_cast<float>(piece->x) - piece->srcX) * inv + (piece->page->slices ? 2.0f * piece->slice : 0.0f);
                 s.offsetV = (static_cast<float>(piece->y) - piece->srcY) * inv;
                 s.page = piece->page->surface;
                 s.pageInfo = piece->page;
+                s.piece = piece;
                 slot = &s;
             }
         }
@@ -1241,6 +1244,7 @@ bool Batcher::preparePieces(IDirectDrawSurface7* texture, const uint8_t* verts, 
         }
         page = slot->page;
         pageInfo = slot->pageInfo;
+        static_cast<TextureAtlas::Entry*>(slot->piece)->used = m_frame;
         m_pieceRemaps[q] = {offset, slot->scaleU, slot->scaleV, slot->offsetU, slot->offsetV};
         last = slot;
     }

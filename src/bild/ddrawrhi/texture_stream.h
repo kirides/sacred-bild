@@ -41,6 +41,7 @@ namespace DDrawRhi::TextureStream
             Ready,      // `upload` holds the pixels
             Uploaded,
             Failed,
+            Released,   // was Ready, but the pixels went into arrays only (Surface::releaseStreamPixels): read again if drawn
         };
 
         Source source;

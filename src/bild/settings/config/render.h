@@ -100,8 +100,15 @@ namespace Config
         bool groundOnePass = true;
         bool groundArrays = true;
         bool groundMips = true;
+        // [Render] GroundCompression: with GroundMips, the ground's sheet arrays are block compressed on the CPU as the
+        // sheets come in: BC1 for sheets without graded alpha (a quarter of BGRA8), BC2 for the others (half).
+        bool groundCompression = false;
         int groundAnisotropy = 4;
         bool spriteMips = false;
+        // [Render] SpriteArrays: with SpriteMips, the sprite pieces go to an array of 64x64 slices (one each, the rest of
+        // the slice repeating its edges) instead of cells with borders on 4096x4096 pages: the array grows with the
+        // pieces drawn instead of a page at a time, filled from the CPU (no GPU copy of the sheet needed).
+        bool spriteArrays = false;
         // Filtering of the game world's textures: 0 the game's own point sampling, 1 sharp bilinear (crisp texels, soft
         // edges; Direct3D 9 backend, point sampling elsewhere), 2 bilinear (smoother when zoomed in). The interface
         // follows [UI] LinearFilter.
