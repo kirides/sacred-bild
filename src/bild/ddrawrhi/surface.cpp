@@ -1,4 +1,5 @@
 #include "ddrawrhi/surface.h"
+#include "ddrawrhi/pixel_ops.h"
 #include "ddrawrhi/context.h"
 #include "ddrawrhi/texture_stream.h"
 #include "ddrawrhi/directdraw.h"
@@ -1222,21 +1223,7 @@ namespace DDrawRhi
         }
         for (UINT row = 0; row < h; ++row)
         {
-            const uint8_t* in = bgra + size_t(row) * pitch + 3;
-            uint64_t* out = m_alpha.bits.data() + size_t(y + row) * words;
-            for (UINT col = 0; col < w; ++col)
-            {
-                const UINT at = x + col;
-                const uint64_t bit = uint64_t(1) << (at & 63);
-                if (in[col * 4])
-                {
-                    out[at >> 6] |= bit;
-                }
-                else
-                {
-                    out[at >> 6] &= ~bit;
-                }
-            }
+            Pixels::alphaBits(bgra + size_t(row) * pitch, w, x, m_alpha.bits.data() + size_t(y + row) * words);
         }
         uint32_t gen = s_gen.fetch_add(1, std::memory_order_relaxed) + 1;
         m_alpha.gen = gen ? gen : s_gen.fetch_add(1, std::memory_order_relaxed) + 1;

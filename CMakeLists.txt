@@ -85,6 +85,7 @@ set(DDRAWRHI_SOURCES
   src/bild/ddrawrhi/device.cpp
   src/bild/ddrawrhi/directdraw.cpp
   src/bild/ddrawrhi/bc_encode.cpp
+  src/bild/ddrawrhi/pixel_ops.cpp
   src/bild/ddrawrhi/ground.cpp
   src/bild/ddrawrhi/skin.cpp
   src/bild/ddrawrhi/smaa.cpp
@@ -335,6 +336,12 @@ endif()
 add_executable(mapevict_test tools/test/mapevict/mapevict_test.cpp)
 target_include_directories(mapevict_test PRIVATE src/bild)
 target_compile_options(mapevict_test PRIVATE ${COMMON_OPTIONS})
+
+# The SIMD pixel work against its plain C++ (src/bild/ddrawrhi/pixel_ops.h): run simdtest.exe, exit code 0 = passed;
+# `simdtest bench` times both.
+add_executable(simdtest tools/test/simdtest/simdtest.cpp src/bild/ddrawrhi/pixel_ops.cpp)
+target_include_directories(simdtest PRIVATE src/bild)
+target_compile_options(simdtest PRIVATE ${COMMON_OPTIONS})
 
 add_executable(hostguard_test tools/test/hostguard/hostguard_test.cpp)
 target_link_libraries(hostguard_test PRIVATE sacred_core)

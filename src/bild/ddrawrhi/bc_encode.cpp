@@ -53,30 +53,50 @@ namespace DDrawRhi::Bc
             }
         }
 
-        // Indices for the texels in `use` (the others get 3: transparent in 3-color mode); the summed error.
+        // Indices for the texels in `use` (the others get 3: transparent in 3-color mode); the summed error. Four
+        // texels at a time (SSE2) with distance()'s own operations in its order, so the choice and the sum are the same
+        // as one by one (this is most of the encoder's time).
         float indices(const Rgb px[16], uint32_t use, const Rgb pal[4], bool four, uint32_t& bits)
         {
             bits = 0;
             float error = 0;
             const int count = four ? 4 : 3;
-            for (int i = 0; i < 16; ++i)
+            for (int i = 0; i < 16; i += 4)
             {
-                uint32_t best = 3;
-                if (use & (1u << i))
+                // Four {r, g, b} in a row, apart again.
+                const __m128 a = _mm_loadu_ps(&px[i].r);        // r0 g0 b0 r1
+                const __m128 b = _mm_loadu_ps(&px[i + 1].g);    // g1 b1 r2 g2
+                const __m128 c = _mm_loadu_ps(&px[i + 2].b);    // b2 r3 g3 b3
+                const __m128 r = _mm_shuffle_ps(a, _mm_shuffle_ps(b, c, _MM_SHUFFLE(1, 1, 2, 2)), _MM_SHUFFLE(2, 0, 3, 0));
+                const __m128 g = _mm_shuffle_ps(_mm_shuffle_ps(a, b, _MM_SHUFFLE(0, 0, 1, 1)), _mm_shuffle_ps(b, c, _MM_SHUFFLE(2, 2, 3, 3)),
+                    _MM_SHUFFLE(2, 0, 2, 0));
+                const __m128 bl = _mm_shuffle_ps(_mm_shuffle_ps(a, b, _MM_SHUFFLE(1, 1, 2, 2)), c, _MM_SHUFFLE(3, 0, 2, 0));
+                __m128 best = _mm_set1_ps(1e30f);
+                __m128i which = _mm_set1_epi32(3);
+                for (int k = 0; k < count; ++k)
                 {
-                    float d = 1e30f;
-                    for (int k = 0; k < count; ++k)
-                    {
-                        const float e = distance(px[i], pal[k]);
-                        if (e < d)
-                        {
-                            d = e;
-                            best = static_cast<uint32_t>(k);
-                        }
-                    }
-                    error += d;
+                    const __m128 dr = _mm_sub_ps(r, _mm_set1_ps(pal[k].r)), dg = _mm_sub_ps(g, _mm_set1_ps(pal[k].g)),
+                        db = _mm_sub_ps(bl, _mm_set1_ps(pal[k].b));
+                    const __m128 e = _mm_add_ps(_mm_add_ps(_mm_mul_ps(_mm_mul_ps(dr, dr), _mm_set1_ps(0.299f)),
+                        _mm_mul_ps(_mm_mul_ps(dg, dg), _mm_set1_ps(0.587f))), _mm_mul_ps(_mm_mul_ps(db, db), _mm_set1_ps(0.114f)));
+                    const __m128 nearer = _mm_cmplt_ps(e, best);
+                    best = _mm_or_ps(_mm_and_ps(nearer, e), _mm_andnot_ps(nearer, best));
+                    which = _mm_or_si128(_mm_and_si128(_mm_castps_si128(nearer), _mm_set1_epi32(k)),
+                        _mm_andnot_si128(_mm_castps_si128(nearer), which));
                 }
-                bits |= best << (2 * i);
+                alignas(16) float d[4];
+                alignas(16) uint32_t w[4];
+                _mm_store_ps(d, best);
+                _mm_store_si128(reinterpret_cast<__m128i*>(w), which);
+                for (int j = 0; j < 4; ++j)
+                {
+                    const bool used = (use & (1u << (i + j))) != 0;
+                    if (used)
+                    {
+                        error += d[j];
+                    }
+                    bits |= (used ? w[j] : 3u) << (2 * (i + j));
+                }
             }
             return error;
         }
