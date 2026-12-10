@@ -41,6 +41,7 @@ namespace DDrawRhi
             // The render thread's time and the game's wait for it in present (QPC ticks), and the draws it replayed.
             std::atomic<uint64_t> replayTicks{0}, executeTicks{0}, presentTicks{0}, gameWaitTicks{0};
             std::atomic<uint32_t> draws{0};
+            std::atomic<uint32_t> splits{0};    // streams' lists executed early (replay)
         };
         Counters& counters();
         bool available();

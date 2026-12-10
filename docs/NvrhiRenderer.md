@@ -465,6 +465,12 @@ best effort; a take-over pass whose addresses are not found in ReBorn turns itse
   `[Render] AsyncRecording` (cmd.cpp, command_stream.h): the game's threads record the few command-list calls DDrawRhi makes into a stream
   (arguments and data copied, resources held), the render thread replays them into the real list (698 -> 814 fps D3D12, 696 -> 836 Vulkan,
   D3D12 debug layer clean). The batcher submits from user memory on this backend (its vertex buffer only added a copy). Not measured on the 680M yet.
+- 2026-12-10: 32-bit address space on Direct3D 12. Textures, buffers and heaps in video memory take none of it (32-bit
+  test program on a 7900 XTX); upload heaps take their size, each command allocator reserves ~24 MB, and AMD's driver
+  maps 1 MB pieces of command memory for copies into render targets (the SpriteMips atlas pages). A loading screen
+  records seconds of uploads into one stream; replayed into one list, all of its upload chunks (13 x 8 MB) and ~200 of
+  those pieces were mapped at once, and the largest free block fell to 130 MB. `replay` now executes a list every
+  16 MB of writes or 512 copies (graphics state and push constants given again to the next list): 369 MB. Vulkan unchanged.
 - 2026-11-30: Vulkan 1.1 and up (maintainer: lowest version possible, 1.1 plus extensions preferred). What NVRHI's Vulkan backend
   needs is dynamic rendering, synchronization2 and timeline semaphores, and dxc's SPIR-V for HLSL's discard needs demote to
   helper invocation. `rhi_vulkan.cpp` plans by the device's version: a feature that is core there comes from the core

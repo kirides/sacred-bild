@@ -81,6 +81,9 @@ namespace DDrawRhi::Context
         void clear();
     };
 
-    // Replays `stream` into `list` (open); `list` is then closed by the caller.
-    void replay(const Stream& stream, nvrhi::ICommandList* list);
+    // Replays `stream` into `list` (open); `list` is then closed by the caller. With `split`, a stream whose writes and
+    // copies grow large is replayed into several lists: `split` executes the list so far and returns the (open) next one.
+    // A loading screen records seconds of uploads into one stream; in one list, every byte needed an upload buffer and
+    // the driver its command memory at once, all of it mapped into the 32-bit address space (hundreds of MB).
+    void replay(const Stream& stream, nvrhi::ICommandList* list, nvrhi::ICommandList* (*split)(nvrhi::ICommandList*) = nullptr);
 }

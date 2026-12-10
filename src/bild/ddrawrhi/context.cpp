@@ -714,8 +714,9 @@ namespace DDrawRhi
                     QueryPerformanceFrequency(&frequency);
                     const double ms = 1000.0 / static_cast<double>(frequency.QuadPart) / t.frames;
                     LOG("NVRHI backend: render thread replay {:.3f} ms, execute {:.3f} ms, present {:.3f} ms, game waited {:.3f} ms, "
-                        "{:.0f} draws a frame", k.replayTicks.exchange(0) * ms, k.executeTicks.exchange(0) * ms,
-                        k.presentTicks.exchange(0) * ms, k.gameWaitTicks.exchange(0) * ms, k.draws.exchange(0) / double(t.frames));
+                        "{:.0f} draws a frame, {} lists split", k.replayTicks.exchange(0) * ms, k.executeTicks.exchange(0) * ms,
+                        k.presentTicks.exchange(0) * ms, k.gameWaitTicks.exchange(0) * ms, k.draws.exchange(0) / double(t.frames),
+                        k.splits.exchange(0));
                     uint64_t passes = 0, batches = 0, images = 0;
                     if (Rhi::backendStats(passes, batches, images))
                     {
@@ -953,7 +954,13 @@ namespace DDrawRhi
                         }
                         const uint64_t start = ticks();
                         list->open();
-                        replay(*job.stream, list);
+                        replay(*job.stream, list, [](nvrhi::ICommandList* part) {
+                            // Executed now: its upload chunks and the driver's command memory are reused once the GPU is done.
+                            part->close();
+                            Rhi::device()->executeCommandList(part);
+                            part->open();
+                            return part;
+                        });
                         list->close();
                         counters().replayTicks += ticks() - start;
                         job.list = std::move(list);

@@ -425,12 +425,43 @@ namespace DDrawRhi::Context
         put(m_stream->bytes, query);
     }
 
-    void replay(const Stream& stream, nvrhi::ICommandList* list)
+    void replay(const Stream& stream, nvrhi::ICommandList* list, nvrhi::ICommandList* (*split)(nvrhi::ICommandList*))
     {
         Reader in = {stream.bytes.data()};
         const uint8_t* end = in.p + stream.bytes.size();
         nvrhi::GraphicsState state;
         uint32_t draws = 0;
+        // Splitting: what the list holds so far, and what a new list must be given again before the next draw.
+        constexpr uint64_t kSplitBytes = 16u << 20;
+        constexpr uint32_t kSplitCopies = 512;     // AMD takes 1 MB command memory pieces for copies into render targets
+        uint64_t listBytes = 0;
+        uint32_t listCopies = 0;
+        bool haveState = false, stateLost = false;
+        const uint8_t* push = nullptr;
+        size_t pushBytes = 0;
+        const auto upload = [&](uint64_t bytes, uint32_t copies) {
+            if (split && (listBytes >= kSplitBytes || listCopies >= kSplitCopies))
+            {
+                list = split(list);
+                ++counters().splits;
+                listBytes = 0;
+                listCopies = 0;
+                stateLost = haveState;
+            }
+            listBytes += bytes;
+            listCopies += copies;
+        };
+        const auto drawing = [&] {
+            if (stateLost)
+            {
+                stateLost = false;
+                list->setGraphicsState(state);
+                if (push)
+                {
+                    list->setPushConstants(push, pushBytes);
+                }
+            }
+        };
         while (in.p < end)
         {
             switch (in.get<Op>())
@@ -438,6 +469,7 @@ namespace DDrawRhi::Context
             case Op::WriteBuffer:
             {
                 const auto a = in.get<WriteBufferArgs>();
+                upload(a.bytes, 0);
                 const uint8_t* data = a.blob ? stream.blobs[a.blob - 1].get() : in.take(static_cast<size_t>(a.bytes));
                 list->writeBuffer(a.buffer, data, static_cast<size_t>(a.bytes), a.offset);
                 break;
@@ -445,6 +477,7 @@ namespace DDrawRhi::Context
             case Op::WriteTexture:
             {
                 const auto a = in.get<WriteTextureArgs>();
+                upload(a.bytes, 0);
                 const uint8_t* data = a.blob ? stream.blobs[a.blob - 1].get() : in.take(static_cast<size_t>(a.bytes));
                 list->writeTexture(a.texture, a.arraySlice, a.mipLevel, data, static_cast<size_t>(a.rowPitch));
                 break;
@@ -452,6 +485,7 @@ namespace DDrawRhi::Context
             case Op::CopyTexture:
             {
                 const auto a = in.get<CopyArgs>();
+                upload(0, 1);
                 list->copyTexture(static_cast<nvrhi::ITexture*>(a.dest), a.destSlice, static_cast<nvrhi::ITexture*>(a.src), a.srcSlice);
                 break;
             }
@@ -506,14 +540,19 @@ namespace DDrawRhi::Context
                     state.viewport.scissorRects.push_back(in.get<nvrhi::Rect>());
                 }
                 list->setGraphicsState(state);
+                haveState = true;
+                stateLost = false;
+                push = nullptr;
                 break;
             }
             case Op::Draw:
                 ++draws;
+                drawing();
                 list->draw(in.get<nvrhi::DrawArguments>());
                 break;
             case Op::DrawIndexed:
                 ++draws;
+                drawing();
                 list->drawIndexed(in.get<nvrhi::DrawArguments>());
                 break;
             case Op::DrawIndexedIndirect:
@@ -521,13 +560,17 @@ namespace DDrawRhi::Context
                 const auto offset = in.get<uint32_t>();
                 const auto count = in.get<uint32_t>();
                 draws += count;
+                drawing();
                 list->drawIndexedIndirect(offset, count);
                 break;
             }
             case Op::PushConstants:
             {
                 const auto bytes = static_cast<size_t>(in.get<uint64_t>());
-                list->setPushConstants(in.take(bytes), bytes);
+                drawing();
+                push = in.take(bytes);
+                pushBytes = bytes;
+                list->setPushConstants(push, bytes);
                 break;
             }
             case Op::Sample:
