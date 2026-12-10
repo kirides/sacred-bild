@@ -76,6 +76,9 @@ public:
         int maxTextureSize = 512;
         // [Render] SpriteMips (NVRHI): pieces (piece()) go to pages with this many levels; 0: no pieces.
         int pieceMips = 0;
+        // Bytes a texel of a page takes on the GPU; 0: the format's own. The NVRHI backend keeps 16-bit formats as
+        // BGRA8 (4), and with Direct3D 12 in a 32-bit process each GPU allocation also takes as much address space.
+        int gpuBytesPerTexel = 0;
     };
 
     TextureAtlas(IDirectDraw7* ddraw, const Options& options, BeforeModifyFn beforeModify, void* context);

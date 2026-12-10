@@ -831,6 +831,7 @@ namespace nvrhi::d3d12
         std::shared_ptr<BufferChunk> m_CurrentChunk;
 
         [[nodiscard]] std::shared_ptr<BufferChunk> createChunk(size_t size) const;
+        void releaseFinished(uint64_t completedInstance, uint64_t size);   // SacredBild
     };
 
     class OpacityMicromap : public RefCounter<rt::IOpacityMicromap>

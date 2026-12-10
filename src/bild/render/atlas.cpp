@@ -505,16 +505,17 @@ TextureAtlas::Page* TextureAtlas::createPage(int format, bool mips)
     }
     // At most 128 MB per page (8192 texels at 16 bpp, 4096 at 32 bpp): the game has a 2 GB address space.
     int size = m_options.pageSize;
-    // Pieces' pages (SpriteMips) are 32 bpp on the GPU with a third more for the levels.
-    const int64_t bytesPerTexel = mips ? 6 : m_formats[format].dwRGBBitCount / 8;
+    // As stored on the GPU; pieces' pages (SpriteMips) are 32 bpp with a third more for the levels.
+    const int64_t texel = m_options.gpuBytesPerTexel ? m_options.gpuBytesPerTexel : m_formats[format].dwRGBBitCount / 8;
+    const int64_t bytesPerTexel = mips ? texel * 3 / 2 : texel;
     while (size > 1024 && int64_t(size) * size * bytesPerTexel > (int64_t(128) << 20))
     {
         size /= 2;
     }
-    // Each page also takes address space (a 4096 page with levels about 130 MB, an 8192 page at 16 bpp about 250 MB, as
-    // the driver maps them): with the game's 2 GB nearly used up, Direct3D 12 fails inside and removes the device. A
-    // further page only while plenty stays free; without it the pages there are get reset as needed.
-    const int64_t estimate = int64_t(size) * size * (mips ? 8 : int64_t(m_formats[format].dwRGBBitCount / 8) * 2);
+    // Each page also takes address space, about as much as its GPU memory (Direct3D 12 in a 32-bit process): with the
+    // game's 2 GB nearly used up, Direct3D 12 fails inside and removes the device. A further page only while plenty
+    // stays free; without it the pages there are get reset as needed.
+    const int64_t estimate = int64_t(size) * size * bytesPerTexel;
     constexpr int64_t kReserve = int64_t(384) << 20;
     if (pages > 0 && int64_t(D3DStats::freeAddressSpace()) - estimate < kReserve)
     {

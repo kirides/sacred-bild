@@ -92,6 +92,10 @@ Batcher::Batcher(IDirect3DDevice7* real, IDirectDraw7* ddraw, const Options& opt
     {
         atlas.pieceMips = 3;
     }
+    if (Config::ddraw.nvrhi)
+    {
+        atlas.gpuBytesPerTexel = 4;
+    }
     D3DDEVICEDESC7 caps = {};
     if (atlas.copies && SUCCEEDED(m_real->GetCaps(&caps)) && caps.dwMaxTextureWidth && caps.dwMaxTextureHeight)
     {
