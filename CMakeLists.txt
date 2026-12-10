@@ -85,6 +85,7 @@ set(DDRAWRHI_SOURCES
   src/bild/ddrawrhi/device.cpp
   src/bild/ddrawrhi/directdraw.cpp
   src/bild/ddrawrhi/bc_encode.cpp
+  src/bild/ddrawrhi/pixel_ops.cpp
   src/bild/ddrawrhi/ground.cpp
   src/bild/ddrawrhi/skin.cpp
   src/bild/ddrawrhi/smaa.cpp
@@ -109,6 +110,8 @@ set(DDRAW_SOURCES
   src/bild/render/frame_hooks.cpp
   src/bild/render/world_labels.cpp
   src/bild/net/gameserver.cpp
+  src/bild/perf/granny_math.cpp
+  src/bild/perf/granny_simd.cpp
   src/bild/render/granny_async.cpp
   src/bild/render/granny_parallel.cpp
   src/bild/game/language.cpp
@@ -335,6 +338,18 @@ endif()
 add_executable(mapevict_test tools/test/mapevict/mapevict_test.cpp)
 target_include_directories(mapevict_test PRIVATE src/bild)
 target_compile_options(mapevict_test PRIVATE ${COMMON_OPTIONS})
+
+# The SIMD pixel work against its plain C++ (src/bild/ddrawrhi/pixel_ops.h): run simdtest.exe, exit code 0 = passed;
+# `simdtest bench` times both.
+add_executable(simdtest tools/test/simdtest/simdtest.cpp src/bild/ddrawrhi/pixel_ops.cpp)
+target_include_directories(simdtest PRIVATE src/bild)
+target_compile_options(simdtest PRIVATE ${COMMON_OPTIONS})
+
+# The SSE2 replacements for granny.dll's math against the original code (src/bild/perf/granny_math.h):
+# `grannysimd <path to granny.dll> [bench]`, exit code 0 = passed.
+add_executable(grannysimd tools/test/grannysimd/grannysimd.cpp src/bild/perf/granny_math.cpp)
+target_include_directories(grannysimd PRIVATE src/bild)
+target_compile_options(grannysimd PRIVATE ${COMMON_OPTIONS})
 
 add_executable(hostguard_test tools/test/hostguard/hostguard_test.cpp)
 target_link_libraries(hostguard_test PRIVATE sacred_core)

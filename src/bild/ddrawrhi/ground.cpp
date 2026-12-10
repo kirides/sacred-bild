@@ -2,6 +2,7 @@
 #include "ddrawrhi/ground.h"
 #include "ddrawrhi/bindless.h"
 #include "ddrawrhi/bc_encode.h"
+#include "ddrawrhi/pixel_ops.h"
 #include "ddrawrhi/surface.h"
 #include "ddrawrhi/context.h"
 #include "ddrawrhi/device.h"
@@ -65,41 +66,6 @@ namespace DDrawRhi::Ground
                 ++n;
             }
             return n;
-        }
-
-        // [Render] GroundMips: the next level of a BGRA8 image, 2x2 boxes weighted by alpha (a transparent texel's color,
-        // often black, doesn't darken the edge of what is opaque next to it; the blend masks' alpha stays a plain mean).
-        void halve(const uint8_t* src, uint32_t w, uint32_t h, std::vector<uint8_t>& dst, uint32_t& dw, uint32_t& dh)
-        {
-            dw = std::max(1u, w >> 1);
-            dh = std::max(1u, h >> 1);
-            dst.resize(size_t(dw) * dh * 4);
-            for (uint32_t y = 0; y < dh; ++y)
-            {
-                for (uint32_t x = 0; x < dw; ++x)
-                {
-                    uint32_t c[3] = {}, plain[3] = {}, a = 0;
-                    for (uint32_t j = 0; j < 2; ++j)
-                    {
-                        for (uint32_t i = 0; i < 2; ++i)
-                        {
-                            const uint8_t* p = src + (size_t(std::min(y * 2 + j, h - 1)) * w + std::min(x * 2 + i, w - 1)) * 4;
-                            for (int k = 0; k < 3; ++k)
-                            {
-                                c[k] += p[k] * uint32_t(p[3]);
-                                plain[k] += p[k];
-                            }
-                            a += p[3];
-                        }
-                    }
-                    uint8_t* q = &dst[(size_t(y) * dw + x) * 4];
-                    for (int k = 0; k < 3; ++k)
-                    {
-                        q[k] = static_cast<uint8_t>(a ? (c[k] + a / 2) / a : (plain[k] + 2) / 4);
-                    }
-                    q[3] = static_cast<uint8_t>((a + 2) / 4);
-                }
-            }
         }
     }
 
@@ -237,8 +203,9 @@ namespace DDrawRhi::Ground
             write(0);
             for (uint32_t level = 1; level < a.mips; ++level)
             {
-                uint32_t nw = 0, nh = 0;
-                halve(pixels.data(), w, h, next, nw, nh);
+                const uint32_t nw = std::max(1u, w >> 1), nh = std::max(1u, h >> 1);
+                next.resize(size_t(nw) * nh * 4);
+                Pixels::halve(pixels.data(), w, h, next.data());     // [Render] GroundMips
                 pixels.swap(next);
                 w = nw;
                 h = nh;

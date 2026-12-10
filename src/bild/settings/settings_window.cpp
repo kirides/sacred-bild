@@ -554,6 +554,9 @@ namespace
         ui.check(L"Faster math helpers", {L"Render", L"FastMath"}, Config::render.fastMath)
             .tip(L"Replace the game's slow x87 math (float to integer conversion, the teleporter ripple's sine and "
                  L"cosine) with faster code that gives the same results.");
+        ui.check(L"Faster animation math", {L"Render", L"GrannySimd"}, Config::render.grannySimd)
+            .tip(L"Replace the hottest x87 code of the animation library (bone name search, bone transforms and "
+                 L"skinning matrices) with SSE2 that gives the same results.");
         ui.check(L"Faster unpacking (libdeflate)", {L"Render", L"FastInflate"}, Config::render.fastInflate)
             .tip(L"Unpack the textures and maps the game loads while new areas stream in with libdeflate instead of the "
                  L"game's zlib: the same data in about a third of the time.");
