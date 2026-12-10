@@ -68,6 +68,8 @@ namespace DDrawRhi
             void setGraphicsState(const nvrhi::GraphicsState& state);
             void draw(const nvrhi::DrawArguments& args);
             void drawIndexed(const nvrhi::DrawArguments& args);
+            // `drawCount` DrawIndexedIndirectArguments from `offsetBytes` of the state's indirect buffer.
+            void drawIndexedIndirect(uint32_t offsetBytes, uint32_t drawCount);
             void setPushConstants(const void* data, size_t bytes);
             // Before a draw that reads `texture` through the bindless table, which NVRHI's state tracking doesn't see: puts
             // it back into the shader-resource state if this list wrote or copied it, or if it is a render target.
@@ -102,6 +104,9 @@ namespace DDrawRhi
         // frame is executed or shown. One at a time.
         using PendingFn = void (*)();
         void setPendingFlush(PendingFn fn);
+        // Draws a device holds over many other draws (the instanced skinned pieces): only before the frame is executed or
+        // a texture forgotten, not before every recording.
+        void setHeldFlush(PendingFn fn);
         // Counts the command list's openings: volatile constant buffers must be written again in a new one.
         uint32_t epoch();
         // The serial of the submission that takes what is being recorded now, and whether the GPU is done with one. Lock held.
@@ -146,7 +151,9 @@ namespace DDrawRhi
         nvrhi::ITexture* clearTexture();
 
         // Samplers by Direct3D 7 stage state: address U and V (D3DTADDRESS_*), MAG/MIN filter linear, mip filter.
-        nvrhi::ISampler* sampler(DWORD addressU, DWORD addressV, bool magLinear, bool minLinear, DWORD mipFilter, DWORD border);
+        // `anisotropy` > 1: anisotropic filtering (all filters linear).
+        nvrhi::ISampler* sampler(DWORD addressU, DWORD addressV, bool magLinear, bool minLinear, DWORD mipFilter, DWORD border,
+            uint32_t anisotropy = 1);
 
         // Framebuffers by their color and depth textures (depth may be null), cached until one of them is forgotten.
         nvrhi::IFramebuffer* framebuffer(nvrhi::ITexture* color, nvrhi::ITexture* depth);
@@ -167,6 +174,8 @@ namespace DDrawRhi
 
         // `srcRect` of `src` into `dstRect` of the color target `dst`, stretched (linear or point). Lock held.
         void copy(nvrhi::ITexture* src, const RECT& srcRect, nvrhi::ITexture* dst, const RECT& dstRect, bool linear);
+        // [Render] SpriteMips: levels 1.. of `rect` (level 0 texels) of a render-target texture with mips, from level 0.
+        void mipDown(nvrhi::ITexture* texture, const RECT& rect);
         // Fills `rect` of `color` (if writeColor) and `depth` (if writeDepth) with one color and one depth. Lock held.
         void fill(nvrhi::ITexture* color, nvrhi::ITexture* depth, const RECT& rect, const float rgba[4], bool writeColor,
             bool writeDepth, float z);

@@ -200,6 +200,25 @@ private:
     StageSetup m_setups[2];
     uint32_t m_nextSetup = 0;
     AtlasBinding m_bindings[kBindings];
+    // [Render] SpriteMips: drawQuads' quads each through the cell of their piece (preparePieces), read by append.
+    bool preparePieces(IDirectDrawSurface7* texture, const uint8_t* verts, DWORD vertCount, UINT stride, UINT offset,
+        const WORD* indices);
+    std::vector<Remap> m_pieceRemaps;      // one a quad
+    // A texture's quads' cells by their coordinates, as long as the atlas generation holds (preparePieces). One small
+    // table a texture keeps a draw's lookups close together.
+    struct QuadSlot
+    {
+        uint32_t bits[4];
+        uint32_t generation;
+        float scaleU, scaleV, offsetU, offsetV;
+        IDirectDrawSurface7* page;
+        void* pageInfo;             // its TextureAtlas::Page (LRU)
+    };
+    static constexpr uint32_t kQuadSlots = 64, kMaxQuadSlots = 4096;    // a table grows when it overflows
+    std::unordered_map<IDirectDrawSurface7*, std::vector<QuadSlot>> m_quadSlots;
+    uint32_t m_quadSlotsGeneration = 0;
+    IDirectDrawSurface7* m_piecePage = nullptr;
+    bool m_pieceDraw = false;
     DWORD m_submitFlags = 0;
     bool m_useAtlas = false;
     IDirect3D7* m_d3d = nullptr;            // creates the vertex buffers; null: submit from user memory

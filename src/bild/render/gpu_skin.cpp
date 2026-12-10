@@ -50,6 +50,18 @@ namespace
         std::vector<uint8_t> bones;     // kInfluences per vertex
         std::vector<float> weights;
 
+        // The vertices boundsSamples skins on every deform, packed: their index, rest position and non-zero influences
+        // side by side instead of in three arrays the size of the mesh.
+        struct Sample
+        {
+            uint32_t vertex;
+            float position[3];
+            uint32_t count;
+            uint8_t bones[kInfluences];
+            float weights[kInfluences];
+        };
+        std::vector<Sample> samples;
+
         // Static vertex buffers, per device and texture coordinate stream (the draw supplies those).
         struct Buffer
         {
@@ -139,6 +151,7 @@ namespace
         DWORD nextLog = 0;
     };
     PoseState g_pose;
+    std::atomic<const void*> g_lastNoted{nullptr};     // the skeleton noteDrawn noted last this frame
 
     int64_t qpcNow()
     {
@@ -208,6 +221,9 @@ namespace
         }
         auto* skeleton = *static_cast<uint8_t**>(bones);
         PoseState& s = g_pose;
+        // A character's pieces are deformed one after the other with the same skeleton: note it once per frame
+        // (onFrame clears this), not once per piece.
+        if (g_lastNoted.exchange(skeleton, std::memory_order_relaxed) != skeleton)
         {
             std::scoped_lock lock(s.mutex);
             s.lastDrawn[skeleton] = s.frame;
@@ -308,6 +324,30 @@ namespace
             }
         }
         info->gpu = !reason;
+        if (info->gpu)
+        {
+            // The vertices cGranny_render reads for a piece's bounding box: every step-th of the mesh's vertices.
+            const uint32_t count = info->vertexCount;
+            const uint32_t step = count < 12 ? 1 : count < 23 ? 2 : count < 34 ? 3 : count / 11;
+            const auto* rest = static_cast<const float*>(info->positions);
+            for (uint32_t v = 0; v < count; v += step)
+            {
+                MeshInfo::Sample s = {};
+                s.vertex = v;
+                std::memcpy(s.position, rest + size_t(v) * 3, sizeof(s.position));
+                for (uint32_t i = 0; i < kInfluences; ++i)
+                {
+                    const float w = info->weights[size_t(v) * kInfluences + i];
+                    if (w != 0.0f)
+                    {
+                        s.bones[s.count] = info->bones[size_t(v) * kInfluences + i];
+                        s.weights[s.count] = w;
+                        ++s.count;
+                    }
+                }
+                info->samples.push_back(s);
+            }
+        }
         if (reason && g_meshLogs < 32)
         {
             ++g_meshLogs;
@@ -361,13 +401,24 @@ namespace
     }
 
     // The vertices cGranny_render reads for a piece's bounding box: every step-th of the mesh's vertices.
+    // Same arithmetic, in the same order, as skinOne: the samples come out bit for bit as before.
     void boundsSamples(const Pending& p)
     {
-        const uint32_t count = p.info->vertexCount;
-        const uint32_t step = count < 12 ? 1 : count < 23 ? 2 : count < 34 ? 3 : count / 11;
-        for (uint32_t v = 0; v < count; v += step)
+        const float* palette = p.palette.data();
+        for (const MeshInfo::Sample& s : p.info->samples)
         {
-            skinOne(*p.info, p.palette.data(), v, p.positions + size_t(v) * 3, nullptr);
+            float pos[3] = {};
+            for (uint32_t i = 0; i < s.count; ++i)
+            {
+                const float w = s.weights[i];
+                const float* m = palette + size_t(s.bones[i]) * kPaletteFloats;
+                for (int r = 0; r < 3; ++r)
+                {
+                    pos[r] += w * (m[r * 3] * s.position[0] + m[r * 3 + 1] * s.position[1] + m[r * 3 + 2] * s.position[2] +
+                        m[9 + r]);
+                }
+            }
+            std::memcpy(p.positions + size_t(s.vertex) * 3, pos, sizeof(pos));
         }
     }
 
@@ -406,10 +457,19 @@ namespace
         const bool wantNormals = (doNormals & 0xFF) != 0;
         const bool normals = wantNormals && normalsOut && normalsOut[1];
         std::shared_ptr<MeshInfo> info;
+        // The entry of this buffer's last pose, once no draw holds it any more: reused, its palette keeps its room
+        // (deforms and draws of the render path are on the render thread, one after the other). Its mesh info is the
+        // one of this mesh nearly always (a buffer belongs to one piece), which saves the lookup by mesh.
+        std::shared_ptr<Pending> p;
         if (render && positions && normals == wantNormals && g_gpuUsable.load(std::memory_order_relaxed))
         {
             std::scoped_lock lock(g_mutex);
-            info = meshInfo(mesh);
+            const auto it = g_pending.find(reinterpret_cast<const void*>(positionsOut[1]));
+            if (it != g_pending.end() && it->second.use_count() == 1)
+            {
+                p = it->second;
+            }
+            info = p && p->info && p->info->matches(mesh) ? p->info : meshInfo(mesh);
             // Granny allocates its output buffers in a full deform; until then it has to do one.
             if (!info->gpu || positionsOut[0] < info->vertexCount || (normals && normalsOut[0] < info->vertexCount))
             {
@@ -429,17 +489,6 @@ namespace
         // Only the bones' matrices for this pose: no positions, no normals.
         g_origDeform(mesh, edx, bones, positionsOut, 0, normalsOut, 0, normalizeNormals);
 
-        // The entry of this buffer's last pose, once no draw holds it any more: reused, its palette keeps its room
-        // (deforms and draws of the render path are on the render thread, one after the other).
-        std::shared_ptr<Pending> p;
-        {
-            std::scoped_lock lock(g_mutex);
-            const auto it = g_pending.find(reinterpret_cast<const void*>(positionsOut[1]));
-            if (it != g_pending.end() && it->second.use_count() == 1)
-            {
-                p = it->second;
-            }
-        }
         if (!p)
         {
             p = std::make_shared<Pending>();
@@ -606,6 +655,7 @@ void GpuSkin::onFrame()
     PoseState& s = g_pose;
     std::scoped_lock lock(s.mutex);
     ++s.frame;
+    g_lastNoted.store(nullptr, std::memory_order_relaxed);
     if (s.lastDrawn.size() > 4096)
     {
         std::erase_if(s.lastDrawn, [&](const auto& e) { return e.second + 600 < s.frame; });

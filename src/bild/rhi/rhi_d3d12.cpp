@@ -78,6 +78,22 @@ namespace Rhi::Detail
                     return false;
                 }
                 m_vsync = settings.vsync;
+                m_dred = settings.dred;
+                if (settings.dred)
+                {
+                    Com<ID3D12DeviceRemovedExtendedDataSettings1> dred;
+                    if (SUCCEEDED(D3D12GetDebugInterface(IID_PPV_ARGS(dred.put()))))
+                    {
+                        dred->SetAutoBreadcrumbsEnablement(D3D12_DRED_ENABLEMENT_FORCED_ON);
+                        dred->SetPageFaultEnablement(D3D12_DRED_ENABLEMENT_FORCED_ON);
+                        dred->SetBreadcrumbContextEnablement(D3D12_DRED_ENABLEMENT_FORCED_ON);
+                        LOG("RHI: Direct3D 12: DRED on (breadcrumbs, page faults)");
+                    }
+                    else
+                    {
+                        LOG("RHI: Direct3D 12: DRED not available");
+                    }
+                }
                 UINT factoryFlags = 0;
                 if (settings.validation)
                 {
@@ -221,6 +237,10 @@ namespace Rhi::Detail
                     m_presentFailed = true;
                     LOG("RHI: Direct3D 12: Present failed ({:08x}){}", static_cast<uint32_t>(hr),
                         hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET ? ": the GPU device was removed" : "");
+                    if (hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET)
+                    {
+                        logRemoved();
+                    }
                 }
                 return SUCCEEDED(hr);
             }
@@ -336,6 +356,77 @@ namespace Rhi::Detail
             }
 
         private:
+            static std::string narrow(const wchar_t* w)
+            {
+                std::string out;
+                for (; w && *w; ++w)
+                {
+                    out += *w < 128 ? static_cast<char>(*w) : '?';
+                }
+                return out;
+            }
+
+            // Why the device went, and with DRED (Debug.RhiDred) what the GPU was doing and where it faulted.
+            void logRemoved()
+            {
+                LOG("RHI: Direct3D 12: removed reason {:08x}", static_cast<uint32_t>(m_d3d->GetDeviceRemovedReason()));
+                if (!m_dred)
+                {
+                    LOG("RHI: Direct3D 12: [Debug] RhiDred=1 logs what the GPU was doing");
+                    return;
+                }
+                Com<ID3D12DeviceRemovedExtendedData1> dred;
+                if (FAILED(m_d3d->QueryInterface(IID_PPV_ARGS(dred.put()))))
+                {
+                    return;
+                }
+                D3D12_DRED_AUTO_BREADCRUMBS_OUTPUT1 crumbs = {};
+                if (SUCCEEDED(dred->GetAutoBreadcrumbsOutput1(&crumbs)))
+                {
+                    int lists = 0;
+                    for (const D3D12_AUTO_BREADCRUMB_NODE1* n = crumbs.pHeadAutoBreadcrumbNode; n && lists < 16; n = n->pNext)
+                    {
+                        const UINT done = n->pLastBreadcrumbValue ? *n->pLastBreadcrumbValue : 0;
+                        if (done >= n->BreadcrumbCount)
+                        {
+                            continue;   // finished
+                        }
+                        ++lists;
+                        LOG("RHI: DRED: command list '{}' queue '{}': {} of {} operations done", narrow(n->pCommandListDebugNameW),
+                            narrow(n->pCommandQueueDebugNameW), done, n->BreadcrumbCount);
+                        const UINT from = done > 6 ? done - 6 : 0, to = std::min(n->BreadcrumbCount, done + 4);
+                        for (UINT i = from; i < to; ++i)
+                        {
+                            std::string context;
+                            for (UINT c = 0; c < n->BreadcrumbContextsCount; ++c)
+                            {
+                                if (n->pBreadcrumbContexts[c].BreadcrumbIndex == i)
+                                {
+                                    context = narrow(n->pBreadcrumbContexts[c].pContextString);
+                                }
+                            }
+                            LOG("RHI: DRED:   {} op {} {}{}", i == done ? ">>" : "  ", i, static_cast<int>(n->pCommandHistory[i]),
+                                context.empty() ? "" : " " + context);
+                        }
+                    }
+                }
+                D3D12_DRED_PAGE_FAULT_OUTPUT1 fault = {};
+                if (SUCCEEDED(dred->GetPageFaultAllocationOutput1(&fault)))
+                {
+                    LOG("RHI: DRED: page fault at GPU address {:x}", fault.PageFaultVA);
+                    int count = 0;
+                    for (const D3D12_DRED_ALLOCATION_NODE1* a = fault.pHeadExistingAllocationNode; a && count < 8; a = a->pNext, ++count)
+                    {
+                        LOG("RHI: DRED:   existing allocation '{}' type {}", narrow(a->ObjectNameW), static_cast<int>(a->AllocationType));
+                    }
+                    count = 0;
+                    for (const D3D12_DRED_ALLOCATION_NODE1* a = fault.pHeadRecentFreedAllocationNode; a && count < 8; a = a->pNext, ++count)
+                    {
+                        LOG("RHI: DRED:   recently freed '{}' type {}", narrow(a->ObjectNameW), static_cast<int>(a->AllocationType));
+                    }
+                }
+            }
+
             bool pickAdapter()
             {
                 Com<IDXGIFactory6> factory6;
@@ -416,6 +507,7 @@ namespace Rhi::Detail
             Com<IDXGIFactory2> m_factory;
             Com<IDXGIAdapter> m_adapter;        // the device's: D3D12 Memory Allocator asks it for the memory budget
             Com<ID3D12Device> m_d3d;
+            bool m_dred = false;
             // Before m_device: NVRHI's device uses the library until it is gone.
             bool m_unified = false;
             uint32_t m_bindless = 0;      // bindlessTextureLimit()

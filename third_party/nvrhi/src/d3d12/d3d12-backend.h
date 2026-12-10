@@ -220,6 +220,7 @@ namespace nvrhi::d3d12
         const Context& m_Context;
         RefCountPtr<ID3D12DescriptorHeap> m_Heap;
         RefCountPtr<ID3D12DescriptorHeap> m_ShaderVisibleHeap;
+        std::vector<RefCountPtr<ID3D12DescriptorHeap>> m_RetiredHeaps;     // SacredBild: see Grow
         D3D12_DESCRIPTOR_HEAP_TYPE m_HeapType = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
         D3D12_CPU_DESCRIPTOR_HANDLE m_StartCpuHandle = { 0 };
         D3D12_CPU_DESCRIPTOR_HANDLE m_StartCpuHandleShaderVisible = { 0 };
@@ -830,6 +831,7 @@ namespace nvrhi::d3d12
         std::shared_ptr<BufferChunk> m_CurrentChunk;
 
         [[nodiscard]] std::shared_ptr<BufferChunk> createChunk(size_t size) const;
+        void releaseFinished(uint64_t completedInstance, uint64_t size);   // SacredBild
     };
 
     class OpacityMicromap : public RefCounter<rt::IOpacityMicromap>

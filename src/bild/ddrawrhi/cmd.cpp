@@ -20,6 +20,7 @@ namespace DDrawRhi::Context
             SetState,
             Draw,
             DrawIndexed,
+            DrawIndexedIndirect,
             PushConstants,
             BeginTimer,
             EndTimer,
@@ -36,6 +37,20 @@ namespace DDrawRhi::Context
         void putBytes(Bytes& out, const void* data, size_t bytes)
         {
             std::memcpy(out.grab(bytes), data, bytes);
+        }
+
+        // Data of a write: up to this inline, larger data in an allocation of its own (putBlob). One stream of a loading
+        // frame writes hundreds of MB of textures; in one piece that needs a block of address space the game's 2 GB
+        // rarely has.
+        constexpr size_t kInlineData = 64 * 1024;
+
+        // Returns 1 + the index in Stream::blobs.
+        uint32_t putBlob(Stream& stream, const void* data, size_t bytes)
+        {
+            std::unique_ptr<uint8_t[]> blob(new uint8_t[bytes]);
+            std::memcpy(blob.get(), data, bytes);
+            stream.blobs.push_back(std::move(blob));
+            return static_cast<uint32_t>(stream.blobs.size());
         }
 
         struct Reader
@@ -64,6 +79,7 @@ namespace DDrawRhi::Context
             nvrhi::IBuffer* buffer;
             uint64_t offset;
             uint64_t bytes;
+            uint32_t blob;      // 0: the data follows inline
         };
 
         struct WriteTextureArgs
@@ -71,6 +87,7 @@ namespace DDrawRhi::Context
             nvrhi::ITexture* texture;
             uint32_t arraySlice, mipLevel;
             uint64_t rowPitch, bytes;
+            uint32_t blob;      // 0: the data follows inline
         };
 
         struct CopyArgs
@@ -105,6 +122,7 @@ namespace DDrawRhi::Context
             nvrhi::IBuffer* indexBuffer;
             nvrhi::Format indexFormat;
             uint32_t indexOffset;
+            nvrhi::IBuffer* indirect;
         };
 
         struct VertexBinding
@@ -118,6 +136,8 @@ namespace DDrawRhi::Context
     void Stream::clear()
     {
         bytes.clear();
+        bytes.trim(16u << 20);
+        blobs.clear();
         holds.clear();
         std::fill(std::begin(recent), std::end(recent), nullptr);
         recentNext = 0;
@@ -193,8 +213,15 @@ namespace DDrawRhi::Context
         }
         hold(buffer);
         put(m_stream->bytes, Op::WriteBuffer);
-        put(m_stream->bytes, WriteBufferArgs{buffer, offset, bytes});
-        putBytes(m_stream->bytes, data, bytes);
+        if (bytes <= kInlineData)
+        {
+            put(m_stream->bytes, WriteBufferArgs{buffer, offset, bytes, 0});
+            putBytes(m_stream->bytes, data, bytes);
+        }
+        else
+        {
+            put(m_stream->bytes, WriteBufferArgs{buffer, offset, bytes, putBlob(*m_stream, data, bytes)});
+        }
     }
 
     void Cmd::writeTexture(nvrhi::ITexture* texture, uint32_t arraySlice, uint32_t mipLevel, const void* data, size_t rowPitch)
@@ -215,8 +242,15 @@ namespace DDrawRhi::Context
         const size_t bytes = (rows - 1) * rowPitch + std::min(rowBytes, rowPitch);
         hold(texture);
         put(m_stream->bytes, Op::WriteTexture);
-        put(m_stream->bytes, WriteTextureArgs{texture, arraySlice, mipLevel, rowPitch, bytes});
-        putBytes(m_stream->bytes, data, bytes);
+        if (bytes <= kInlineData)
+        {
+            put(m_stream->bytes, WriteTextureArgs{texture, arraySlice, mipLevel, rowPitch, bytes, 0});
+            putBytes(m_stream->bytes, data, bytes);
+        }
+        else
+        {
+            put(m_stream->bytes, WriteTextureArgs{texture, arraySlice, mipLevel, rowPitch, bytes, putBlob(*m_stream, data, bytes)});
+        }
     }
 
     void Cmd::copyTexture(nvrhi::ITexture* dest, const nvrhi::TextureSlice& destSlice, nvrhi::ITexture* src, const nvrhi::TextureSlice& srcSlice)
@@ -297,6 +331,8 @@ namespace DDrawRhi::Context
         head.indexBuffer = state.indexBuffer.buffer;
         head.indexFormat = state.indexBuffer.format;
         head.indexOffset = state.indexBuffer.offset;
+        head.indirect = state.indirectParams;
+        hold(state.indirectParams);
         put(out, Op::SetState);
         put(out, head);
         for (nvrhi::IBindingSet* set : state.bindings)
@@ -339,6 +375,18 @@ namespace DDrawRhi::Context
         }
         put(m_stream->bytes, Op::DrawIndexed);
         put(m_stream->bytes, args);
+    }
+
+    void Cmd::drawIndexedIndirect(uint32_t offsetBytes, uint32_t drawCount)
+    {
+        if (m_direct)
+        {
+            m_direct->drawIndexedIndirect(offsetBytes, drawCount);
+            return;
+        }
+        put(m_stream->bytes, Op::DrawIndexedIndirect);
+        put(m_stream->bytes, offsetBytes);
+        put(m_stream->bytes, drawCount);
     }
 
     void Cmd::setPushConstants(const void* data, size_t bytes)
@@ -390,13 +438,15 @@ namespace DDrawRhi::Context
             case Op::WriteBuffer:
             {
                 const auto a = in.get<WriteBufferArgs>();
-                list->writeBuffer(a.buffer, in.take(static_cast<size_t>(a.bytes)), static_cast<size_t>(a.bytes), a.offset);
+                const uint8_t* data = a.blob ? stream.blobs[a.blob - 1].get() : in.take(static_cast<size_t>(a.bytes));
+                list->writeBuffer(a.buffer, data, static_cast<size_t>(a.bytes), a.offset);
                 break;
             }
             case Op::WriteTexture:
             {
                 const auto a = in.get<WriteTextureArgs>();
-                list->writeTexture(a.texture, a.arraySlice, a.mipLevel, in.take(static_cast<size_t>(a.bytes)), static_cast<size_t>(a.rowPitch));
+                const uint8_t* data = a.blob ? stream.blobs[a.blob - 1].get() : in.take(static_cast<size_t>(a.bytes));
+                list->writeTexture(a.texture, a.arraySlice, a.mipLevel, data, static_cast<size_t>(a.rowPitch));
                 break;
             }
             case Op::CopyTexture:
@@ -433,6 +483,7 @@ namespace DDrawRhi::Context
                 state.indexBuffer.buffer = head.indexBuffer;
                 state.indexBuffer.format = head.indexFormat;
                 state.indexBuffer.offset = head.indexOffset;
+                state.indirectParams = head.indirect;
                 state.bindings.resize(0);
                 for (uint8_t i = 0; i < head.bindings; ++i)
                 {
@@ -465,6 +516,14 @@ namespace DDrawRhi::Context
                 ++draws;
                 list->drawIndexed(in.get<nvrhi::DrawArguments>());
                 break;
+            case Op::DrawIndexedIndirect:
+            {
+                const auto offset = in.get<uint32_t>();
+                const auto count = in.get<uint32_t>();
+                draws += count;
+                list->drawIndexedIndirect(offset, count);
+                break;
+            }
             case Op::PushConstants:
             {
                 const auto bytes = static_cast<size_t>(in.get<uint64_t>());

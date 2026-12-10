@@ -23,6 +23,8 @@ namespace Rhi
         Api api = Api::D3D12;
         // The API's own validation (D3D12 debug layer, VK_LAYER_KHRONOS_validation) and NVRHI's validation layer; slow.
         bool validation = false;
+        // D3D12: Device Removed Extended Data (breadcrumbs, page faults), logged when the device is removed.
+        bool dred = false;
         bool vsync = true;
         // Frames the CPU may queue ahead of the GPU (1 = lowest input latency).
         int maxFrameLatency = 1;

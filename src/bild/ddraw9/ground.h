@@ -2,6 +2,7 @@
 #include <windows.h>
 
 #include <cstdint>
+#include <string>
 
 struct IDirect3DDevice7;
 struct IDirectDrawSurface7;
@@ -23,6 +24,19 @@ namespace DDraw9::Ground
         uint32_t slots;
     };
 
+    // [Render] GroundOnePass (NVRHI backend): a tile's base texture and blend layers in one quad, blended by the shader.
+    // A quad of these takes the room of two quads of Vertex in a mesh (write them as such).
+    struct OnePassVertex
+    {
+        float x, y;
+        DWORD diffuse;
+        float uv[6][2];     // the samples' coordinates in their atlas page
+        // Per sample 2 bits from bit 0: 0 end, 1 base or one-texture layer, 2 a two-texture layer's color, 3 its mask;
+        // bit 16 + sample: atlas page 1 (stage 1's texture) instead of 0.
+        uint32_t roles;
+    };
+    static_assert(sizeof(OnePassVertex) == 2 * sizeof(Vertex));
+
     struct Mesh;    // a vertex buffer on the device that created it, appended to as tiles come into view
 
     struct Draw
@@ -34,12 +48,23 @@ namespace DDraw9::Ground
         float scale;
         float offsetX, offsetY;
         float z;
+        bool onePass = false;   // OnePassVertex quads; firstQuad and quads count those
+        // [Render] GroundArrays: the sheet arrays (placeInArray's groups) for stages 0 and 1; -1 none (bound textures).
+        int arrays[2] = {-1, -1};
     };
 
     // True if `device` is the backend's and it can run the shader.
     bool available(IDirect3DDevice7* device);
     // True if the quads can name their textures themselves (`Vertex::slots`), so they need no atlas.
     bool bindless(IDirect3DDevice7* device);
+    // True if `device` draws OnePassVertex quads.
+    bool onePass(IDirect3DDevice7* device);
+    // [Render] GroundArrays (NVRHI backend): the ground's sheets as slices of texture arrays, one per size and format.
+    // placeInArray copies `surface` into one: 0 done, 1 the arrays are full (start over), 2 not possible.
+    bool arrays(IDirect3DDevice7* device);
+    int placeInArray(IDirect3DDevice7* device, IDirectDrawSurface7* surface, int& group, uint32_t& slice);
+    void resetArrays(IDirect3DDevice7* device);
+    std::string arraysSummary(IDirect3DDevice7* device);
     // The entry of the texture table for `surface`, loading it first if it still is; the caller keeps a reference on
     // the surface as long as quads name the entry.
     bool textureSlot(IDirect3DDevice7* device, IDirectDrawSurface7* surface, uint32_t& slot);

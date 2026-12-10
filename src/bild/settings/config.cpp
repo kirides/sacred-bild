@@ -175,6 +175,7 @@ void ConfigFile::load(const std::wstring& gameDir)
         Config::ddraw.d3d9 = !Config::ddraw.nvrhi && _wcsicmp(backend.c_str(), L"chain") != 0;
         Config::ddraw.vulkan = _wcsicmp(readString(ini, L"Render", L"Api", L"d3d12").c_str(), L"vulkan") == 0;
         Config::debug.rhiValidation = readBool(ini, L"Debug", L"RhiValidation", false);
+        Config::debug.rhiDred = readBool(ini, L"Debug", L"RhiDred", false);
     }
     Config::ddraw.chain = readString(ini, L"DDraw", L"Chain", Config::ddraw.chain);
     Config::ddraw.d3d9Path = readString(ini, L"DDraw", L"D3D9", L"");
@@ -279,6 +280,8 @@ void ConfigFile::load(const std::wstring& gameDir)
     Config::render.gearGfx = readInt(ini, L"Render", L"GearGfx", Config::render.gearGfx) != 0;
     Config::render.batchParticles = readInt(ini, L"Render", L"BatchParticles", Config::render.batchParticles) != 0;
     Config::render.mergeDraws = readInt(ini, L"Render", L"MergeDraws", Config::render.mergeDraws) != 0;
+    Config::render.batchSkinned = readInt(ini, L"Render", L"BatchSkinned", Config::render.batchSkinned) != 0;
+    Config::render.instanceSkinned = readInt(ini, L"Render", L"InstanceSkinned", Config::render.instanceSkinned) != 0;
     Config::render.bindless = readInt(ini, L"Render", L"Bindless", Config::render.bindless) != 0;
     Config::render.textureStreaming = readInt(ini, L"Render", L"TextureStreaming", Config::render.textureStreaming) != 0;
     Config::render.pipelineCache = readInt(ini, L"Render", L"PipelineCache", Config::render.pipelineCache) != 0;
@@ -293,6 +296,13 @@ void ConfigFile::load(const std::wstring& gameDir)
     Config::render.directPresent = readInt(ini, L"Render", L"DirectPresent", Config::render.directPresent) != 0;
     Config::render.asyncRecording = readInt(ini, L"Render", L"AsyncRecording", Config::render.asyncRecording) != 0;
     Config::render.spriteFilter = readInt(ini, L"Render", L"SpriteFilter", Config::render.spriteFilter) != 0;
+    Config::render.trimSprites = readInt(ini, L"Render", L"TrimSprites", Config::render.trimSprites) != 0;
+    Config::render.groundBindless = readInt(ini, L"Render", L"GroundBindless", Config::render.groundBindless) != 0;
+    Config::render.groundOnePass = readInt(ini, L"Render", L"GroundOnePass", Config::render.groundOnePass) != 0;
+    Config::render.groundArrays = readInt(ini, L"Render", L"GroundArrays", Config::render.groundArrays) != 0;
+    Config::render.spriteMips = readInt(ini, L"Render", L"SpriteMips", Config::render.spriteMips) != 0;
+    Config::render.groundMips = readInt(ini, L"Render", L"GroundMips", Config::render.groundMips) != 0;
+    Config::render.groundAnisotropy = std::clamp(readInt(ini, L"Render", L"GroundAnisotropy", Config::render.groundAnisotropy), 1, 16);
     {
         Config::render.worldScale = std::clamp(static_cast<float>(_wtof(readString(ini, L"Render", L"WorldScale", L"1").c_str())), 1.0f, 3.0f);
         const std::wstring smaa = readString(ini, L"Render", L"SMAA", L"Off");

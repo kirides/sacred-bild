@@ -99,6 +99,35 @@ namespace nvrhi::d3d12
         return chunk;
     }
         
+    // SacredBild: finished chunks are given back instead of kept for good. Each is mapped into the game's 32-bit
+    // address space; one large texture write would otherwise keep a large chunk mapped for the rest of the session
+    // (hundreds of MB over all command lists). Kept: two spare chunks of the default size, and larger ones only while
+    // requests that need them come.
+    void UploadManager::releaseFinished(uint64_t completedInstance, uint64_t size)
+    {
+        if (m_IsScratchBuffer)
+            return;
+        int spare = 0;
+        for (auto it = m_ChunkPool.begin(); it != m_ChunkPool.end();)
+        {
+            BufferChunk& chunk = **it;
+            if (VersionGetSubmitted(chunk.version) && VersionGetInstance(chunk.version) <= completedInstance)
+            {
+                chunk.version = 0;
+            }
+            const bool oversized = chunk.bufferSize > m_DefaultChunkSize;
+            if (chunk.version == 0 && ((oversized && chunk.bufferSize > size * 2) || (!oversized && ++spare > 2)))
+            {
+                m_ChunkBytes -= chunk.bufferSize;
+                it = m_ChunkPool.erase(it);
+            }
+            else
+            {
+                ++it;
+            }
+        }
+    }
+
     bool UploadManager::suballocateBuffer(uint64_t size, ID3D12GraphicsCommandList* pCommandList, ID3D12Resource** pBuffer, size_t* pOffset,
         void** pCpuVA, D3D12_GPU_VIRTUAL_ADDRESS* pGpuVA, uint64_t currentVersion, uint32_t alignment)
     {
@@ -133,6 +162,8 @@ namespace nvrhi::d3d12
         }
 
         uint64_t completedInstance = m_Queue->lastCompletedInstance;
+
+        releaseFinished(completedInstance, size);   // SacredBild
 
         // Try to find a chunk in the pool that's no longer used and is large enough to allocate our buffer
         for (auto it = m_ChunkPool.begin(); it != m_ChunkPool.end(); ++it)
@@ -253,5 +284,8 @@ namespace nvrhi::d3d12
             if (chunk->version == currentVersion)
                 chunk->version = submittedVersion;
         }
+
+        // SacredBild: also between bursts of uploads, not only when one needs a new chunk.
+        releaseFinished(m_Queue->lastCompletedInstance, m_DefaultChunkSize);
     }
 } // namespace nvrhi::d3d12

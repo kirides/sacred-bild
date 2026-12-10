@@ -176,6 +176,24 @@ namespace
     }
 }
 
+size_t D3DStats::freeAddressSpace()
+{
+    size_t free = 0;
+    MEMORY_BASIC_INFORMATION mbi = {};
+    for (auto* p = static_cast<uint8_t*>(nullptr) + 0x10000; VirtualQuery(p, &mbi, sizeof(mbi)); p += mbi.RegionSize)
+    {
+        if (mbi.State == MEM_FREE)
+        {
+            free += mbi.RegionSize;
+        }
+        if (mbi.RegionSize == 0)
+        {
+            break;
+        }
+    }
+    return free;
+}
+
 std::string D3DStats::memorySummary()
 {
     PROCESS_MEMORY_COUNTERS_EX pmc = {};

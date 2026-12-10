@@ -182,7 +182,7 @@ namespace DDraw9
     bool Device::drawGround(const Ground::Draw& draw)
     {
         std::scoped_lock lock(m_lock);
-        if (!initGround() || !draw.mesh || draw.firstQuad + draw.quads > draw.mesh->capacity)
+        if (draw.onePass || draw.arrays[0] >= 0 || !initGround() || !draw.mesh || draw.firstQuad + draw.quads > draw.mesh->capacity)
         {
             return false;
         }
@@ -296,6 +296,38 @@ namespace DDraw9
         return !Device::from(device) && DDrawRhi::Ground::bindless(device);
     }
 
+    bool Ground::onePass(IDirect3DDevice7* device)
+    {
+        return !Device::from(device) && DDrawRhi::Ground::available(device);
+    }
+
+    bool Ground::arrays(IDirect3DDevice7* device)
+    {
+        return !Device::from(device) && DDrawRhi::Ground::available(device);
+    }
+
+    int Ground::placeInArray(IDirect3DDevice7* device, IDirectDrawSurface7* surface, int& group, uint32_t& slice)
+    {
+        if (Device::from(device))
+        {
+            return 2;
+        }
+        return static_cast<int>(DDrawRhi::Ground::placeInArray(device, surface, group, slice));
+    }
+
+    void Ground::resetArrays(IDirect3DDevice7* device)
+    {
+        if (!Device::from(device))
+        {
+            DDrawRhi::Ground::resetArrays();
+        }
+    }
+
+    std::string Ground::arraysSummary(IDirect3DDevice7* device)
+    {
+        return Device::from(device) ? std::string() : DDrawRhi::Ground::arraysSummary();
+    }
+
     bool Ground::textureSlot(IDirect3DDevice7* device, IDirectDrawSurface7* surface, uint32_t& slot)
     {
         return !Device::from(device) && DDrawRhi::Ground::textureSlot(device, surface, slot);
@@ -320,7 +352,8 @@ namespace DDraw9
     {
         if (draw.mesh && draw.mesh->rhi)
         {
-            return draw.firstQuad + draw.quads <= draw.mesh->capacity && DDrawRhi::Ground::draw(device, draw.mesh->rhi, draw);
+            return (draw.firstQuad + draw.quads) * (draw.onePass ? 2u : 1u) <= draw.mesh->capacity &&
+                DDrawRhi::Ground::draw(device, draw.mesh->rhi, draw);
         }
         Device* d = Device::from(device);
         return d && d->drawGround(draw);

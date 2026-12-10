@@ -21,6 +21,7 @@ namespace Config
         bool animationCheck = false;
         // Backend=nvrhi: the API's validation (D3D12 debug layer, Vulkan's VK_LAYER_KHRONOS_validation) and NVRHI's; slow.
         bool rhiValidation = false;
+        bool rhiDred = false;       // [Debug] RhiDred: D3D12 breadcrumbs and page faults in the log when the GPU device is removed
     };
     inline Debug debug;
 }

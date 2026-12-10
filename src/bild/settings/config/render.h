@@ -47,6 +47,12 @@ namespace Config
         // [DDraw] Backend=nvrhi: pretransformed draws with the same state as the one before are drawn as one (the
         // interface's quads and what the batcher leaves).
         bool mergeDraws = true;
+        // [DDraw] Backend=nvrhi with the bindless table: consecutive GPU-skinned pieces with the same pipeline, target and
+        // buffers are drawn by one indirect call, each piece's constants in an instance stream.
+        bool batchSkinned = true;
+        // ... and with this, the world view's skinned pieces are held until the world is drawn and the same piece of all
+        // characters drawn by one instanced command: fewer GPU commands. The depth buffer keeps the game's order (Device::setup).
+        bool instanceSkinned = false;
         // [DDraw] Backend=nvrhi: the draws' textures sit in one table the shader indexes, so a texture change binds nothing
         // (where the GPU can; else, or turned off, every texture pair has a binding set).
         bool bindless = true;
@@ -82,6 +88,20 @@ namespace Config
         // [DDraw] Backend=nvrhi: the world's point-sampled 2D art (ground tiles, sprites) magnified with an edge-directed
         // filter in the manner of xBR (smooth diagonals instead of stair steps when zoomed in). Off: point sampling.
         bool spriteFilter = false;
+        // [DDraw] Backend=nvrhi: the world's sprites drawn as their texture's outline (a stack of a few rectangles
+        // around the texels that aren't fully transparent) instead of the whole quad: the same picture, about half the
+        // blended pixels.
+        bool trimSprites = false;
+        // [Render] GroundBindless: GroundMesh's quads name their textures in the bindless table instead of sampling atlas
+        // pages. Off: on a Radeon 680M the bindless ground took twice the GPU time (1.1 vs 0.55 ms a frame, 1600x900).
+        bool groundBindless = false;
+        // [Render] GroundOnePass: NVRHI backend, atlas pages: a tile's base texture and blend layers drawn as one quad, the
+        // layers blended in the shader instead of one more quad over the tile each.
+        bool groundOnePass = true;
+        bool groundArrays = true;
+        bool groundMips = true;
+        int groundAnisotropy = 4;
+        bool spriteMips = false;
         // Filtering of the game world's textures: 0 the game's own point sampling, 1 sharp bilinear (crisp texels, soft
         // edges; Direct3D 9 backend, point sampling elsewhere), 2 bilinear (smoother when zoomed in). The interface
         // follows [UI] LinearFilter.

@@ -15,6 +15,9 @@
 #include <nvrhi/utils.h>
 
 #include <algorithm>
+#include <bit>
+#include <climits>
+#include <tuple>
 #include <cmath>
 #include <cstddef>
 #include <cstring>
@@ -60,10 +63,11 @@ namespace DDrawRhi
             uint32_t texCoords[4];
             float groundTransform[4];
             float skinColor[4];
+            float depthMap[4];              // kFlagDepthBand: clip z = z * x + y * w
             LightConstants lights[8];       // last: only the first lightCount are written
         };
-        static_assert(sizeof(VertexConstants) == 1376);
-        static_assert(sizeof(VertexConstants) == sizeof(uint32_t) * 344);   // Device::m_lastVs
+        static_assert(sizeof(VertexConstants) == 1392);
+        static_assert(sizeof(VertexConstants) == sizeof(uint32_t) * 348);   // Device::m_lastVs
 
         // A draw's push constants: ff.hlsl's DrawConstants.
         struct DrawConstants
@@ -89,17 +93,33 @@ namespace DDrawRhi
             kFlagSkin = 0x400,
             kFlagSkinNormalize = 0x800,
             kFlagSkinColor = 0x1000,
+            kFlagDepthBand = 0x2000,
         };
 
         // Not a Direct3D 7 vertex format: the input layout and constants of the ground mode (ground.h).
         constexpr DWORD kGroundFvf = 0x7FFF0000;
         constexpr UINT kGroundStride = 32;
+        // ... and of [Render] GroundOnePass's tiles (DDraw9::Ground::OnePassVertex).
+        constexpr DWORD kGroundOneFvf = 0x7FFB0000;
+        constexpr UINT kGroundOneStride = 64;
+        // ... and both with [Render] GroundArrays' sheet arrays bound (the same vertices, other pixel shaders).
+        constexpr DWORD kGroundArrFvf = 0x7FFA0000;
+        constexpr DWORD kGroundOneArrFvf = 0x7FF90000;
+        bool groundKey(DWORD fvf)
+        {
+            return fvf == kGroundFvf || fvf == kGroundOneFvf || fvf == kGroundArrFvf || fvf == kGroundOneArrFvf;
+        }
+        bool groundOneKey(DWORD fvf) { return fvf == kGroundOneFvf || fvf == kGroundOneArrFvf; }
+        bool groundArrKey(DWORD fvf) { return fvf == kGroundArrFvf || fvf == kGroundOneArrFvf; }
         constexpr uint32_t kQuadsPerDraw = 16384;     // 16-bit indices
         // ... and of the skinning mode (skin.h), without and with a per-vertex diffuse stream (in slot 2).
         constexpr DWORD kSkinFvf = 0x7FFE0000;
         constexpr DWORD kSkinDiffuseFvf = 0x7FFD0000;
+        // ... and its batches (drawSkinned): the pieces' DrawConstants from an instance stream in slot 3.
+        constexpr DWORD kSkinStreamFvf = 0x7FFC0000;
         constexpr UINT kSkinStride = 52;
-        bool skinKey(DWORD fvf) { return fvf == kSkinFvf || fvf == kSkinDiffuseFvf; }
+        constexpr uint32_t kSkinBatchMax = 4096;
+        bool skinKey(DWORD fvf) { return fvf == kSkinFvf || fvf == kSkinDiffuseFvf || fvf == kSkinStreamFvf; }
 
         // Shared by all devices: the shaders, the binding layout, input layouts by vertex format, pipelines by state.
         struct Shared
@@ -196,12 +216,17 @@ namespace DDrawRhi
 
         nvrhi::IInputLayout* inputLayout(DWORD fvf)
         {
+            if (groundArrKey(fvf))
+            {
+                return inputLayout(fvf == kGroundArrFvf ? kGroundFvf : kGroundOneFvf);
+            }
             auto it = g_shared->inputLayouts.find(fvf);
             if (it != g_shared->inputLayouts.end())
             {
                 return it->second;
             }
-            const UINT stride = fvf == kGroundFvf ? kGroundStride : skinKey(fvf) ? kSkinStride : Fvf::stride(fvf);
+            const UINT stride = fvf == kGroundFvf ? kGroundStride : fvf == kGroundOneFvf ? kGroundOneStride : skinKey(fvf) ? kSkinStride
+                : Fvf::stride(fvf);
             UINT offset = 0;
             std::vector<nvrhi::VertexAttributeDesc> attrs;
             auto own = [&](const char* name, nvrhi::Format format, UINT at) {
@@ -237,6 +262,36 @@ namespace DDrawRhi
                 fallback("TEXD", nvrhi::Format::RGBA32_FLOAT, 20);
                 own("BONES", nvrhi::Format::R32_UINT, 32);
                 own("WEIGHTS", nvrhi::Format::RGBA32_FLOAT, 36);
+                if (fvf == kSkinStreamFvf)
+                {
+                    // One DrawConstants record per command (ff.hlsl's SKIN_STREAM), the command's StartInstanceLocation
+                    // its index.
+                    auto instance = [&](const char* name, nvrhi::Format format, UINT at) {
+                        attrs.push_back(nvrhi::VertexAttributeDesc().setName(name).setFormat(format).setBufferIndex(3)
+                            .setOffset(at).setElementStride(sizeof(DrawConstants)).setIsInstanced(true));
+                    };
+                    instance("DRAWA", nvrhi::Format::RGBA32_UINT, 0);
+                    instance("DRAWB", nvrhi::Format::RGBA32_UINT, 16);
+                    instance("DRAWC", nvrhi::Format::R32_UINT, 32);
+                }
+                return finish();
+            }
+            if (fvf == kGroundOneFvf)
+            {
+                own("POSITION", nvrhi::Format::RG32_FLOAT, 0);
+                fallback("NORMAL", nvrhi::Format::RGB32_FLOAT, 0);
+                own("DIFFUSE", nvrhi::Format::R32_UINT, 8);
+                fallback("SPECULAR", nvrhi::Format::R32_UINT, 16);
+                fallback("TEXA", nvrhi::Format::RGBA32_FLOAT, 20);
+                fallback("TEXB", nvrhi::Format::RGBA32_FLOAT, 20);
+                fallback("TEXC", nvrhi::Format::RGBA32_FLOAT, 20);
+                fallback("TEXD", nvrhi::Format::RGBA32_FLOAT, 20);
+                fallback("BONES", nvrhi::Format::R32_UINT, 36);
+                fallback("WEIGHTS", nvrhi::Format::RGBA32_FLOAT, 40);
+                own("UVA", nvrhi::Format::RGBA32_FLOAT, 12);
+                own("UVB", nvrhi::Format::RGBA32_FLOAT, 28);
+                own("UVC", nvrhi::Format::RGBA32_FLOAT, 44);
+                own("ROLES", nvrhi::Format::R32_UINT, 60);
                 return finish();
             }
             if (fvf == kGroundFvf)
@@ -251,7 +306,7 @@ namespace DDrawRhi
                 fallback("TEXD", nvrhi::Format::RGBA32_FLOAT, 20);
                 fallback("BONES", nvrhi::Format::R32_UINT, 36);
                 fallback("WEIGHTS", nvrhi::Format::RGBA32_FLOAT, 40);
-                if (g_shared->binding->bindless())
+                if (g_shared->binding->bindless() && Config::render.groundBindless)
                 {
                     own("SLOTS", nvrhi::Format::R32_UINT, 28);     // the ground shaders' own input
                 }
@@ -789,6 +844,12 @@ namespace DDrawRhi
         std::scoped_lock lock(m_lock);
         ++m_stateGen;
         m_worldView = on;
+        m_band = 0;
+        m_bandUsed = false;
+        if (!on)
+        {
+            flushHeld();
+        }
     }
 
     bool Device::writeBlock(const void* data, size_t bytes, uint32_t& at)
@@ -805,7 +866,8 @@ namespace DDrawRhi
 
     Device::DrawWords Device::drawWords() const
     {
-        const DrawConstants c = {m_vsBase, m_boneBase, m_textureFactor, m_alphaState, m_stageState[0], m_stageState[1],
+        const DrawConstants c = {m_vsBase, m_boneBase, m_textureFactor, m_alphaState | (m_spriteMips0 ? 64u : 0u), m_stageState[0],
+            m_stageState[1],
             m_stageState[2], m_textureSlots, m_samplerSlots};
         static_assert(sizeof(c) == sizeof(DrawWords));
         DrawWords words;
@@ -815,7 +877,7 @@ namespace DDrawRhi
 
     void Device::updateConstants(DWORD fvf)
     {
-        const bool ground = fvf == kGroundFvf;
+        const bool ground = groundKey(fvf);
         const bool skin = skinKey(fvf) && m_skin;
         const bool rhw = ground || (!skin && Fvf::pretransformed(fvf));
         // [Render] SpriteFilter: the world view's flat art (ground, sprites: pretransformed) with a point-sampled
@@ -904,6 +966,12 @@ namespace DDrawRhi
                 if (m_rs[D3DRENDERSTATE_COLORVERTEX]) flags |= kFlagColorVertex;
                 c.materialSources = (m_rs[D3DRENDERSTATE_DIFFUSEMATERIALSOURCE] & 3) | (m_rs[D3DRENDERSTATE_SPECULARMATERIALSOURCE] & 3) << 2 |
                     (m_rs[D3DRENDERSTATE_AMBIENTMATERIALSOURCE] & 3) << 4 | (m_rs[D3DRENDERSTATE_EMISSIVEMATERIALSOURCE] & 3) << 6;
+            }
+            if (m_depthBand)
+            {
+                flags |= kFlagDepthBand;
+                c.depthMap[0] = m_depthMap[0];
+                c.depthMap[1] = m_depthMap[1];
             }
             c.flags = flags;
             if (flags & kFlagLighting)
@@ -1025,8 +1093,11 @@ namespace DDrawRhi
         }
 
         nvrhi::GraphicsPipelineDesc desc;
-        desc.VS = g_shared->binding->vertexShader(fvf == kGroundFvf);
-        desc.PS = g_shared->binding->pixelShader(fvf == kGroundFvf);
+        desc.VS = fvf == kSkinStreamFvf ? g_shared->binding->skinStreamShader(false) : groundOneKey(fvf)
+            ? g_shared->binding->groundOnePassShader(false) : g_shared->binding->vertexShader(fvf == kGroundFvf || fvf == kGroundArrFvf);
+        desc.PS = fvf == kSkinStreamFvf ? g_shared->binding->skinStreamShader(true) : groundArrKey(fvf)
+            ? g_shared->binding->groundArrayShader(fvf == kGroundOneArrFvf) : fvf == kGroundOneFvf
+            ? g_shared->binding->groundOnePassShader(true) : g_shared->binding->pixelShader(fvf == kGroundFvf);
         desc.inputLayout = inputLayout(fvf);
         desc.primType = type;
         g_shared->binding->addLayouts(desc);
@@ -1097,12 +1168,23 @@ namespace DDrawRhi
         TextureBinding::Stages stages;
         for (DWORD s = 0; s < kShaderStages; ++s)
         {
-            nvrhi::ITexture* texture = m_textures[s] ? m_textures[s]->texture() : nullptr;    // uploads CPU changes
+            nvrhi::ITexture* texture = s < 2 && m_groundArrays[s] ? m_groundArrays[s]
+                : m_textures[s] ? m_textures[s]->texture() : nullptr;    // uploads CPU changes
             stages.textures[s] = texture ? texture : Context::whiteTexture();
             const DWORD* t = m_tss[s];
-            stages.samplers[s] = Context::sampler(t[D3DTSS_ADDRESSU], t[D3DTSS_ADDRESSV], t[D3DTSS_MAGFILTER] != D3DTFG_POINT,
-                t[D3DTSS_MINFILTER] != D3DTFN_POINT, t[D3DTSS_MIPFILTER],
-                t[D3DTSS_ADDRESSU] == D3DTADDRESS_BORDER || t[D3DTSS_ADDRESSV] == D3DTADDRESS_BORDER ? t[D3DTSS_BORDERCOLOR] : 0);
+            // GroundMips: the ground's sheet arrays are sampled through their mips (the game asks for none: it has none).
+            // SpriteMips: the batcher's atlas pages have levels too; in the world view they're used (zoomed out; zoomed in
+            // level 0 is the one picked anyway), elsewhere (UI) not.
+            const bool spriteMips = (m_inWorld || m_worldView) && texture && !(s < 2 && m_groundArrays[s]) && texture->getDesc().mipLevels > 1;
+            const bool mips = spriteMips || (s < 2 && m_groundArrays[s] && m_groundMipAnisotropy > 0);
+            if (s == 0)
+            {
+                m_spriteMips0 = spriteMips;
+            }
+            stages.samplers[s] = Context::sampler(t[D3DTSS_ADDRESSU], t[D3DTSS_ADDRESSV], (mips && !spriteMips) || t[D3DTSS_MAGFILTER] != D3DTFG_POINT,
+                mips || t[D3DTSS_MINFILTER] != D3DTFN_POINT, mips ? DWORD(D3DTFP_LINEAR) : t[D3DTSS_MIPFILTER],
+                t[D3DTSS_ADDRESSU] == D3DTADDRESS_BORDER || t[D3DTSS_ADDRESSV] == D3DTADDRESS_BORDER ? t[D3DTSS_BORDERCOLOR] : 0,
+                mips && !spriteMips ? static_cast<uint32_t>(m_groundMipAnisotropy) : 1u);
         }
         static_assert(kShaderStages == TextureBinding::kStages);
         m_stages = stages;
@@ -1120,6 +1202,16 @@ namespace DDrawRhi
     namespace
     {
         Device* g_pendingDevice = nullptr;
+
+        Device* g_heldDevice = nullptr;
+
+        void flushHeldDevice()
+        {
+            if (g_heldDevice)
+            {
+                g_heldDevice->flushHeld();
+            }
+        }
 
         void flushPendingDevice()
         {
@@ -1163,12 +1255,188 @@ namespace DDrawRhi
 
     void Device::flushPending()
     {
+        flushSkinBatch();
+        flushMerged();
+    }
+
+    void Device::flushSkinBatch()
+    {
+        SkinBatch& b = m_skinBatch;
+        if (!b.active)
+        {
+            return;
+        }
+        b.active = false;
+        if (g_pendingDevice == this && !m_pending.active)
+        {
+            g_pendingDevice = nullptr;
+        }
+        const uint32_t n = static_cast<uint32_t>(b.args.size());
+        Context::Upload args{}, words{};
+        if (n && b.epoch == Context::epoch() &&
+            Context::upload(n * static_cast<uint32_t>(sizeof(nvrhi::DrawIndexedIndirectArguments)), args) &&
+            Context::upload(n * static_cast<uint32_t>(sizeof(DrawWords)), words))
+        {
+            std::memcpy(args.data, b.args.data(), n * sizeof(nvrhi::DrawIndexedIndirectArguments));
+            std::memcpy(words.data, b.words.data(), n * sizeof(DrawWords));
+            nvrhi::GraphicsState& state = b.state;
+            bindBuffers(state, b.vertices, b.indices);
+            state.vertexBuffers.push_back(nvrhi::VertexBufferBinding().setBuffer(words.buffer).setSlot(3).setOffset(words.offset));
+            state.indirectParams = args.buffer;
+            Context::Cmd* cmd = Context::commandsKeepPending();
+            cmd->setGraphicsState(state);
+            cmd->setPushConstants(b.words.data(), sizeof(DrawWords));     // unread by the batch shaders; the layout has them
+            cmd->drawIndexedIndirect(args.offset, n);
+            state.indirectParams = nullptr;
+        }
+        b.args.clear();
+        b.words.clear();
+    }
+
+    void Device::flushHeld()
+    {
+        Held& h = m_held;
+        if (h.pieces.empty())
+        {
+            return;
+        }
+        if (g_heldDevice == this)
+        {
+            g_heldDevice = nullptr;
+        }
+        // The same piece of every character together: one command each, its instances the characters. Grouped in
+        // order of first appearance (a hash map and a counting pass, not a sort: thousands of pieces a frame).
+        const uint32_t n = static_cast<uint32_t>(h.pieces.size());
+        struct GroupKey
+        {
+            uint32_t state;
+            const void* vertices;
+            const void* indices;
+            uint32_t firstIndex, indexCount;
+            int32_t baseVertex;
+            bool operator==(const GroupKey&) const = default;
+        };
+        struct GroupHash
+        {
+            size_t operator()(const GroupKey& k) const
+            {
+                size_t x = k.state * 0x9E3779B1u ^ reinterpret_cast<size_t>(k.vertices) ^ reinterpret_cast<size_t>(k.indices) * 31u;
+                x = x * 0x9E3779B1u ^ k.firstIndex;
+                x = x * 0x9E3779B1u ^ k.indexCount;
+                return x * 0x9E3779B1u ^ static_cast<uint32_t>(k.baseVertex);
+            }
+        };
+        static std::unordered_map<GroupKey, uint32_t, GroupHash> groups;
+        groups.clear();
+        h.order.resize(n);      // the group of each piece
+        h.args.clear();
+        // Groups with the same state and buffers next to each other: by state first (few), then buffers (few arenas).
+        for (uint32_t i = 0; i < n; ++i)
+        {
+            const Held::Piece& p = h.pieces[i];
+            const auto [it, added] = groups.try_emplace(GroupKey{p.state, p.vertices, p.indices, p.firstIndex, p.indexCount, p.baseVertex},
+                static_cast<uint32_t>(h.args.size()));
+            if (added)
+            {
+                nvrhi::DrawIndexedIndirectArguments a;
+                a.indexCount = p.indexCount;
+                a.instanceCount = 0;
+                a.startIndexLocation = p.firstIndex;
+                a.baseVertexLocation = p.baseVertex;
+                a.startInstanceLocation = 0;
+                h.args.push_back(a);
+            }
+            h.order[i] = it->second;
+            ++h.args[it->second].instanceCount;
+        }
+        // Commands sorted by (state, buffers) so each run shares one state; then their instances' places.
+        std::vector<uint32_t>& cmdOrder = h.cmdOrder;
+        cmdOrder.resize(h.args.size());
+        h.cmdHead.resize(h.args.size());
+        for (uint32_t c = 0; c < cmdOrder.size(); ++c)
+        {
+            cmdOrder[c] = c;
+        }
+        for (uint32_t i = 0; i < n; ++i)
+        {
+            h.cmdHead[h.order[i]] = i;      // any piece of the command: its state and buffers
+        }
+        std::sort(cmdOrder.begin(), cmdOrder.end(), [&](uint32_t a, uint32_t b) {
+            const Held::Piece& pa = h.pieces[h.cmdHead[a]];
+            const Held::Piece& pb = h.pieces[h.cmdHead[b]];
+            return std::make_tuple(pa.state, pa.vertices, pa.indices, a) < std::make_tuple(pb.state, pb.vertices, pb.indices, b);
+        });
+        std::vector<nvrhi::DrawIndexedIndirectArguments> sorted(h.args.size());
+        std::vector<uint32_t>& remap = h.remap;
+        remap.resize(h.args.size());
+        uint32_t next = 0;
+        for (uint32_t c = 0; c < cmdOrder.size(); ++c)
+        {
+            sorted[c] = h.args[cmdOrder[c]];
+            sorted[c].startInstanceLocation = next;
+            remap[cmdOrder[c]] = c;
+            next += sorted[c].instanceCount;
+        }
+        h.args.swap(sorted);
+        h.words.resize(n);
+        std::vector<uint32_t>& fill = h.fill;
+        fill.assign(h.args.size(), 0);
+        std::vector<uint32_t> headOf(h.args.size());
+        for (uint32_t i = 0; i < n; ++i)
+        {
+            const uint32_t c = remap[h.order[i]];
+            h.words[h.args[c].startInstanceLocation + fill[c]++] = h.pieces[i].words;
+            headOf[c] = i;
+        }
+        Context::Upload args{}, words{};
+        const uint32_t commands = static_cast<uint32_t>(h.args.size());
+        if (h.epoch == Context::epoch() &&
+            Context::upload(commands * static_cast<uint32_t>(sizeof(nvrhi::DrawIndexedIndirectArguments)), args) &&
+            Context::upload(n * static_cast<uint32_t>(sizeof(DrawWords)), words))
+        {
+            std::memcpy(args.data, h.args.data(), commands * sizeof(nvrhi::DrawIndexedIndirectArguments));
+            std::memcpy(words.data, h.words.data(), n * sizeof(DrawWords));
+            Context::Cmd* cmd = Context::commandsKeepPending();
+            // One state and indirect call per run of commands with the same state and buffers.
+            uint32_t first = 0;
+            while (first < commands)
+            {
+                const Held::Piece& head = h.pieces[headOf[first]];
+                uint32_t last = first + 1;
+                while (last < commands)
+                {
+                    const Held::Piece& p = h.pieces[headOf[last]];
+                    if (p.state != head.state || p.vertices != head.vertices || p.indices != head.indices)
+                    {
+                        break;
+                    }
+                    ++last;
+                }
+                nvrhi::GraphicsState& state = h.states[head.state];
+                bindBuffers(state, head.vertices, head.indices);
+                state.vertexBuffers.push_back(nvrhi::VertexBufferBinding().setBuffer(words.buffer).setSlot(3).setOffset(words.offset));
+                state.indirectParams = args.buffer;
+                cmd->setGraphicsState(state);
+                cmd->setPushConstants(h.words.data() + h.args[first].startInstanceLocation, sizeof(DrawWords));
+                cmd->drawIndexedIndirect(args.offset + first * static_cast<uint32_t>(sizeof(nvrhi::DrawIndexedIndirectArguments)),
+                    last - first);
+                state.indirectParams = nullptr;
+                first = last;
+            }
+        }
+        h.pieces.clear();
+        h.states.clear();
+        h.keep.clear();
+    }
+
+    void Device::flushMerged()
+    {
         if (!m_pending.active)
         {
             return;
         }
         m_pending.active = false;
-        if (g_pendingDevice == this)
+        if (g_pendingDevice == this && !m_skinBatch.active)
         {
             g_pendingDevice = nullptr;
         }
@@ -1202,6 +1470,332 @@ namespace DDrawRhi
         state.vertexBuffers.resize(0);
         state.indexBuffer = nvrhi::IndexBufferBinding();
         return state;
+    }
+
+    namespace
+    {
+        // [Render] TrimSprites: a sprite cell's outline, in texels of its texture: up to 8 rectangles stacked from top
+        // to bottom around the texels that aren't fully transparent (with a margin for filtering).
+        struct Outline
+        {
+            enum Kind : uint8_t
+            {
+                Whole,      // not worth it: the quad as it is
+                Bands,
+                Empty,      // nothing visible: not drawn
+            };
+            Kind kind = Whole;
+            uint8_t count = 0;
+            struct Band
+            {
+                uint16_t x0, x1, y0, y1;    // texels, end exclusive
+            } bands[8];
+        };
+
+        struct OutlineKey
+        {
+            const void* texture;
+            uint32_t gen;
+            uint16_t x0, y0, x1, y1;
+            bool operator==(const OutlineKey&) const = default;
+        };
+
+        struct OutlineHash
+        {
+            size_t operator()(const OutlineKey& k) const
+            {
+                size_t h = reinterpret_cast<size_t>(k.texture) * 0x9E3779B1u ^ k.gen;
+                h = h * 0x9E3779B1u ^ (uint32_t(k.x0) | uint32_t(k.y0) << 16);
+                return h * 0x9E3779B1u ^ (uint32_t(k.x1) | uint32_t(k.y1) << 16);
+            }
+        };
+
+        constexpr UINT kTrimMargin = 2;     // texels around what is visible (bilinear and the 2D filter reach that far)
+
+        Outline makeOutline(const Surface::AlphaMask& mask, UINT x0, UINT y0, UINT x1, UINT y1)
+        {
+            Outline out;
+            const UINT rows = y1 - y0;
+            // The visible extent of each row of the cell.
+            thread_local std::vector<std::pair<int, int>> ext;
+            ext.assign(rows, {-1, -1});
+            int first = -1, last = -1;
+            for (UINT r = 0; r < rows; ++r)
+            {
+                const uint64_t* row = mask.bits.data() + size_t(y0 + r) * mask.words;
+                int lo = -1, hi = -1;
+                for (UINT w = x0 >> 6; w <= (x1 - 1) >> 6; ++w)
+                {
+                    uint64_t bits = row[w];
+                    if (w == x0 >> 6) bits &= ~uint64_t(0) << (x0 & 63);
+                    if (w == (x1 - 1) >> 6 && ((x1 & 63) != 0)) bits &= ~uint64_t(0) >> (64 - (x1 & 63));
+                    if (!bits) continue;
+                    const int a = static_cast<int>(w * 64 + std::countr_zero(bits));
+                    const int b = static_cast<int>(w * 64 + 63 - std::countl_zero(bits));
+                    if (lo < 0) lo = a;
+                    hi = b;
+                }
+                ext[r] = {lo, hi};
+                if (lo >= 0)
+                {
+                    if (first < 0) first = static_cast<int>(r);
+                    last = static_cast<int>(r);
+                }
+            }
+            if (first < 0)
+            {
+                out.kind = Outline::Empty;
+                return out;
+            }
+            const UINT span = static_cast<UINT>(last - first + 1);
+            const UINT k = std::min<UINT>(8, std::max<UINT>(1, span / 4));
+            const int m = static_cast<int>(kTrimMargin);
+            uint64_t area = 0;
+            for (UINT i = 0; i < k; ++i)
+            {
+                // Rows [ra, rb) of the cell; its width covers what is visible up to the margin above and below.
+                const int ra = first + static_cast<int>(span * i / k), rb = first + static_cast<int>(span * (i + 1) / k);
+                int lo = INT_MAX, hi = -1, vlo = -1, vhi = -1;
+                for (int r = std::max(0, ra - m); r < std::min(static_cast<int>(rows), rb + m); ++r)
+                {
+                    if (ext[r].first >= 0)
+                    {
+                        lo = std::min(lo, ext[r].first);
+                        hi = std::max(hi, ext[r].second);
+                        if (vlo < 0) vlo = r;
+                        vhi = r;
+                    }
+                }
+                if (hi < 0)
+                {
+                    continue;
+                }
+                // Only the rows a visible one reaches (with the margin).
+                const int ya = std::max(i == 0 ? std::max(0, first - m) : ra, vlo - m);
+                const int yb = std::min(i == k - 1 ? std::min(static_cast<int>(rows), last + 1 + m) : rb, vhi + 1 + m);
+                if (yb <= ya)
+                {
+                    continue;
+                }
+                Outline::Band b;
+                b.x0 = static_cast<uint16_t>(std::max(static_cast<int>(x0), lo - m));
+                b.x1 = static_cast<uint16_t>(std::min(static_cast<int>(x1), hi + 1 + m));
+                b.y0 = static_cast<uint16_t>(static_cast<int>(y0) + ya);
+                b.y1 = static_cast<uint16_t>(static_cast<int>(y0) + yb);
+                if (out.count)
+                {
+                    Outline::Band& prev = out.bands[out.count - 1];
+                    if (prev.x0 == b.x0 && prev.x1 == b.x1 && prev.y1 == b.y0)
+                    {
+                        prev.y1 = b.y1;
+                        continue;
+                    }
+                }
+                out.bands[out.count++] = b;
+            }
+            for (UINT i = 0; i < out.count; ++i)
+            {
+                area += uint64_t(out.bands[i].x1 - out.bands[i].x0) * (out.bands[i].y1 - out.bands[i].y0);
+            }
+            out.kind = area * 10 < uint64_t(x1 - x0) * (y1 - y0) * 8 && out.count ? Outline::Bands : Outline::Whole;
+            return out;
+        }
+
+        // Whether pixels of fully transparent texels leave the target as it was in the current state.
+        bool transparentIsNothing(const DWORD* rs, const DWORD* tss0, const DWORD* tss1)
+        {
+            const DWORD* tss[2] = {tss0, tss1};
+            const DWORD aop = tss[0][D3DTSS_ALPHAOP];
+            const auto tex = [](DWORD arg) { return (arg & (D3DTA_SELECTMASK | D3DTA_COMPLEMENT)) == D3DTA_TEXTURE; };
+            const bool alphaFromTexture = (aop == D3DTOP_SELECTARG1 && tex(tss[0][D3DTSS_ALPHAARG1])) ||
+                (aop == D3DTOP_SELECTARG2 && tex(tss[0][D3DTSS_ALPHAARG2])) ||
+                (aop == D3DTOP_MODULATE && (tex(tss[0][D3DTSS_ALPHAARG1]) || tex(tss[0][D3DTSS_ALPHAARG2])));
+            if (!alphaFromTexture || tss[0][D3DTSS_COLOROP] == D3DTOP_DISABLE || tss[1][D3DTSS_COLOROP] != D3DTOP_DISABLE)
+            {
+                return false;
+            }
+            if (rs[D3DRENDERSTATE_ALPHATESTENABLE])
+            {
+                const DWORD f = rs[D3DRENDERSTATE_ALPHAFUNC];
+                if (f == D3DCMP_GREATER || f == D3DCMP_NOTEQUAL || (f == D3DCMP_GREATEREQUAL && rs[D3DRENDERSTATE_ALPHAREF] > 0))
+                {
+                    return true;
+                }
+            }
+            if (rs[D3DRENDERSTATE_ALPHABLENDENABLE])
+            {
+                const DWORD src = rs[D3DRENDERSTATE_SRCBLEND], dst = rs[D3DRENDERSTATE_DESTBLEND];
+                return src == D3DBLEND_BOTHSRCALPHA ||
+                    (src == D3DBLEND_SRCALPHA && (dst == D3DBLEND_INVSRCALPHA || dst == D3DBLEND_ONE));
+            }
+            return false;
+        }
+    }
+
+    bool Device::trimSprite(D3DPRIMITIVETYPE type, const VertexSource& source, const WORD* indices, DWORD indexCount)
+    {
+        if (!Config::render.trimSprites || !m_worldView || source.count < 4 || Fvf::texCount(source.fvf) < 1 ||
+            Fvf::texCoordSize(source.fvf, 0) != 2)
+        {
+            return false;
+        }
+        Surface* t = m_textures[0];
+        if (!t || !t->alphaMask().gen)
+        {
+            return false;
+        }
+        if (!transparentIsNothing(m_rs, m_tss[0], m_tss[1]))
+        {
+            return false;
+        }
+        // One quad: four corners of the texture rectangle.
+        const uint8_t* v[6];
+        DWORD nv = 0;
+        if ((type == D3DPT_TRIANGLESTRIP || type == D3DPT_TRIANGLEFAN) && !indices && source.count == 4)
+        {
+            for (DWORD i = 0; i < 4; ++i) v[nv++] = source.data + i * source.stride;
+        }
+        else if (type == D3DPT_TRIANGLELIST && indices && indexCount == 6 && source.count == 4)
+        {
+            for (DWORD i = 0; i < 4; ++i) v[nv++] = source.data + i * source.stride;
+        }
+        else if (type == D3DPT_TRIANGLELIST && !indices && source.count == 6)
+        {
+            for (DWORD i = 0; i < 6; ++i)
+            {
+                const uint8_t* p = source.data + i * source.stride;
+                bool dup = false;
+                for (DWORD j = 0; j < nv && !dup; ++j) dup = std::memcmp(v[j], p, source.stride) == 0;
+                if (!dup) v[nv++] = p;
+            }
+        }
+        else
+        {
+            return false;
+        }
+        if (nv != 4)
+        {
+            return false;
+        }
+        const UINT to = Fvf::texCoordOffset(source.fvf, 0);
+        const auto uv = [&](const uint8_t* p) { return reinterpret_cast<const float*>(p + to); };
+        float u0 = uv(v[0])[0], u1 = u0, v0 = uv(v[0])[1], v1 = v0;
+        for (DWORD i = 1; i < 4; ++i)
+        {
+            u0 = std::min(u0, uv(v[i])[0]); u1 = std::max(u1, uv(v[i])[0]);
+            v0 = std::min(v0, uv(v[i])[1]); v1 = std::max(v1, uv(v[i])[1]);
+        }
+        if (u0 < -1e-4f || v0 < -1e-4f || u1 > 1.0001f || v1 > 1.0001f || u1 - u0 < 1e-6f || v1 - v0 < 1e-6f)
+        {
+            return false;
+        }
+        // The corners by texture coordinates: 0 (u0, v0), 1 (u1, v0), 2 (u0, v1), 3 (u1, v1).
+        const uint8_t* c[4] = {};
+        const float eu = (u1 - u0) * 1e-3f, ev = (v1 - v0) * 1e-3f;
+        for (DWORD i = 0; i < 4; ++i)
+        {
+            const float* q = uv(v[i]);
+            const int cu = std::abs(q[0] - u0) <= eu ? 0 : std::abs(q[0] - u1) <= eu ? 1 : -1;
+            const int cv = std::abs(q[1] - v0) <= ev ? 0 : std::abs(q[1] - v1) <= ev ? 1 : -1;
+            if (cu < 0 || cv < 0 || c[cu + cv * 2])
+            {
+                return false;
+            }
+            c[cu + cv * 2] = v[i];
+        }
+        // Everything between the position and the texture coordinates (colors) the same at all corners.
+        if (to > 16)
+        {
+            for (DWORD i = 1; i < 4; ++i)
+            {
+                if (std::memcmp(c[0] + 16, c[i] + 16, to - 16) != 0)
+                {
+                    return false;
+                }
+            }
+        }
+        const UINT texW = t->width(), texH = t->height();
+        const UINT x0 = static_cast<UINT>(std::clamp(std::floor(u0 * texW + 0.01f), 0.0f, float(texW)));
+        const UINT x1 = static_cast<UINT>(std::clamp(std::ceil(u1 * texW - 0.01f), 0.0f, float(texW)));
+        const UINT y0 = static_cast<UINT>(std::clamp(std::floor(v0 * texH + 0.01f), 0.0f, float(texH)));
+        const UINT y1 = static_cast<UINT>(std::clamp(std::ceil(v1 * texH - 0.01f), 0.0f, float(texH)));
+        if (x1 <= x0 || y1 <= y0 || (x1 - x0) * (y1 - y0) < 256)
+        {
+            return false;
+        }
+        static std::unordered_map<OutlineKey, Outline, OutlineHash> cache;
+        if (cache.size() > 100000)
+        {
+            cache.clear();
+        }
+        const Surface::AlphaMask& mask = t->alphaMask();
+        const OutlineKey key{t, mask.gen, static_cast<uint16_t>(x0), static_cast<uint16_t>(y0), static_cast<uint16_t>(x1),
+            static_cast<uint16_t>(y1)};
+        auto it = cache.find(key);
+        if (it == cache.end())
+        {
+            it = cache.emplace(key, makeOutline(mask, x0, y0, x1, y1)).first;
+        }
+        const Outline& o = it->second;
+        if (o.kind == Outline::Empty)
+        {
+            return true;
+        }
+        if (o.kind == Outline::Whole || m_pending.vertices.size() / source.stride + o.count * 4u > 0xFFFF)
+        {
+            return false;
+        }
+        // The quad's winding, kept: its first triangle as the game gave it.
+        const auto pos = [](const uint8_t* p) { return reinterpret_cast<const float*>(p); };
+        const uint8_t* t0 = source.data + (indices ? indices[0] : 0) * source.stride;
+        const uint8_t* t1 = source.data + (indices ? indices[1] : 1) * source.stride;
+        const uint8_t* t2 = source.data + (indices ? indices[2] : 2) * source.stride;
+        const auto cross = [&](const uint8_t* a, const uint8_t* b, const uint8_t* d) {
+            return (pos(b)[0] - pos(a)[0]) * (pos(d)[1] - pos(a)[1]) - (pos(b)[1] - pos(a)[1]) * (pos(d)[0] - pos(a)[0]);
+        };
+        const bool flip = (cross(t0, t1, t2) > 0.0f) != (cross(c[0], c[1], c[3]) > 0.0f);
+        const UINT tex1 = Fvf::texCount(source.fvf) > 1 ? Fvf::texCoordOffset(source.fvf, 1) / 4 : 0;
+        const UINT tex1n = tex1 ? Fvf::texCoordSize(source.fvf, 1) : 0;
+        for (UINT b = 0; b < o.count; ++b)
+        {
+            const Outline::Band& band = o.bands[b];
+            const float s0 = (float(band.x0) / texW - u0) / (u1 - u0), s1 = (float(band.x1) / texW - u0) / (u1 - u0);
+            const float r0 = (float(band.y0) / texH - v0) / (v1 - v0), r1 = (float(band.y1) / texH - v0) / (v1 - v0);
+            const float ss[2] = {std::clamp(s0, 0.0f, 1.0f), std::clamp(s1, 0.0f, 1.0f)};
+            const float rr[2] = {std::clamp(r0, 0.0f, 1.0f), std::clamp(r1, 0.0f, 1.0f)};
+            const size_t base = m_pending.vertices.size() / source.stride;
+            for (int cy = 0; cy < 2; ++cy)
+            {
+                for (int cx = 0; cx < 2; ++cx)
+                {
+                    uint8_t* out = m_pending.vertices.grow(source.stride);
+                    std::memcpy(out, c[0], source.stride);
+                    const float s = ss[cx], r = rr[cy];
+                    const float w00 = (1 - s) * (1 - r), w10 = s * (1 - r), w01 = (1 - s) * r, w11 = s * r;
+                    const auto lerp = [&](UINT f) {
+                        float* o2 = reinterpret_cast<float*>(out) + f;
+                        *o2 = w00 * pos(c[0])[f] + w10 * pos(c[1])[f] + w01 * pos(c[2])[f] + w11 * pos(c[3])[f];
+                    };
+                    for (UINT f = 0; f < 4; ++f) lerp(f);
+                    lerp(to / 4);
+                    lerp(to / 4 + 1);
+                    for (UINT f = 0; f < tex1n; ++f) lerp(tex1 + f);
+                }
+            }
+            WORD* idx = m_pending.indices.grow(6);
+            const WORD a = static_cast<WORD>(base), bb = static_cast<WORD>(base + 1), cc = static_cast<WORD>(base + 2),
+                       d = static_cast<WORD>(base + 3);
+            // (0,0) (1,0) (1,1) and (0,0) (1,1) (0,1), as c[0] c[1] c[3] goes.
+            if (!flip)
+            {
+                idx[0] = a; idx[1] = bb; idx[2] = d; idx[3] = a; idx[4] = d; idx[5] = cc;
+            }
+            else
+            {
+                idx[0] = a; idx[1] = d; idx[2] = bb; idx[3] = a; idx[4] = cc; idx[5] = d;
+            }
+        }
+        return true;
     }
 
     bool Device::drawMerged(D3DPRIMITIVETYPE type, const VertexSource& source, const WORD* indices, DWORD indexCount)
@@ -1252,10 +1846,11 @@ namespace DDrawRhi
                 m_pending.epoch != Context::epoch() || !sameState(m_pending.state, state) ||
                 m_pending.vertices.size() / source.stride + source.count > 0xFFFF))
             {
-                flushPending();
+                flushMerged();
             }
             if (!m_pending.active)
             {
+                flushSkinBatch();
                 m_pending.active = true;
                 m_pending.fvf = source.fvf;
                 m_pending.stride = source.stride;
@@ -1271,6 +1866,10 @@ namespace DDrawRhi
             {
                 m_pending.textures[s] = m_stages.textures[s];
             }
+        }
+        if (trimSprite(type, source, indices, indexCount))
+        {
+            return true;
         }
         const size_t base = m_pending.vertices.size() / source.stride;
         const size_t bytes = size_t(source.count) * source.stride;
@@ -1406,6 +2005,79 @@ namespace DDrawRhi
 
     bool Device::setup(DWORD fvf, nvrhi::PrimitiveType prim, nvrhi::GraphicsState& state)
     {
+        // [Render] InstanceSkinned: the world's skinned pieces are drawn later than the game drew them (flushHeld), so the
+        // depth buffer keeps the game's order. It is split in 256 bands, later bands nearer: the 3D draws keep their own
+        // depth inside the band of their place in the order, and the 2D sprites that cover what came before them (alpha
+        // tested: the trees, walls, statics) write the near edge of a new band where they are drawn. Held pieces of an
+        // earlier band then stay behind them, those of a later one in front.
+        DWORD saved[3] = {};
+        bool overridden = false;
+        bool band = false;
+        if (m_worldView && Config::render.instanceSkinned && Config::render.batchSkinned && g_shared->binding->skinStreamShader(false) &&
+            depthSurface())
+        {
+            const bool rhw = groundKey(fvf) || (!skinKey(fvf) && Fvf::pretransformed(fvf));
+            if (rhw && !groundKey(fvf))
+            {
+                if (m_rs[D3DRENDERSTATE_ALPHATESTENABLE] && m_rs[D3DRENDERSTATE_ZENABLE] == D3DZB_FALSE)
+                {
+                    if (m_bandUsed)
+                    {
+                        if (m_band < kBands - 1)
+                        {
+                            ++m_band;
+                        }
+                        else
+                        {
+                            // Out of bands: what is held is drawn now, in front of this sprite's earlier ones.
+                            flushHeld();
+                        }
+                        m_bandUsed = false;
+                    }
+                    band = true;
+                    m_depthMap[0] = 0.0f;
+                    m_depthMap[1] = static_cast<float>(kBands - m_band) / kBands - 1.0f / (1 << 22);
+                    saved[0] = m_rs[D3DRENDERSTATE_ZENABLE];
+                    saved[1] = m_rs[D3DRENDERSTATE_ZWRITEENABLE];
+                    saved[2] = m_rs[D3DRENDERSTATE_ZFUNC];
+                    m_rs[D3DRENDERSTATE_ZENABLE] = D3DZB_TRUE;
+                    m_rs[D3DRENDERSTATE_ZWRITEENABLE] = TRUE;
+                    m_rs[D3DRENDERSTATE_ZFUNC] = D3DCMP_ALWAYS;
+                    overridden = true;
+                }
+            }
+            else if (!rhw)
+            {
+                // Blended 3D effects tested against the characters (not drawn later themselves): those held go first.
+                if (!skinKey(fvf) && m_rs[D3DRENDERSTATE_ZENABLE] != D3DZB_FALSE)
+                {
+                    flushHeld();
+                }
+                m_bandUsed = true;
+                band = true;
+                m_depthMap[0] = 1.0f / kBands;
+                m_depthMap[1] = static_cast<float>(kBands - 1 - m_band) / kBands;
+            }
+        }
+        if (band != m_depthBand || (band && (m_depthMap[0] != m_lastDepthMap[0] || m_depthMap[1] != m_lastDepthMap[1])))
+        {
+            m_depthBand = band;
+            m_lastDepthMap[0] = m_depthMap[0];
+            m_lastDepthMap[1] = m_depthMap[1];
+            m_vsDirty = true;
+        }
+        const bool ok = setupState(fvf, prim, state);
+        if (overridden)
+        {
+            m_rs[D3DRENDERSTATE_ZENABLE] = saved[0];
+            m_rs[D3DRENDERSTATE_ZWRITEENABLE] = saved[1];
+            m_rs[D3DRENDERSTATE_ZFUNC] = saved[2];
+        }
+        return ok;
+    }
+
+    bool Device::setupState(DWORD fvf, nvrhi::PrimitiveType prim, nvrhi::GraphicsState& state)
+    {
         // Uploads the textures' CPU changes first.
         nvrhi::IBindingSet* set = textureBindings();
         updateConstants(fvf);
@@ -1436,7 +2108,7 @@ namespace DDrawRhi
             return false;
         }
         nvrhi::Viewport vp;
-        if (fvf == kGroundFvf || (!skinKey(fvf) && Fvf::pretransformed(fvf)))
+        if (groundKey(fvf) || (!skinKey(fvf) && Fvf::pretransformed(fvf)))
         {
             vp = nvrhi::Viewport(0.0f, static_cast<float>(tw) * s, 0.0f, static_cast<float>(th) * s, 0.0f, 1.0f);
         }
@@ -1453,7 +2125,7 @@ namespace DDrawRhi
     }
 
     bool Device::drawGround(nvrhi::IBuffer* buffer, uint32_t firstQuad, uint32_t quads, float scale, float offsetX,
-        float offsetY, float z)
+        float offsetY, float z, bool onePass, nvrhi::ITexture* const* arrays, int mipAnisotropy)
     {
         std::scoped_lock lock(m_lock);
         if (!m_target || !buffer)
@@ -1466,6 +2138,15 @@ namespace DDrawRhi
         }
         // What the fixed-function pipeline would do with pretransformed vertices that the ground mode doesn't.
         if (m_rs[D3DRENDERSTATE_FOGENABLE])
+        {
+            return false;
+        }
+        // [Render] GroundOnePass: the shader blends the layers as the game's passes do (ff.hlsl's groundOnePass), which is
+        // what this state says; anything else is drawn by the passes.
+        if (onePass && (!m_rs[D3DRENDERSTATE_ALPHABLENDENABLE] || m_rs[D3DRENDERSTATE_SRCBLEND] != D3DBLEND_SRCALPHA ||
+            m_rs[D3DRENDERSTATE_DESTBLEND] != D3DBLEND_INVSRCALPHA || m_rs[D3DRENDERSTATE_ALPHATESTENABLE] ||
+            m_rs[D3DRENDERSTATE_ZENABLE] != D3DZB_FALSE ||
+            (Config::render.spriteFilter && m_tss[0][D3DTSS_MAGFILTER] == D3DTFG_POINT)))
         {
             return false;
         }
@@ -1512,7 +2193,26 @@ namespace DDrawRhi
             m_vsDirty = true;
         }
         nvrhi::GraphicsState& state = freshDrawState();
-        if (!setup(kGroundFvf, nvrhi::PrimitiveType::TriangleList, state))
+        // One pass: premultiplied (ONE, INVSRCALPHA) for the pipeline, the game's state put back after.
+        const DWORD src = m_rs[D3DRENDERSTATE_SRCBLEND];
+        if (onePass)
+        {
+            m_rs[D3DRENDERSTATE_SRCBLEND] = D3DBLEND_ONE;
+        }
+        // [Render] GroundArrays: both stages get a sheet array (the shader declares arrays for both).
+        const bool arr = arrays && arrays[0];
+        if (arr)
+        {
+            m_groundArrays[0] = arrays[0];
+            m_groundArrays[1] = arrays[1] ? arrays[1] : arrays[0];
+            m_groundMipAnisotropy = mipAnisotropy;
+        }
+        const bool ready = setup(arr ? (onePass ? kGroundOneArrFvf : kGroundArrFvf) : onePass ? kGroundOneFvf : kGroundFvf,
+            nvrhi::PrimitiveType::TriangleList, state);
+        m_groundArrays[0] = m_groundArrays[1] = nullptr;
+        m_groundMipAnisotropy = 0;
+        m_rs[D3DRENDERSTATE_SRCBLEND] = src;
+        if (!ready)
         {
             return true;
         }
@@ -1576,14 +2276,25 @@ namespace DDrawRhi
             }
         }
 
-        Context::Cmd* cmd = Context::commands();
+        // [Render] BatchSkinned: pieces are held and drawn together by one indirect call (flushSkinBatch) while their
+        // state and buffers stay the same; anything else recorded draws them first (Context::setPendingFlush).
+        const bool stream = draw.vertexColor && draw.diffuse;
+        const bool batch = Config::render.batchSkinned && !stream && g_shared->binding->skinStreamShader(false);
+        Context::Cmd* cmd = batch ? Context::commandsKeepPending() : Context::commands();
+        if (batch)
+        {
+            if (g_pendingDevice && g_pendingDevice != this)
+            {
+                flushPendingDevice();
+            }
+            flushMerged();
+        }
         if (Context::epoch() != m_epoch)
         {
             m_epoch = Context::epoch();
             m_vsDirty = m_psDirty = true;
         }
         // Per-vertex diffuse colors into the upload ring (slot 2).
-        const bool stream = draw.vertexColor && draw.diffuse;
         Context::Upload colors = {};
         if (stream)
         {
@@ -1630,7 +2341,7 @@ namespace DDrawRhi
             m_paletteId = draw.paletteId;
             m_paletteEpoch = m_epoch;
         }
-        const DWORD key = stream ? kSkinDiffuseFvf : kSkinFvf;
+        const DWORD key = stream ? kSkinDiffuseFvf : batch ? kSkinStreamFvf : kSkinFvf;
         m_skin = &draw;
         m_vsDirty = true;       // the draw's own flags and color
         nvrhi::GraphicsState& state = freshDrawState();
@@ -1639,6 +2350,63 @@ namespace DDrawRhi
         m_constantsFvf = ~0u;   // the next draw writes its own
         if (!ready)
         {
+            return true;
+        }
+        if (batch && Config::render.instanceSkinned && m_worldView)
+        {
+            Held& h = m_held;
+            if (!h.pieces.empty() && h.epoch != Context::epoch())
+            {
+                flushHeld();
+            }
+            uint32_t at = 0;
+            while (at < h.states.size() && !sameState(h.states[at], state))
+            {
+                ++at;
+            }
+            if (at == h.states.size())
+            {
+                h.states.push_back(state);
+                for (nvrhi::IBindingSet* set : state.bindings)
+                {
+                    h.keep.push_back(set);
+                }
+            }
+            if (h.pieces.empty())
+            {
+                h.epoch = Context::epoch();
+                g_heldDevice = this;
+                Context::setHeldFlush(&flushHeldDevice);
+            }
+            h.pieces.push_back({at, vertices, indices, firstIndex, indexCount, static_cast<int32_t>(firstVertex), drawWords()});
+            return true;
+        }
+        if (batch)
+        {
+            SkinBatch& b = m_skinBatch;
+            if (b.active && (b.epoch != Context::epoch() || b.vertices != vertices || b.indices != indices ||
+                b.args.size() >= kSkinBatchMax || !sameState(b.state, state)))
+            {
+                flushSkinBatch();
+            }
+            if (!b.active)
+            {
+                b.active = true;
+                b.state = state;
+                b.vertices = vertices;
+                b.indices = indices;
+                b.epoch = Context::epoch();
+                g_pendingDevice = this;
+                Context::setPendingFlush(&flushPendingDevice);
+            }
+            nvrhi::DrawIndexedIndirectArguments a;
+            a.indexCount = indexCount;
+            a.instanceCount = 1;
+            a.startIndexLocation = firstIndex;
+            a.baseVertexLocation = static_cast<int32_t>(firstVertex);
+            a.startInstanceLocation = static_cast<uint32_t>(b.args.size());
+            b.args.push_back(a);
+            b.words.push_back(drawWords());
             return true;
         }
         // The color stream (slot 2) is indexed like the vertices and starts at this draw's data, so with one the mesh is

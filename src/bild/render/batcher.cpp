@@ -4,9 +4,11 @@
 #include "diag/d3d_stats.h"
 #include "log.h"
 #include "settings/config/ddraw.h"
+#include "settings/config/render.h"
 
 #include <algorithm>
 #include <cfloat>
+#include <cmath>
 #include <cstring>
 
 using namespace D3DStats;
@@ -86,6 +88,14 @@ Batcher::Batcher(IDirect3DDevice7* real, IDirectDraw7* ddraw, const Options& opt
     atlas.pageSize = floorPowerOfTwo(std::max(options.atlasPageSize, 1));
     atlas.maxPagesPerFormat = std::max(options.atlasPages, 0);
     atlas.maxTextureSize = options.atlasMaxTextureSize;
+    if (Config::ddraw.nvrhi && Config::render.spriteMips)
+    {
+        atlas.pieceMips = 3;
+    }
+    if (Config::ddraw.nvrhi)
+    {
+        atlas.gpuBytesPerTexel = 4;
+    }
     D3DDEVICEDESC7 caps = {};
     if (atlas.copies && SUCCEEDED(m_real->GetCaps(&caps)) && caps.dwMaxTextureWidth && caps.dwMaxTextureHeight)
     {
@@ -925,9 +935,25 @@ HRESULT Batcher::drawQuads(DWORD fvf, const void* verts, DWORD vertCount, const 
         binding[s] = texture(s);
         textured |= binding[s] ? 1u << s : 0u;
     }
+    // SpriteMips: one texture, quads of 4 vertices each: each quad through its own piece's cell (pages with levels).
+    const bool pieces = m_atlas->pieces() && setup.stages == 1 && binding[0] && setup.atlas[0] && vertCount % 4 == 0 &&
+        indexCount == vertCount / 4 * 6 && vertCount <= kMaxVerts &&
+        preparePieces(binding[0], static_cast<const uint8_t*>(verts), vertCount, stride, setup.offset[0], indices);
+    // Not merged below: draw() binds the pieces' page and remaps each quad (append).
+    auto slow = [&]
+    {
+        m_pieceDraw = pieces;
+        const HRESULT hr = draw(D3DPT_TRIANGLELIST, fvf, verts, vertCount, indices, indexCount, 0);
+        m_pieceDraw = false;
+        return hr;
+    };
+    if (pieces)
+    {
+        binding[0] = m_piecePage;
+    }
     Remap remaps[kStages];
     UINT remapCount = 0;
-    for (DWORD s = 0; s < setup.stages; ++s)
+    for (DWORD s = 0; s < setup.stages && !pieces; ++s)
     {
         if (!binding[s])
         {
@@ -962,18 +988,18 @@ HRESULT Batcher::drawQuads(DWORD fvf, const void* verts, DWORD vertCount, const 
     if (m_indexCount == 0 || m_kind != Kind::Pretransformed || m_fvf != fvf || m_flags != 0 ||
         m_vertCount + vertCount > kMaxVerts || m_indexCount + indexCount > kMaxIndices || stateChanged(reason, false))
     {
-        return draw(D3DPT_TRIANGLELIST, fvf, verts, vertCount, indices, indexCount, 0);
+        return slow();
     }
     for (DWORD s = 0; s < setup.stages; ++s)
     {
         if (!(m_texFlags[s] & Applied) || m_texDevice[s] != binding[s])
         {
-            return draw(D3DPT_TRIANGLELIST, fvf, verts, vertCount, indices, indexCount, 0);
+            return slow();
         }
     }
 
     count(CMerged);
-    if (remapCount)
+    if (remapCount || pieces)
     {
         count(CAtlasDraw);
     }
@@ -990,6 +1016,16 @@ HRESULT Batcher::drawQuads(DWORD fvf, const void* verts, DWORD vertCount, const 
             uv[1] = uv[1] * m.scaleV + m.offsetV;
         }
     }
+    if (pieces)
+    {
+        for (DWORD i = 0; i < vertCount; ++i)
+        {
+            const Remap& m = m_pieceRemaps[i / 4];
+            float* uv = reinterpret_cast<float*>(dst + size_t(i) * stride + m.offset);
+            uv[0] = uv[0] * m.scaleU + m.offsetU;
+            uv[1] = uv[1] * m.scaleV + m.offsetV;
+        }
+    }
     WORD* out = m_indices.data() + m_indexCount;
     const DWORD base = m_vertCount;
     for (DWORD i = 0; i < indexCount; ++i)
@@ -999,6 +1035,221 @@ HRESULT Batcher::drawQuads(DWORD fvf, const void* verts, DWORD vertCount, const 
     m_vertCount += vertCount;
     m_indexCount += indexCount;
     return D3D_OK;
+}
+
+namespace
+{
+uint32_t quadHash(const uint32_t bits[4])
+{
+    uint32_t h = 0x811C9DC5u;
+    for (int i = 0; i < 4; ++i)
+    {
+        h = (h ^ bits[i]) * 0x01000193u;
+        h ^= h >> 13;
+    }
+    h *= 0x85EBCA6Bu;
+    return h ^ (h >> 16);
+}
+
+// A quad's texture coordinates' bounds, as bits (the lookup key).
+__forceinline bool within(const uint32_t bits[4], float u0, float v0, float u1, float v1)
+{
+    float b[4];
+    std::memcpy(b, bits, sizeof(b));
+    return u0 >= b[0] && v0 >= b[1] && u1 <= b[2] && v1 <= b[3];
+}
+
+__forceinline void quadBounds(const uint8_t* p, UINT stride, float& u0, float& v0, float& u1, float& v1, uint32_t bits[4])
+{
+    u0 = FLT_MAX, u1 = -FLT_MAX, v0 = FLT_MAX, v1 = -FLT_MAX;
+    for (int i = 0; i < 4; ++i, p += stride)
+    {
+        const float* uv = reinterpret_cast<const float*>(p);
+        u0 = std::min(u0, uv[0]);
+        u1 = std::max(u1, uv[0]);
+        v0 = std::min(v0, uv[1]);
+        v1 = std::max(v1, uv[1]);
+    }
+    std::memcpy(&bits[0], &u0, 4);
+    std::memcpy(&bits[1], &v0, 4);
+    std::memcpy(&bits[2], &u1, 4);
+    std::memcpy(&bits[3], &v1, 4);
+}
+}
+
+bool Batcher::preparePieces(IDirectDrawSurface7* texture, const uint8_t* verts, DWORD vertCount, UINT stride, UINT offset,
+    const WORD* indices)
+{
+    TextureAtlas::Entry& base = m_atlas->entry(texture);
+    if (!base.eligible || !base.width || !base.height)
+    {
+        return false;
+    }
+    const DWORD quads = vertCount / 4;
+    for (DWORD q = 0; q < quads; ++q)
+    {
+        const WORD* in = indices + q * 6;
+        if ((in[0] >> 2) != q || (in[1] >> 2) != q || (in[2] >> 2) != q || (in[3] >> 2) != q || (in[4] >> 2) != q ||
+            (in[5] >> 2) != q)
+        {
+            return false;
+        }
+    }
+    // The game changing the texture is looked for once a frame here instead of for each piece in place().
+    if (base.pieceFrame != m_frame)
+    {
+        base.pieceFrame = m_frame;
+        DWORD uniqueness = 0;
+        texture->GetUniquenessValue(&uniqueness);
+        base.piecesChanged = uniqueness != base.pieceUniqueness;
+        base.pieceUniqueness = uniqueness;
+    }
+    const float w = base.width, h = base.height;
+    const uint32_t generation = m_atlas->generation();
+    if (m_quadSlotsGeneration != generation)
+    {
+        m_quadSlotsGeneration = generation;
+        m_quadSlots.clear();        // all stale; textures gone since may have left theirs
+    }
+    std::vector<QuadSlot>& table = m_quadSlots[texture];
+    if (table.empty())
+    {
+        table.resize(kQuadSlots, QuadSlot{{}, 0});
+    }
+    m_pieceRemaps.resize(quads);
+    IDirectDrawSurface7* page = nullptr;
+    void* pageInfo = nullptr;
+    const QuadSlot* last = nullptr;
+    for (DWORD q = 0; q < quads; ++q)
+    {
+        // The same quad of the texture as before (a static object, a creature's frame, frame after frame): its cell
+        // again, if nothing moved in the atlas since and the texture didn't change.
+        float u0, v0, u1, v1;
+        uint32_t bits[4];
+        quadBounds(verts + size_t(q) * 4 * stride + offset, stride, u0, v0, u1, v1, bits);
+        const QuadSlot* slot = nullptr;
+        if (last && std::memcmp(last->bits, bits, sizeof(bits)) == 0)
+        {
+            slot = last;
+        }
+        else if (last && within(last->bits, u0, v0, u1, v1))
+        {
+            // Inside the quad before (the edge strips world_statics adds after a piece): that piece's cell, whose
+            // remap holds for any coordinates in it, not a piece of its own for a texel column or row.
+            slot = last;
+        }
+        else
+        {
+            const uint32_t hash = quadHash(bits);
+            uint32_t mask = static_cast<uint32_t>(table.size()) - 1;
+            uint32_t home = hash & mask;
+            QuadSlot* free = nullptr;
+            for (uint32_t k = 0; k < 8 && !slot; ++k)
+            {
+                QuadSlot& s = table[(home + k) & mask];
+                if (s.generation == generation && std::memcmp(s.bits, bits, sizeof(bits)) == 0)
+                {
+                    slot = &s;
+                }
+                else if (!free && s.generation != generation)
+                {
+                    free = &s;
+                }
+            }
+            if (slot && base.piecesChanged)
+            {
+                free = const_cast<QuadSlot*>(slot);
+                slot = nullptr;
+            }
+            if (!slot)
+            {
+                if (!(u0 >= -0.5f / w && u1 <= 1.0f + 0.5f / w && v0 >= -0.5f / h && v1 <= 1.0f + 0.5f / h))
+                {
+                    return false;
+                }
+                // The texels the quad covers (the game insets its coordinates half a texel, or not). Truncation is
+                // floor here: a negative coordinate clamps to 0 either way.
+                auto ceilOf = [](float f) { const int c = static_cast<int>(f); return c + (static_cast<float>(c) < f ? 1 : 0); };
+                const int x0 = std::clamp(static_cast<int>(u0 * w + 0.01f), 0, base.width - 1);
+                const int y0 = std::clamp(static_cast<int>(v0 * h + 0.01f), 0, base.height - 1);
+                const int x1 = std::clamp(ceilOf(u1 * w - 0.01f), x0 + 1, static_cast<int>(base.width));
+                const int y1 = std::clamp(ceilOf(v1 * h - 0.01f), y0 + 1, static_cast<int>(base.height));
+                TextureAtlas::Entry* piece = m_atlas->piece(texture, base, x0, y0, x1, y1);
+                if (!piece)
+                {
+                    return false;
+                }
+                if (!piece->page || base.piecesChanged)
+                {
+                    if (!m_atlas->place(texture, *piece, m_frame, true))     // may draw the pending batch
+                    {
+                        count(CAtlasSkipFull);
+                        return false;
+                    }
+                    if (m_atlas->generation() != generation)
+                    {
+                        return false;   // placing it moved others: this draw goes the plain way, the next finds them
+                    }
+                }
+                if (!free && table.size() < kMaxQuadSlots)
+                {
+                    // Full around here: a bigger table, the live slots moved over.
+                    std::vector<QuadSlot> old = std::move(table);
+                    table.assign(old.size() * 4, QuadSlot{{}, 0});
+                    mask = static_cast<uint32_t>(table.size()) - 1;
+                    for (const QuadSlot& o : old)
+                    {
+                        if (o.generation != generation)
+                        {
+                            continue;
+                        }
+                        const uint32_t oh = quadHash(o.bits);
+                        for (uint32_t k = 0; k < 8; ++k)
+                        {
+                            QuadSlot& n = table[((oh & mask) + k) & mask];
+                            if (n.generation != generation)
+                            {
+                                n = o;
+                                break;
+                            }
+                        }
+                    }
+                    home = hash & mask;
+                    for (uint32_t k = 0; k < 8 && !free; ++k)
+                    {
+                        QuadSlot& n = table[(home + k) & mask];
+                        free = n.generation != generation ? &n : nullptr;
+                    }
+                    last = nullptr;     // moved (earlier quads' remaps are copied already)
+                }
+                QuadSlot& s = free ? *free : table[home];
+                const float inv = 1.0f / static_cast<float>(piece->page->size);
+                std::memcpy(s.bits, bits, sizeof(bits));
+                s.generation = generation;
+                s.scaleU = w * inv;
+                s.scaleV = h * inv;
+                s.offsetU = (static_cast<float>(piece->x) - piece->srcX) * inv;
+                s.offsetV = (static_cast<float>(piece->y) - piece->srcY) * inv;
+                s.page = piece->page->surface;
+                s.pageInfo = piece->page;
+                slot = &s;
+            }
+        }
+        if (page && slot->page != page)
+        {
+            return false;   // one page for all the quads of a draw
+        }
+        page = slot->page;
+        pageInfo = slot->pageInfo;
+        m_pieceRemaps[q] = {offset, slot->scaleU, slot->scaleV, slot->offsetU, slot->offsetV};
+        last = slot;
+    }
+    if (pageInfo)
+    {
+        static_cast<TextureAtlas::Page*>(pageInfo)->lastUse = m_frame;
+    }
+    m_piecePage = page;
+    return page != nullptr;
 }
 
 bool Batcher::drawModel(D3DPRIMITIVETYPE type, DWORD fvf, const void* verts, DWORD vertCount, const WORD* indices,
@@ -1115,8 +1366,15 @@ void Batcher::append(Kind kind, D3DPRIMITIVETYPE type, DWORD fvf, const Source& 
     }
     Remap remaps[kStages];
     UINT remapCount = 0;
+    const bool pieces = m_pieceDraw && source.interleaved && kind == Kind::Pretransformed && stages == 1 && binding[0] &&
+        m_pieceRemaps.size() * 4 == vertCount;
+    m_pieceDraw = false;
+    if (pieces)
+    {
+        binding[0] = m_piecePage;
+    }
     // Models keep their textures: they rarely merge, and checking their coordinates costs more than it saves.
-    if (m_useAtlas && source.interleaved)
+    else if (m_useAtlas && source.interleaved)
     {
         for (DWORD s = 0; s < stages; ++s)
         {
@@ -1245,6 +1503,17 @@ void Batcher::append(Kind kind, D3DPRIMITIVETYPE type, DWORD fvf, const Source& 
         for (DWORD i = 0; i < vertCount; ++i, p += stride)
         {
             float* uv = reinterpret_cast<float*>(p);
+            uv[0] = uv[0] * m.scaleU + m.offsetU;
+            uv[1] = uv[1] * m.scaleV + m.offsetV;
+        }
+    }
+    if (pieces)
+    {
+        count(CAtlasDraw);
+        for (DWORD i = 0; i < vertCount; ++i)
+        {
+            const Remap& m = m_pieceRemaps[i / 4];
+            float* uv = reinterpret_cast<float*>(dst + size_t(i) * stride + m.offset);
             uv[0] = uv[0] * m.scaleU + m.offsetU;
             uv[1] = uv[1] * m.scaleV + m.offsetV;
         }

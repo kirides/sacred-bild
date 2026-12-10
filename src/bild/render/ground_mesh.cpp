@@ -14,9 +14,11 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <memory>
+#include <optional>
 #include <unordered_map>
 #include <vector>
 
@@ -59,6 +61,7 @@ namespace
     {
         uint16_t pass = 0;
         int8_t group0 = -1, group1 = -1;
+        bool onePass = false;   // [Render] GroundOnePass tiles (Ground::OnePassVertex, two quads of room each)
         std::vector<Ground::Vertex> vertices;
         Ground::Mesh* mesh = nullptr;
         uint32_t uploaded = 0;  // quads in the mesh
@@ -89,6 +92,7 @@ namespace
     {
         bool enabled = false;       // installed and not given up
         IDirect3DDevice7* real = nullptr;
+        bool onePass = false;       // [Render] GroundOnePass on this device
         std::vector<std::unique_ptr<SectorCache>> caches;
         std::unique_ptr<GroundTextures::Source> textures;
         // What every cached quad depends on besides its tile.
@@ -211,17 +215,18 @@ namespace
         return key;
     }
 
-    Group& group(SectorCache& c, uint16_t pass, int group0, int group1)
+    Group& group(SectorCache& c, uint16_t pass, int group0, int group1, bool onePass = false)
     {
         for (Group& gr : c.groups)
         {
-            if (gr.pass == pass && gr.group0 == group0 && gr.group1 == group1)
+            if (gr.pass == pass && gr.group0 == group0 && gr.group1 == group1 && gr.onePass == onePass)
             {
                 return gr;
             }
         }
         Group& gr = c.groups.emplace_back();
         gr.pass = pass;
+        gr.onePass = onePass;
         gr.group0 = static_cast<int8_t>(group0);
         gr.group1 = static_cast<int8_t>(group1);
         return gr;
@@ -255,6 +260,43 @@ namespace
         return Build::Ok;
     }
 
+    void grow(SectorCache& c, const float (&x)[4], const float (&y)[4])
+    {
+        for (int i = 0; i < 4; ++i)
+        {
+            if (!c.any)
+            {
+                c.minX = c.maxX = x[i];
+                c.minY = c.maxY = y[i];
+                c.any = true;
+            }
+            c.minX = std::min(c.minX, x[i]);
+            c.maxX = std::max(c.maxX, x[i]);
+            c.minY = std::min(c.minY, y[i]);
+            c.maxY = std::max(c.maxY, y[i]);
+        }
+    }
+
+    // [Render] GroundOnePass: the samples of one tile quad (ff.hlsl's groundOnePass), from the atlas's first two pages.
+    struct OneTile
+    {
+        Ground::OnePassVertex v[4] = {};
+        int samples = 0;
+        static constexpr int kMax = 6;
+
+        static bool page(const Corners& c) { return c.group == 0 || c.group == 1; }
+        void add(const Corners& c, uint32_t role)
+        {
+            for (int i = 0; i < 4; ++i)
+            {
+                v[i].uv[samples][0] = c.u[i];
+                v[i].uv[samples][1] = c.v[i];
+                v[i].roles |= role << (2 * samples) | (c.group == 1 ? 1u << (16 + samples) : 0u);
+            }
+            ++samples;
+        }
+    };
+
     void appendQuad(SectorCache& c, Group& gr, const float (&x)[4], const float (&y)[4], const DWORD (&diffuse)[4],
         const Corners& stage0, const Corners* stage1)
     {
@@ -271,19 +313,7 @@ namespace
             v.slots = stage0.entry | (stage1 ? stage1->entry << 16 : 0u);
             gr.vertices.push_back(v);
         }
-        for (int i = 0; i < 4; ++i)
-        {
-            if (!c.any)
-            {
-                c.minX = c.maxX = x[i];
-                c.minY = c.maxY = y[i];
-                c.any = true;
-            }
-            c.minX = std::min(c.minX, x[i]);
-            c.maxX = std::max(c.maxX, x[i]);
-            c.minY = std::min(c.minY, y[i]);
-            c.maxY = std::max(c.maxY, y[i]);
-        }
+        grow(c, x, y);
     }
 
     // The base quad and the blend layer quads of tile `t`, as renderTileRow and drawTileLayers make them.
@@ -310,7 +340,24 @@ namespace
         {
             return b;
         }
-        appendQuad(c, group(c, 0, base.group, -1), x, y, diffuse, base, nullptr);
+        // One pass: the base and as many layers as fit in one quad, the rest (in order) as their passes draw them.
+        std::optional<OneTile> one;
+        if (g.onePass && OneTile::page(base))
+        {
+            one.emplace();
+            for (int i = 0; i < 4; ++i)
+            {
+                one->v[i].x = x[i];
+                one->v[i].y = y[i];
+                one->v[i].diffuse = diffuse[i];
+            }
+            one->add(base, 1);
+        }
+        else
+        {
+            appendQuad(c, group(c, 0, base.group, -1), x, y, diffuse, base, nullptr);
+        }
+        bool overflow = !one;
 
         // Pass 0 (and every even one) draws two-texture records, the odd ones one-texture records; a chain moves on
         // to the next pass at each change of kind.
@@ -343,9 +390,29 @@ namespace
             {
                 return b;
             }
-            appendQuad(c, group(c, static_cast<uint16_t>(1 + pass), c0.group, twoTextures ? c1.group : -1), x, y, diffuse,
-                c0, twoTextures ? &c1 : nullptr);
+            if (!overflow && one->samples + (twoTextures ? 2 : 1) <= OneTile::kMax && OneTile::page(c0) &&
+                (!twoTextures || OneTile::page(c1)))
+            {
+                one->add(c0, twoTextures ? 2 : 1);
+                if (twoTextures)
+                {
+                    one->add(c1, 3);
+                }
+            }
+            else
+            {
+                overflow = true;
+                appendQuad(c, group(c, static_cast<uint16_t>(1 + pass), c0.group, twoTextures ? c1.group : -1), x, y,
+                    diffuse, c0, twoTextures ? &c1 : nullptr);
+            }
             id = next;
+        }
+        if (one)
+        {
+            Group& gr = group(c, 0, 0, 1, true);
+            const auto* raw = reinterpret_cast<const Ground::Vertex*>(one->v);
+            gr.vertices.insert(gr.vertices.end(), raw, raw + 8);
+            grow(c, x, y);
         }
         c.keys[t] = key;
         c.built[t] = 1;
@@ -545,6 +612,15 @@ namespace
         const float invZoom = 1.0f / zoom;
         const float width = static_cast<float>(Resolution::width());
         const float height = static_cast<float>(Resolution::height());
+        // Zoomed, the game places its statics at (x - half) / zoom + half: half * zoom on from the view's corner, in
+        // units of the zoomed view. The ground's offset holds the whole units of that only (x87, so 1280 * 1.3f is
+        // 1663.9999): up to a unit apart, a line of the ground (the snow under a cliff) showed past a static's edge.
+        // The ground takes the fraction too.
+        auto fraction = [&](float half) {
+            const double shift = static_cast<double>(half) * static_cast<double>(zoom);
+            return static_cast<float>(shift - std::floor(shift));
+        };
+        const float shiftX = fraction(width * 0.5f), shiftY = fraction(height * 0.5f);
         int maxPass = -1;
         float slotX[9], slotY[9];
         bool visible[9] = {};
@@ -566,8 +642,8 @@ namespace
             c->frame = g.frame;
             // Loaded tile (64 * row, 64 * column) of this slot.
             const int sr = s / 3 * 64, sc = s % 3 * 64;
-            slotX[s] = g.offsetX + 48.0f * static_cast<float>(sc - sr);
-            slotY[s] = g.offsetY + 24.0f * static_cast<float>(sc + sr);
+            slotX[s] = g.offsetX + shiftX + 48.0f * static_cast<float>(sc - sr);
+            slotY[s] = g.offsetY + shiftY + 24.0f * static_cast<float>(sc + sr);
             if ((c->maxX + slotX[s]) * invZoom < 0.0f || (c->minX + slotX[s]) * invZoom > width ||
                 (c->maxY + slotY[s]) * invZoom < 0.0f || (c->minY + slotY[s]) * invZoom > height)
             {
@@ -605,13 +681,20 @@ namespace
                     {
                         continue;
                     }
-                    // Stage 1 only for two-texture layers; elsewhere the game leaves it as it is.
+                    // Stage 1 only for two-texture layers (and the one-pass tiles' second page); elsewhere the game leaves
+                    // it as it is.
                     proxy->SetTexture(0, g.textures->surface(gr.group0));
-                    if (twoTextures)
+                    if (twoTextures || gr.onePass)
                     {
                         proxy->SetTexture(1, g.textures->surface(gr.group1));
                     }
-                    Ground::Draw d = {gr.mesh, 0, gr.uploaded, invZoom, slotX[s] * invZoom, slotY[s] * invZoom, kGroundZ};
+                    Ground::Draw d = {gr.mesh, 0, gr.onePass ? gr.uploaded / 2 : gr.uploaded, invZoom, slotX[s] * invZoom,
+                        slotY[s] * invZoom, kGroundZ, gr.onePass};
+                    if (g.textures->arrays())
+                    {
+                        d.arrays[0] = gr.group0;
+                        d.arrays[1] = twoTextures || gr.onePass ? gr.group1 : -1;
+                    }
                     if (!proxy->drawDirect(&drawCallback, &d))
                     {
                         failed = true;
@@ -803,6 +886,7 @@ void GroundMesh::beginFrame(cWorldView* view, IDirect3DDevice7* device)
             disable("the device can't run its vertex shader");
             return;
         }
+        g.onePass = false;
         if (Ground::bindless(g.real))
         {
             g.textures = GroundTextures::makeBindless(g.real);
@@ -810,8 +894,11 @@ void GroundMesh::beginFrame(cWorldView* view, IDirect3DDevice7* device)
         }
         else
         {
-            g.textures = GroundTextures::makeAtlas();
-            LOG("Ground mesh: textures copied into atlas pages");
+            const bool arrays = Config::render.groundArrays && Ground::arrays(g.real);
+            g.textures = arrays ? GroundTextures::makeArrays(g.real) : GroundTextures::makeAtlas();
+            g.onePass = Config::render.groundOnePass && Ground::onePass(g.real);
+            LOG("Ground mesh: textures copied into {}{}", arrays ? "texture arrays (GroundArrays)" : "atlas pages",
+                g.onePass ? ", one quad a tile (GroundOnePass)" : "");
         }
     }
     ++g.frame;

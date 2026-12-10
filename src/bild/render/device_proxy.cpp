@@ -148,6 +148,7 @@ void DeviceProxy::onPresent(DWORD thread)
         sites.empty() ? "" : ";" + sites);
     m_foreignSites.clear();
     m_foreignCalls = 0;
+    LOG("Memory: {}", D3DStats::memorySummary());     // the game has 2 GB of address space
 }
 
 void DeviceProxy::beginBatch()

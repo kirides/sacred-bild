@@ -39,7 +39,7 @@ namespace DDrawRhi
         // drawn with the current state as the game's pretransformed quads at `scale` and `offset` with depth `z`. False
         // (nothing drawn) if the state needs what the ground mode doesn't do.
         bool drawGround(nvrhi::IBuffer* buffer, uint32_t firstQuad, uint32_t quads, float scale, float offsetX,
-            float offsetY, float z);
+            float offsetY, float z, bool onePass = false, nvrhi::ITexture* const* arrays = nullptr, int mipAnisotropy = 0);
         // GpuSkin's pieces (skin.h): `vertexCount` DDraw9::Skin::Vertex of `vertices` from `firstVertex` on, the triangle list at `firstIndex`
         // of `indices`, skinned by `draw`'s palette and lit with the current state. False (nothing drawn: the caller
         // skins on the CPU) if the state needs what the skinning mode doesn't do.
@@ -166,11 +166,21 @@ namespace DDrawRhi
         // keep their order, and anything else recorded draws them first (Context::setPendingFlush).
         bool drawMerged(D3DPRIMITIVETYPE type, const VertexSource& source, const WORD* indices, DWORD indexCount);
     public:
+        // Draws what this device holds back: the skinned batch and the merged draws (only one is held at a time).
         void flushPending();
+    private:
+        void flushMerged();
+        void flushSkinBatch();
+    public:
+        // [Render] InstanceSkinned: draws the held skinned pieces (end of the world view, before the frame is executed).
+        void flushHeld();
     private:
         // Everything but the buffers and the draw call: textures (uploaded), constants, pipeline, framebuffer, viewport
         // and scissor. False if there is nothing to draw into or the pipeline failed.
         bool setup(DWORD fvf, nvrhi::PrimitiveType prim, nvrhi::GraphicsState& state);
+        bool setupState(DWORD fvf, nvrhi::PrimitiveType prim, nvrhi::GraphicsState& state);
+        // [Render] TrimSprites: a sprite quad held as its texture's outline; false if it is drawn as it is.
+        bool trimSprite(D3DPRIMITIVETYPE type, const VertexSource& source, const WORD* indices, DWORD indexCount);
         // The shader constants from the Direct3D 7 state, when they changed: the vertex block into the upload ring, the
         // pixel state packed for the draw's push constants.
         void updateConstants(DWORD fvf);
@@ -227,11 +237,14 @@ namespace DDrawRhi
         uint32_t m_vsBase = 0, m_boneBase = 0;
         // The vertex block last written, its size and command list: the same constants again keep m_vsBase (no new block,
         // and the draw words stay equal, so merged draws go on).
-        uint32_t m_lastVs[344] = {};
+        uint32_t m_lastVs[348] = {};
         uint32_t m_lastVsBytes = 0, m_lastVsEpoch = 0;
         uint32_t m_textureFactor = 0, m_alphaState = 0;
+        bool m_spriteMips0 = false;     // stage 0 samples an atlas page through its levels (SpriteMips): coverage from level 0
         uint32_t m_stageState[3] = {};
         uint32_t m_textureSlots = 0, m_samplerSlots = 0;    // bindless: the next draw's (setup)
+        nvrhi::ITexture* m_groundArrays[2] = {};            // drawGround's sheet arrays for stages 0 and 1 (setup)
+        int m_groundMipAnisotropy = 0;                      // > 0: their sampling uses the mips, with this anisotropy
         uint32_t m_paletteId = 0;               // the palette at m_boneBase (0: none)
         uint32_t m_paletteEpoch = 0;
         std::vector<float> m_palette;
@@ -280,6 +293,45 @@ namespace DDrawRhi
             nvrhi::ITexture* textures[kShaderStages] = {};
         };
         Pending m_pending;
+        // [Render] BatchSkinned: GpuSkin's pieces held for one indirect draw (drawSkinned, flushSkinBatch).
+        struct SkinBatch
+        {
+            bool active = false;
+            nvrhi::GraphicsState state;     // without buffers until drawn
+            nvrhi::IBuffer* vertices = nullptr;
+            nvrhi::IBuffer* indices = nullptr;
+            uint32_t epoch = 0;
+            std::vector<nvrhi::DrawIndexedIndirectArguments> args;
+            std::vector<DrawWords> words;
+        };
+        SkinBatch m_skinBatch;
+        // [Render] InstanceSkinned: the world view's skinned pieces, held until it is drawn (flushHeld).
+        struct Held
+        {
+            struct Piece
+            {
+                uint32_t state;             // in `states`
+                nvrhi::IBuffer* vertices;
+                nvrhi::IBuffer* indices;
+                uint32_t firstIndex, indexCount;
+                int32_t baseVertex;
+                DrawWords words;
+            };
+            std::vector<nvrhi::GraphicsState> states;   // without buffers
+            std::vector<nvrhi::BindingSetHandle> keep;  // the states' binding sets, alive until drawn
+            std::vector<Piece> pieces;
+            std::vector<uint32_t> order, cmdOrder, cmdHead, remap, fill;
+            std::vector<nvrhi::DrawIndexedIndirectArguments> args;
+            std::vector<DrawWords> words;
+            uint32_t epoch = 0;
+        };
+        Held m_held;
+        // [Render] InstanceSkinned: the depth band of the world's draws in the game's order (setup).
+        static constexpr uint32_t kBands = 256;
+        uint32_t m_band = 0;
+        bool m_bandUsed = false;
+        bool m_depthBand = false;
+        float m_depthMap[2] = {}, m_lastDepthMap[2] = {};
         // Counts the calls that change what a draw's state is made of (render and stage states, textures, transforms,
         // viewport, material, lights, targets, world view).
         uint32_t m_stateGen = 0;

@@ -306,6 +306,81 @@ namespace GroundTextures
         };
     }
 
+    namespace
+    {
+        class Arrays final : public Source
+        {
+        public:
+            explicit Arrays(IDirect3DDevice7* device) : m_device(device) {}
+            ~Arrays() override
+            {
+                reset();
+            }
+
+            Result resolve(uint32_t handle, const Texture*& out) override
+            {
+                auto it = m_textures.find(handle);
+                if (it != m_textures.end())
+                {
+                    out = &it->second;
+                    return Result::Ok;
+                }
+                Texture texture;
+                if (IDirectDrawSurface7* surface = gameSurface(handle))
+                {
+                    int group = -1;
+                    uint32_t slice = 0;
+                    const int r = Ground::placeInArray(m_device, surface, group, slice);
+                    if (r == 1)
+                    {
+                        return Result::Full;
+                    }
+                    if (r != 0)
+                    {
+                        return Result::Unsupported;
+                    }
+                    texture.group = group;
+                    texture.offsetU = 2.0f * static_cast<float>(slice);
+                    D3DStats::count(D3DStats::CAtlasUpload);
+                    if (!m_any)
+                    {
+                        surface->AddRef();
+                        m_any = surface;
+                    }
+                }
+                out = &m_textures.emplace(handle, texture).first->second;
+                return Result::Ok;
+            }
+
+            // The arrays are bound by the draw (Ground::Draw::arrays); a surface on the stage only turns its texturing on.
+            IDirectDrawSurface7* surface(int group) const override { return group >= 0 ? m_any : nullptr; }
+
+            void reset() override
+            {
+                m_textures.clear();
+                Ground::resetArrays(m_device);
+                if (m_any)
+                {
+                    m_any->Release();
+                    m_any = nullptr;
+                }
+            }
+
+            std::string summary() const override { return Ground::arraysSummary(m_device); }
+            bool arrays() const override { return true; }
+
+        private:
+            IDirect3DDevice7* m_device;
+            std::unordered_map<uint32_t, Texture> m_textures;
+            IDirectDrawSurface7* m_any = nullptr;
+        };
+    }
+
+    std::unique_ptr<Source> makeArrays(IDirect3DDevice7* device)
+    {
+        return std::make_unique<Arrays>(device);
+    }
+
     std::unique_ptr<Source> makeAtlas()
     {
         return std::make_unique<Atlas>();

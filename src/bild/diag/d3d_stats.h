@@ -123,6 +123,8 @@ namespace D3DStats
 
     // "private N MB, address space N MB used, largest free N MB" (the game is not large address aware).
     std::string memorySummary();
+    // Bytes of the address space not reserved or committed.
+    size_t freeAddressSpace();
 
     // Called by the device proxy on SetTexture(0, ...); tracks per-frame uniqueness and texture sizes.
     void onTexture(void* surface);

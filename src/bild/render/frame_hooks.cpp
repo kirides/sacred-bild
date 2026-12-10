@@ -377,14 +377,16 @@ namespace
         }
         Profiler::worldDrawn();
         g_origWorldRender(self, edx, device);
-        if (rhiDevice)
-        {
-            rhiDevice->setWorldView(false);
-        }
+        // The batch's last draw (the world's last statics) goes out before the world view ends: drawn after it, it
+        // was sampled as the interface is (the game's mip filter: the nearest level, not SpriteMips' blend).
         if (proxy && device == proxy)
         {
             proxy->endBatch();
             g_worldDrawn = true;
+        }
+        if (rhiDevice)
+        {
+            rhiDevice->setWorldView(false);
         }
         if (ownWorld)
         {

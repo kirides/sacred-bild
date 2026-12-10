@@ -27,6 +27,15 @@ SHADERS = {
         ('FixedPSBindless', 'ps_6_0', 'psMain', ['BINDLESS=1']),
         ('FixedVSGround', 'vs_6_0', 'vsMain', ['GROUND_SLOTS=1']),
         ('FixedPSGround', 'ps_6_0', 'psMain', ['BINDLESS=1', 'GROUND_SLOTS=1']),
+        ('FixedVSGroundOne', 'vs_6_0', 'vsMain', ['GROUND_ONEPASS=1']),
+        ('FixedPSGroundOne', 'ps_6_0', 'psMain', ['GROUND_ONEPASS=1']),
+        ('FixedPSGroundOneBindless', 'ps_6_0', 'psMain', ['BINDLESS=1', 'GROUND_ONEPASS=1']),
+        ('FixedPSGroundArr', 'ps_6_0', 'psMain', ['GROUND_ARRAY=1']),
+        ('FixedPSGroundArrBindless', 'ps_6_0', 'psMain', ['BINDLESS=1', 'GROUND_ARRAY=1']),
+        ('FixedPSGroundOneArr', 'ps_6_0', 'psMain', ['GROUND_ONEPASS=1', 'GROUND_ARRAY=1']),
+        ('FixedPSGroundOneArrBindless', 'ps_6_0', 'psMain', ['BINDLESS=1', 'GROUND_ONEPASS=1', 'GROUND_ARRAY=1']),
+        ('FixedVSSkinStream', 'vs_6_0', 'vsMain', ['SKIN_STREAM=1']),
+        ('FixedPSSkinStream', 'ps_6_0', 'psMain', ['BINDLESS=1', 'SKIN_STREAM=1']),
     ],
     'ui.hlsl': [
         ('UiVS', 'vs_6_0', 'vsMain', []),
@@ -49,6 +58,7 @@ SHADERS = {
         ('BlitVS', 'vs_6_0', 'vsMain', []),
         ('BlitCopyPS', 'ps_6_0', 'psCopy', []),
         ('BlitFillPS', 'ps_6_0', 'psFill', []),
+        ('BlitMipDownPS', 'ps_6_0', 'psMipDown', []),
     ],
 }
 

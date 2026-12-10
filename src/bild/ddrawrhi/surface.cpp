@@ -2,6 +2,7 @@
 #include "ddrawrhi/context.h"
 #include "ddrawrhi/directdraw.h"
 #include "ddraw9/format.h"
+#include "settings/config/render.h"
 #include "log.h"
 
 #include <algorithm>
@@ -10,6 +11,11 @@
 
 namespace DDrawRhi
 {
+    namespace
+    {
+        thread_local UINT t_requestedMips = 0;     // Surface::requestMips
+    }
+
     namespace Format = DDraw9::Format;
 
     namespace
@@ -413,6 +419,15 @@ namespace DDrawRhi
             // The system memory copy (zeroed) is uploaded whole before the texture is drawn with; a GPU-only texture is
             // filled by Blts that may cover part of it, so it keeps zeroed memory of its own.
             desc.sharesMemory = !m_gpuOnly;
+            if (t_requestedMips > 1)
+            {
+                // SpriteMips' atlas pages: the levels are drawn into.
+                desc.mipLevels = t_requestedMips;
+                desc.isRenderTarget = true;
+                desc.sharesMemory = false;
+                desc.debugName = "texture with mips";
+                t_requestedMips = 0;
+            }
             break;
         default:
             break;
@@ -1159,15 +1174,82 @@ namespace DDrawRhi
         return DDERR_NOTFLIPPABLE;
     }
 
-    bool Surface::copyWithGutter(Surface& src, LONG x, LONG y, bool clampEdges)
+    void Surface::alphaFrom(const uint8_t* bgra, size_t pitch, UINT x, UINT y, UINT w, UINT h, bool keepRest)
     {
-        const UINT w = src.width(), h = src.height();
-        if (m_kind != Kind::Texture || !m_cpu.empty() || !m_gpu || src.m_kind != Kind::Texture ||
-            (src.m_cpu.empty() && !src.m_stream) || src.m_format != m_format || DDrawRhi::gpuFormat(m_format) != nvrhi::Format::BGRA8_UNORM || x < 1 || y < 1 ||
-            static_cast<UINT>(x) + w + 1 > width() || static_cast<UINT>(y) + h + 1 > height() || !w || !h)
+        static std::atomic<uint32_t> s_gen{0};
+        if (!Config::render.trimSprites)
+        {
+            return;
+        }
+        const UINT words = (width() + 63) / 64;
+        const bool had = m_alpha.words == words && m_alpha.bits.size() == size_t(words) * height();
+        if (keepRest && had && !m_alpha.gen)
+        {
+            return;     // the rest is not known: stays unknown
+        }
+        if (!had)
+        {
+            // What was never written counts as opaque (only cells written through here are drawn from).
+            m_alpha.words = words;
+            m_alpha.bits.assign(size_t(words) * height(), ~uint64_t(0));
+        }
+        for (UINT row = 0; row < h; ++row)
+        {
+            const uint8_t* in = bgra + size_t(row) * pitch + 3;
+            uint64_t* out = m_alpha.bits.data() + size_t(y + row) * words;
+            for (UINT col = 0; col < w; ++col)
+            {
+                const UINT at = x + col;
+                const uint64_t bit = uint64_t(1) << (at & 63);
+                if (in[col * 4])
+                {
+                    out[at >> 6] |= bit;
+                }
+                else
+                {
+                    out[at >> 6] &= ~bit;
+                }
+            }
+        }
+        uint32_t gen = s_gen.fetch_add(1, std::memory_order_relaxed) + 1;
+        m_alpha.gen = gen ? gen : s_gen.fetch_add(1, std::memory_order_relaxed) + 1;
+    }
+
+    void Surface::requestMips(UINT levels)
+    {
+        t_requestedMips = levels;
+    }
+
+    bool Surface::copyWithGutter(Surface& src, LONG x, LONG y, bool clampEdges, UINT g, RECT part)
+    {
+        const bool alphaKnown = m_alpha.gen != 0 || m_alpha.bits.empty();
+        if (part.right <= 0)
+        {
+            part = {0, 0, static_cast<LONG>(src.width()), static_cast<LONG>(src.height())};
+        }
+        if (part.left < 0 || part.top < 0 || part.right > static_cast<LONG>(src.width()) || part.bottom > static_cast<LONG>(src.height()) ||
+            part.right <= part.left || part.bottom <= part.top)
         {
             return false;
         }
+        const UINT sx = static_cast<UINT>(part.left), sy = static_cast<UINT>(part.top);
+        const UINT w = static_cast<UINT>(part.right - part.left), h = static_cast<UINT>(part.bottom - part.top);
+        // With mips the cell is a multiple of 4 (TextureAtlas): the right and bottom gutters fill it up, so no texel a
+        // level reads is left from before.
+        const bool mips = m_gpu && m_gpu->getDesc().mipLevels > 1;
+        const UINT gr = mips ? g + (4 - (2 * g + w) % 4) % 4 : g;
+        const UINT gb = mips ? g + (4 - (2 * g + h) % 4) % 4 : g;
+        if (m_kind != Kind::Texture || !m_cpu.empty() || !m_gpu || src.m_kind != Kind::Texture || g < 1 ||
+            (src.m_cpu.empty() && !src.m_stream) || src.m_format != m_format || DDrawRhi::gpuFormat(m_format) != nvrhi::Format::BGRA8_UNORM ||
+            x < static_cast<LONG>(g) || y < static_cast<LONG>(g) ||
+            static_cast<UINT>(x) + w + gr > width() || static_cast<UINT>(y) + h + gb > height() || !w || !h)
+        {
+            return false;
+        }
+        // The gutter's source column/row for a cell column/row (-g .. w + g - 1): the opposite edge (wrap) or the same.
+        auto srcCol = [&](int c) { return clampEdges ? std::clamp(c, 0, int(w) - 1) : ((c % int(w)) + int(w)) % int(w); };
+        auto srcRow = [&](int r) { return clampEdges ? std::clamp(r, 0, int(h) - 1) : ((r % int(h)) + int(h)) % int(h); };
+        const RECT cell = {x - static_cast<LONG>(g), y - static_cast<LONG>(g), x + static_cast<LONG>(w + gr), y + static_cast<LONG>(h + gb)};
         if (src.m_stream)
         {
             // A streamed source has only its GPU texture: texture and gutter copied from there.
@@ -1176,57 +1258,105 @@ namespace DDrawRhi
             {
                 return false;
             }
-            const UINT ux = static_cast<UINT>(x), uy = static_cast<UINT>(y);
-            const UINT left = clampEdges ? 0 : w - 1, right = clampEdges ? w - 1 : 0;
-            const UINT top = clampEdges ? 0 : h - 1, bottom = clampEdges ? h - 1 : 0;
-            const struct
+            // The texture whole, then the gutter a column and a row at a time (the cell's columns -g..-1 and w..w+g-1
+            // and rows likewise, each from its source column/row).
+            struct Band
             {
-                UINT dx, dy, sx, sy, cw, ch;
-            } parts[] = {
-                {ux, uy, 0, 0, w, h},
-                {ux - 1, uy, left, 0, 1, h}, {ux + w, uy, right, 0, 1, h},
-                {ux, uy - 1, 0, top, w, 1}, {ux, uy + h, 0, bottom, w, 1},
-                {ux - 1, uy - 1, left, top, 1, 1}, {ux + w, uy - 1, right, top, 1, 1},
-                {ux - 1, uy + h, left, bottom, 1, 1}, {ux + w, uy + h, right, bottom, 1, 1},
+                int at, from, size;
             };
-            Context::Cmd* cmd = Context::commands();
-            for (const auto& p : parts)
+            std::vector<Band> cols, rows;
+            cols.push_back({0, 0, int(w)});
+            rows.push_back({0, 0, int(h)});
+            for (int k = 1; k <= int(std::max(gr, gb)); ++k)
             {
-                nvrhi::TextureSlice from;
-                from.x = p.sx;
-                from.y = p.sy;
-                from.width = p.cw;
-                from.height = p.ch;
-                nvrhi::TextureSlice to = from;
-                to.x = p.dx;
-                to.y = p.dy;
-                cmd->copyTexture(m_gpu, to, src.m_gpu, from);
+                if (k <= int(g))
+                {
+                    cols.push_back({-k, srcCol(-k), 1});
+                    rows.push_back({-k, srcRow(-k), 1});
+                }
+                if (k <= int(gr))
+                {
+                    cols.push_back({int(w) - 1 + k, srcCol(int(w) - 1 + k), 1});
+                }
+                if (k <= int(gb))
+                {
+                    rows.push_back({int(h) - 1 + k, srcRow(int(h) - 1 + k), 1});
+                }
             }
+            Context::Cmd* cmd = Context::commands();
+            for (const Band& r : rows)
+            {
+                for (const Band& c : cols)
+                {
+                    nvrhi::TextureSlice from;
+                    from.x = static_cast<uint32_t>(c.from) + sx;
+                    from.y = static_cast<uint32_t>(r.from) + sy;
+                    from.width = static_cast<uint32_t>(c.size);
+                    from.height = static_cast<uint32_t>(r.size);
+                    nvrhi::TextureSlice to = from;
+                    to.x = static_cast<uint32_t>(x + c.at);
+                    to.y = static_cast<uint32_t>(y + r.at);
+                    cmd->copyTexture(m_gpu, to, src.m_gpu, from);
+                }
+            }
+            Context::mipDown(m_gpu, cell);
             changed();
+            if (alphaKnown && src.m_alpha.gen && Config::render.trimSprites)
+            {
+                // The source's mask into this one's cell.
+                if (m_alpha.bits.empty())
+                {
+                    m_alpha.words = (width() + 63) / 64;
+                    m_alpha.bits.assign(size_t(m_alpha.words) * height(), ~uint64_t(0));
+                }
+                thread_local std::vector<uint8_t> rowBgra;
+                rowBgra.assign(size_t(w) * 4, 0);
+                m_alpha.gen = 1;    // known while the rows go in
+                for (UINT row = 0; row < h; ++row)
+                {
+                    const uint64_t* in = src.m_alpha.bits.data() + size_t(row + sy) * src.m_alpha.words;
+                    for (UINT col = 0; col < w; ++col)
+                    {
+                        rowBgra[col * 4 + 3] = (in[(col + sx) >> 6] >> ((col + sx) & 63)) & 1 ? 0xFF : 0;
+                    }
+                    alphaFrom(rowBgra.data(), 0, static_cast<UINT>(x), static_cast<UINT>(y) + row, w, 1, true);
+                }
+            }
             return true;
         }
-        const UINT gw = w + 2, gh = h + 2;
+        const UINT gw = w + g + gr, gh = h + g + gb;
         thread_local std::vector<uint32_t> pixels;
         pixels.resize(size_t(gw) * gh);
         {
             std::scoped_lock srcLock(src.m_lock);
-            if (!toBgra8(m_format, m_desc.ddpfPixelFormat, src.m_cpu.data(), static_cast<int>(src.m_cpuPitch), w, h,
-                    reinterpret_cast<uint8_t*>(pixels.data() + gw + 1), gw * 4))
+            const size_t at = size_t(sy) * src.m_cpuPitch + size_t(sx) * (m_desc.ddpfPixelFormat.dwRGBBitCount / 8);
+            if (!toBgra8(m_format, m_desc.ddpfPixelFormat, src.m_cpu.data() + at, static_cast<int>(src.m_cpuPitch), w, h,
+                    reinterpret_cast<uint8_t*>(pixels.data() + size_t(g) * gw + g), gw * 4))
             {
                 return false;
             }
         }
-        // The gutter: columns first (rows 1..h), then whole rows, so the corners come with them.
-        const UINT left = clampEdges ? 1 : w, right = clampEdges ? w : 1;
-        const UINT top = clampEdges ? 1 : h, bottom = clampEdges ? h : 1;
-        for (UINT row = 1; row <= h; ++row)
+        // The gutter: columns first (the texture's rows), then whole rows, so the corners come with them.
+        for (UINT row = g; row < g + h; ++row)
         {
             uint32_t* line = pixels.data() + size_t(row) * gw;
-            line[0] = line[left];
-            line[w + 1] = line[right];
+            for (int k = 1; k <= int(g); ++k)
+            {
+                line[g - k] = line[g + srcCol(-k)];
+            }
+            for (int k = 1; k <= int(gr); ++k)
+            {
+                line[g + w - 1 + k] = line[g + srcCol(int(w) - 1 + k)];
+            }
         }
-        std::memcpy(pixels.data(), pixels.data() + size_t(top) * gw, gw * 4);
-        std::memcpy(pixels.data() + size_t(h + 1) * gw, pixels.data() + size_t(bottom) * gw, gw * 4);
+        for (int k = 1; k <= int(g); ++k)
+        {
+            std::memcpy(pixels.data() + size_t(g - k) * gw, pixels.data() + size_t(g + srcRow(-k)) * gw, gw * 4);
+        }
+        for (int k = 1; k <= int(gb); ++k)
+        {
+            std::memcpy(pixels.data() + size_t(g + h - 1 + k) * gw, pixels.data() + size_t(g + srcRow(int(h) - 1 + k)) * gw, gw * 4);
+        }
 
         std::scoped_lock lock(Context::lock());
         nvrhi::ITexture* temp = Context::scratchTexture(gw, gh, nvrhi::Format::BGRA8_UNORM);
@@ -1237,15 +1367,28 @@ namespace DDrawRhi
         Context::Cmd* cmd = Context::commands();
         cmd->writeTexture(temp, 0, 0, pixels.data(), gw * 4);
         nvrhi::TextureSlice to;
-        to.x = static_cast<uint32_t>(x - 1);
-        to.y = static_cast<uint32_t>(y - 1);
+        to.x = static_cast<uint32_t>(x - static_cast<LONG>(g));
+        to.y = static_cast<uint32_t>(y - static_cast<LONG>(g));
         to.width = gw;
         to.height = gh;
         nvrhi::TextureSlice from;
         from.width = gw;
         from.height = gh;
         cmd->copyTexture(m_gpu, to, temp, from);
+        Context::mipDown(m_gpu, cell);
         changed();
+        if (alphaKnown)
+        {
+            if (m_alpha.bits.empty() || m_alpha.words != (width() + 63) / 64)
+            {
+                alphaFrom(reinterpret_cast<const uint8_t*>(pixels.data() + size_t(g) * gw + g), size_t(gw) * 4, static_cast<UINT>(x), static_cast<UINT>(y), w, h, false);
+            }
+            else
+            {
+                m_alpha.gen = 1;
+                alphaFrom(reinterpret_cast<const uint8_t*>(pixels.data() + size_t(g) * gw + g), size_t(gw) * 4, static_cast<UINT>(x), static_cast<UINT>(y), w, h, true);
+            }
+        }
         return true;
     }
 
@@ -1286,6 +1429,27 @@ namespace DDrawRhi
         }
     }
 
+    bool Surface::readBgra8(std::vector<uint8_t>& out)
+    {
+        const UINT w = width(), h = height();
+        if (m_kind != Kind::Texture || !w || !h)
+        {
+            return false;
+        }
+        out.resize(size_t(w) * h * 4);
+        if (m_stream)
+        {
+            std::vector<uint8_t> pixels;
+            return TextureStream::read(m_stream->source, pixels) &&
+                pixels.size() >= size_t(w) * h * m_stream->source.bytesPerPixel() &&
+                toBgra8(m_format, m_desc.ddpfPixelFormat, pixels.data(), static_cast<int>(w * m_stream->source.bytesPerPixel()),
+                    w, h, out.data(), w * 4);
+        }
+        std::scoped_lock lock(m_lock);
+        return !m_cpu.empty() && !m_mapped &&
+            toBgra8(m_format, m_desc.ddpfPixelFormat, m_cpu.data(), static_cast<int>(m_cpuPitch), w, h, out.data(), w * 4);
+    }
+
     bool Surface::streamUpload()
     {
         std::scoped_lock lock(m_lock);
@@ -1300,6 +1464,7 @@ namespace DDrawRhi
             return true;
         case TextureStream::Job::Ready:
             Context::commands()->writeTexture(m_gpu, 0, 0, m_stream->upload.data(), width() * 4);
+            alphaFrom(m_stream->upload.data(), size_t(width()) * 4, 0, 0, width(), height(), false);
             std::vector<uint8_t>().swap(m_stream->upload);
             m_stream->state.store(TextureStream::Job::Uploaded, std::memory_order_relaxed);
             m_streamUploaded.store(true, std::memory_order_release);
@@ -1359,6 +1524,7 @@ namespace DDrawRhi
                                 converted.data(), w * 4))
                         {
                             Context::commands()->writeTexture(m_gpu, 0, 0, converted.data(), w * 4);
+                            alphaFrom(converted.data(), size_t(w) * 4, 0, 0, w, h, false);
                         }
                     }
                     else
