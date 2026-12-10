@@ -175,6 +175,7 @@ void ConfigFile::load(const std::wstring& gameDir)
         Config::ddraw.d3d9 = !Config::ddraw.nvrhi && _wcsicmp(backend.c_str(), L"chain") != 0;
         Config::ddraw.vulkan = _wcsicmp(readString(ini, L"Render", L"Api", L"d3d12").c_str(), L"vulkan") == 0;
         Config::debug.rhiValidation = readBool(ini, L"Debug", L"RhiValidation", false);
+        Config::debug.rhiDred = readBool(ini, L"Debug", L"RhiDred", false);
     }
     Config::ddraw.chain = readString(ini, L"DDraw", L"Chain", Config::ddraw.chain);
     Config::ddraw.d3d9Path = readString(ini, L"DDraw", L"D3D9", L"");

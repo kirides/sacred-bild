@@ -108,6 +108,7 @@ tabs, Start is Play. Text fields need the keyboard.
 | Render | PlacedResources | 1 | `Backend=nvrhi`: textures are placed in shared memory blocks (D3D12 / Vulkan Memory Allocator) instead of each getting memory of its own; making one takes ~0.05 ms instead of ~0.35-0.4 ms (loading, textures streamed in while playing). |
 | Render | SpriteFilter | 0 | `Backend=nvrhi`: the world's point-sampled 2D art (ground tiles, sprites) is magnified with an edge-directed filter in the manner of xBR: smooth diagonals instead of stair steps when zoomed in. |
 | Debug | RhiValidation | 0 | `Backend=nvrhi`: the API's validation (Direct3D 12 debug layer, Vulkan's `VK_LAYER_KHRONOS_validation`) and NVRHI's, messages in the log; slow. |
+| Debug | RhiDred | 0 | `Backend=nvrhi`, Direct3D 12: when the GPU device is removed (the game freezes or the screen stops updating), the log gets what the GPU was doing (DRED breadcrumbs) and the allocation it faulted on. Costs a little GPU time. |
 | DDraw | Chain | `SacredBild\DDrawCompat.dll` | `Backend=chain`: ddraw loaded behind SacredBild; empty = system ddraw. |
 | DDraw | D3D9 | | `Backend=d3d9`: `d3d9.dll` to use (e.g. DXVK), relative to the game folder or absolute. Empty or not loadable: a `d3d9.dll` next to the exe, then Windows' own. |
 | DDraw | MediaFoundation | 1 | Movies through Media Foundation; always on with `Backend=d3d9`, 0 = the game's own player with `Backend=chain`. |

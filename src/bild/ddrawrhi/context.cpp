@@ -421,6 +421,7 @@ namespace DDrawRhi
                 Rhi::Settings s;
                 s.api = vulkan ? Rhi::Api::Vulkan : Rhi::Api::D3D12;
                 s.validation = Config::debug.rhiValidation;
+                s.dred = Config::debug.rhiDred;
                 s.vsync = Config::display.vsync;
                 s.maxFrameLatency = Config::display.maxFrameLatency;
                 s.pipelineCache = Config::render.pipelineCache;
