@@ -1568,6 +1568,22 @@ namespace LuaNative
         return 1;
     }
 
+    // native.hero_count() -> how many of the hero slots (ids 1..16) hold a creature: gear.mp.active() without building the players
+    int nativeHeroCount(lua_State* L)
+    {
+        int n = 0;
+        World::Object o;
+        for (uint32_t id = 1; id <= 16; ++id)
+        {
+            if (World::object(id, o) && o.creature)
+            {
+                ++n;
+            }
+        }
+        lua_pushinteger(L, n);
+        return 1;
+    }
+
     // native.object(id) -> {id, type, flags, x, y, layer, sector, creature, hp, max_hp, gold, exp, level, in_combat} | nil
     int nativeObject(lua_State* L)
     {
@@ -2085,6 +2101,7 @@ namespace LuaNative
             {"hero", nativeHero},
             {"world_changes", nativeWorldChanges},
             {"object", nativeObject},
+            {"hero_count", nativeHeroCount},
             {"creatures_near", nativeCreaturesNear},
             {"spawn", nativeSpawn},
             {"created_active", nativeCreatedActive},

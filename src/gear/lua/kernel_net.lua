@@ -46,7 +46,11 @@ function mp.local_player()
     return id and make_player(id) or nil
 end
 -- Whether other players' heroes are in the game (a network game with more than the local player).
-function mp.active() return #mp.players() > 1 end
+function mp.active()
+    -- (mods ask this every frame: counted natively, a player list would read each hero's name and class)
+    if native.hero_count then return native.hero_count() > 1 end
+    return #mp.players() > 1
+end
 -- mp.mode() -> 'single' | 'lan' | 'open' | 'closed': the kind of game, from the engine's own flags (see World::networkMode).
 function mp.mode() return native.mp_mode() end
 function mp.local_slot() return native.hero() or (not mp_info().network and 1 or nil) end

@@ -2303,7 +2303,7 @@ bool Ui::keyDown(int vk)
     {
         return true;
     }
-    return !Automation::isolatedInput() && gameHasFocus() && (GetAsyncKeyState(vk) & 0x8000) != 0;
+    return !Automation::isolatedInput() && (GetAsyncKeyState(vk) & 0x8000) != 0 && gameHasFocus();
 }
 
 namespace
@@ -2592,6 +2592,32 @@ uint32_t Ui::layoutToken()
     return h;
 }
 
+namespace
+{
+    // What SacredBild knows of a window (its frame and bounds), added to windowInfo.
+    void addBildInfo(Ui::WindowInfo& info, int slot)
+    {
+        findBild();
+        float fx = 0, fy = 0;
+        if (g_getWindowFrame && g_getWindowFrame(slot, &fx, &fy))
+        {
+            info.frameX = fx;
+            info.frameY = fy;
+            // Not the windows the game draws alone (world map, savegame, options, character export).
+            info.movable = g_setWindowFrame && slot != 5 && slot != 11 && slot != 15 && slot != 20;
+        }
+        float rect[4];
+        if (g_windowBounds && g_windowBounds(slot, rect))
+        {
+            info.hasBounds = true;
+            info.boundsX = rect[0] + info.frameX;   // its own layout -> the canvas, where it is now
+            info.boundsY = rect[1] + info.frameY;
+            info.boundsW = rect[2];
+            info.boundsH = rect[3];
+        }
+    }
+}
+
 std::vector<Ui::WindowInfo> Ui::windows()
 {
     std::vector<WindowInfo> out;
@@ -2602,24 +2628,7 @@ std::vector<Ui::WindowInfo> Ui::windows()
         if (const uintptr_t w = windowAt(m, slot))
         {
             WindowInfo info = windowInfo(m, slot, w, exclusive);
-            findBild();
-            float fx = 0, fy = 0;
-            if (g_getWindowFrame && g_getWindowFrame(slot, &fx, &fy))
-            {
-                info.frameX = fx;
-                info.frameY = fy;
-                // Not the windows the game draws alone (world map, savegame, options, character export).
-                info.movable = g_setWindowFrame && slot != 5 && slot != 11 && slot != 15 && slot != 20;
-            }
-            float rect[4];
-            if (g_windowBounds && g_windowBounds(slot, rect))
-            {
-                info.hasBounds = true;
-                info.boundsX = rect[0] + info.frameX;   // its own layout -> the canvas, where it is now
-                info.boundsY = rect[1] + info.frameY;
-                info.boundsW = rect[2];
-                info.boundsH = rect[3];
-            }
+            addBildInfo(info, slot);
             out.push_back(std::move(info));
         }
     }
@@ -2628,11 +2637,14 @@ std::vector<Ui::WindowInfo> Ui::windows()
 
 bool Ui::window(const std::string& name, WindowInfo& out)
 {
-    for (WindowInfo& w : windows())
+    const uintptr_t m = manager();
+    for (int slot = 0; slot < kWindowSlots; ++slot)
     {
-        if (_stricmp(w.name.c_str(), name.c_str()) == 0)
+        const uintptr_t w = windowAt(m, slot);
+        if (w && _stricmp(windowName(slot, w).c_str(), name.c_str()) == 0)
         {
-            out = std::move(w);
+            out = windowInfo(m, slot, w, exclusiveSlot(m));
+            addBildInfo(out, slot);
             return true;
         }
     }

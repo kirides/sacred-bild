@@ -424,6 +424,19 @@ namespace LuaNative
         return 1;
     }
 
+    // native.ui_window(name) -> one window of ui_windows, or nil
+    int nativeUiWindow(lua_State* L)
+    {
+        Ui::WindowInfo w;
+        if (!Ui::window(luaL_checkstring(L, 1), w))
+        {
+            lua_pushnil(L);
+            return 1;
+        }
+        pushWindow(L, w);
+        return 1;
+    }
+
     // native.ui_state() -> {available, mode, exclusive, escape_menu, message_box, help, show_text, mouse_x, mouse_y,
     // screen_left, screen_top, screen_right, screen_bottom}
     int nativeUiState(lua_State* L)
@@ -828,6 +841,7 @@ namespace LuaNative
             {"ui_text_focus", nativeUiTextFocus},
             {"ui_type_text", nativeUiTypeText},
             {"ui_windows", nativeUiWindows},
+            {"ui_window", nativeUiWindow},
             {"ui_state", nativeUiState},
             {"ui_move_window", nativeUiMoveWindow},
             {"ui_can_move_windows", nativeUiCanMoveWindows},

@@ -2879,9 +2879,11 @@ local function make_ui(mod)
         return ui_measure(tostring(text), type(font) == 'table' and font or {font = font})
     end
     function ui.windows() return native.ui_windows() end
-    -- (one window of the tick's shared list, as a copy: a mod may change what it gets)
+    -- (one window: from the tick's shared list if somebody built it, as a copy since a mod may change what it gets; else asked
+    -- alone, without building the list)
     function ui.window(name)
         local want = tostring(name):upper()
+        if native.ui_window and (uis.win_frame ~= uis.frame or not uis.win_cache) then return native.ui_window(want) end
         for _, w in ipairs(uis.windows_now()) do
             if w.name:upper() == want then
                 local c = {}
