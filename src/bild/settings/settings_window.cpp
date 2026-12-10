@@ -341,10 +341,19 @@ namespace
                  L"on a large page, and the images they come from need no copy of their own on the GPU. On a busy save "
                  L"about 150 MB less video memory and 200 MB more free address space for the game. Needs the NVRHI "
                  L"renderer.");
+        ui.check(L"Mipmaps for the ground", {L"Render", L"GroundMips"}, Config::render.groundMips)
+            .tip(L"The ground's textures get smaller copies for when the camera is zoomed out, so the ground doesn't "
+                 L"shimmer or sparkle; zoomed in nothing changes. Needs the NVRHI renderer with the ground on the GPU.");
+        ui.combo(L"Ground anisotropic filtering:", {L"Render", L"GroundAnisotropy"}, {1, 2, 4, 8, 16}, Config::render.groundAnisotropy,
+              [](int n) { return n == 1 ? std::wstring(L"Off") : std::to_wstring(n) + L" x"; })
+            .enabledIf([](const Form& f) { return f.value(L"Render", L"GroundMips") == L"1"; })
+            .tip(L"With mipmaps for the ground: keeps the ground sharp in the direction it is shrunk less (the tiles are "
+                 L"2:1 diamonds). Higher costs a little GPU time.");
         ui.check(L"Compress ground textures (BC1/BC2)", {L"Render", L"GroundCompression"}, Config::render.groundCompression)
+            .enabledIf([](const Form& f) { return f.value(L"Render", L"GroundMips") == L"1"; })
             .tip(L"Compress the ground's textures as they load (BC1, or BC2 where they have soft edges): about 70 MB "
                  L"less video memory on a busy save, slightly lossy colours (not visible in screenshots), about 0.1 s more "
-                 L"when an area's ground first loads. Needs the NVRHI renderer.");
+                 L"when an area's ground first loads. Needs mipmaps for the ground and the NVRHI renderer.");
         ui.group(L"Diagnostics");
         ui.check(L"GPU API validation", {L"Debug", L"RhiValidation"}, Config::debug.rhiValidation)
             .tip(L"NVRHI renderer: the Direct3D 12 debug layer or Vulkan's validation layer and NVRHI's own checks, "
