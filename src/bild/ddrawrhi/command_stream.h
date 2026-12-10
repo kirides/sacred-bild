@@ -37,6 +37,17 @@ namespace DDrawRhi::Context
         const uint8_t* data() const { return m_data.get(); }
         size_t size() const { return m_size; }
         void clear() { m_size = 0; }
+        // Gives a buffer that grew past `keep` back: a frame that wrote many textures (ground arrays while loading) grows
+        // it to hundreds of MB, which the game's 2 GB address space can't keep for good.
+        void trim(size_t keep)
+        {
+            if (m_capacity > keep)
+            {
+                m_data.reset();
+                m_size = m_capacity = 0;
+                grow(keep);
+            }
+        }
 
     private:
         void grow(size_t needed)

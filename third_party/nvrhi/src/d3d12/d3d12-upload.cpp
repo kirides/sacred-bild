@@ -134,6 +134,33 @@ namespace nvrhi::d3d12
 
         uint64_t completedInstance = m_Queue->lastCompletedInstance;
 
+        // SacredBild: finished chunks are given back instead of kept for good. Each is mapped into the game's 32-bit
+        // address space; one large texture write would otherwise keep a large chunk mapped for the rest of the session
+        // (hundreds of MB over all command lists). Kept: two spare chunks of the default size, and larger ones only
+        // while requests that need them come.
+        if (!m_IsScratchBuffer)
+        {
+            int spare = 0;
+            for (auto it = m_ChunkPool.begin(); it != m_ChunkPool.end();)
+            {
+                BufferChunk& chunk = **it;
+                if (VersionGetSubmitted(chunk.version) && VersionGetInstance(chunk.version) <= completedInstance)
+                {
+                    chunk.version = 0;
+                }
+                const bool oversized = chunk.bufferSize > m_DefaultChunkSize;
+                if (chunk.version == 0 && ((oversized && chunk.bufferSize > size * 2) || (!oversized && ++spare > 2)))
+                {
+                    m_ChunkBytes -= chunk.bufferSize;
+                    it = m_ChunkPool.erase(it);
+                }
+                else
+                {
+                    ++it;
+                }
+            }
+        }
+
         // Try to find a chunk in the pool that's no longer used and is large enough to allocate our buffer
         for (auto it = m_ChunkPool.begin(); it != m_ChunkPool.end(); ++it)
         {

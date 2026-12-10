@@ -120,6 +120,7 @@ namespace DDrawRhi::Context
     void Stream::clear()
     {
         bytes.clear();
+        bytes.trim(16u << 20);
         holds.clear();
         std::fill(std::begin(recent), std::end(recent), nullptr);
         recentNext = 0;
