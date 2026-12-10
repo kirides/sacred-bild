@@ -44,7 +44,7 @@ namespace UiState
     Sacred::cUI_BusyDlg* messageBox();
     // The escape menu if it is shown (in game).
     Sacred::cUI_EscMenu* escapeMenu();
-    // The control with the keyboard focus, nullptr if nobody types.
+    // The control with the keyboard focus, nullptr if nobody types (also if its window is closed).
     Sacred::cUI_Control2* focus();
     // Keys go to text: an edit control has the focus or, in game, the chat line is open.
     bool typing();
