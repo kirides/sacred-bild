@@ -119,6 +119,8 @@ static const Sig::Entry kGearSigs[] = {
     {"cCreature_refreshMotions", "64 A1 00 00 00 00 6A FF 68 ?? ?? ?? ?? 50 8A 44 24 14", 0, Sig::Take::Match, &Gear::Addr::cCreature_refreshMotions}, // 0054E6D0, 0054E540
     {"cStats_recalc", "6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 64 89 25 00 00 00 00 81 EC 28 02 00 00", 0, Sig::Take::Match, &Gear::Addr::cStats_recalc}, // 005796A0, 00579560
     {"cStats_addEffect", "64 A1 00 00 00 00 6A FF 68 ?? ?? ?? ?? 50 8B 44 24 20", 0, Sig::Take::Match, &Gear::Addr::cStats_addEffect}, // 00582D50, 00582C10
+    {"heroPortraitCall", "8B 4C 24 18 8B 41 10 8B 0D ?? ?? ?? ?? 50 E8 ?? ?? ?? ?? 85 C0", 14, Sig::Take::Match, &Gear::Addr::heroPortraitCall}, // 006D76B8
+    {"partyPortraitCall", "8B 47 10 8B 0D ?? ?? ?? ?? 50 E8 ?? ?? ?? ?? 3B C5 0F 84", 10, Sig::Take::Match, &Gear::Addr::partyPortraitCall}, // 006D8AEA
     {"netAddEffectCall", "8B 54 24 60 51 52 53 57 8B C8 E8 ?? ?? ?? ?? 8B C8 E8 ?? ?? ?? ??", 17, Sig::Take::Match, &Gear::Addr::netAddEffectCall}, // 007DE14F, 007DD71F
     {"cStats_removeEffect", "83 EC 0C 8B 54 24 10 53 85 D2 57 89 4C 24 10", 0, Sig::Take::Match, &Gear::Addr::cStats_removeEffect}, // 0051CCD0, 0051CB10
     {"textResources_set", "6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 64 89 25 00 00 00 00 51 53 55 56 57 8B 44 24 24 33 DB", 0, Sig::Take::Match, &Gear::Addr::textResources_set}, // 00672A60, 00672D40

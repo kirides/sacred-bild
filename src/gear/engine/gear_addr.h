@@ -383,6 +383,10 @@ namespace Gear::Addr
     inline Sacred::Thiscall<uint32_t(void* stats, uint32_t type, int32_t a, float value, float scale, uint32_t source, uint32_t b, uint32_t c, uint32_t d)> cStats_addEffect{};
     // ENG 007DE14F: the network handler's `call addEffect` for an effect another computer sent (src/gear/world/classes.cpp).
     inline uintptr_t netAddEffectCall{};
+    // The `call creaturePortraitImage` of the game's own portraits: the played hero's (creature type pushed, the creature at
+    // [esp+0x18] before the push) and the party column's (the creature in edi).
+    inline uintptr_t heroPortraitCall{};
+    inline uintptr_t partyPortraitCall{};
     // ENG 0051CCD0: takes the entry at `index` out of the stats' effect list (thiscall (stats, index), ret 4); what the
     // Vampiress's change back calls for her daylight timer (src/gear/world/world_lua.cpp).
     inline Sacred::Thiscall<void(void* stats, int32_t index)> cStats_removeEffect{};

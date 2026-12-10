@@ -1238,7 +1238,11 @@ do
     -- The image (gear.ui.image) of the creature's portrait, as the party window shows it.
     function creature_mt:portrait()
         local o = info(self)
-        return o and native.party_portrait(o.type)
+        if not o then return nil end
+        local own = native.party_portrait(o.type)
+        -- Another model's portrait, where the game has one (only for what has a portrait of its own: summons stay without).
+        local model = own and native.model_of and native.model_of(self.id)
+        return model and model ~= 0 and native.party_portrait(model) or own
     end
 
     -- class_portrait(class) -> image | nil, message: the portrait of a hero class (a name or class_id) for gear.ui.image.
