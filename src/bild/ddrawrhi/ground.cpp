@@ -34,7 +34,9 @@ namespace DDrawRhi::Ground
             nvrhi::Format format = nvrhi::Format::UNKNOWN;
             uint32_t mips = 1;
             uint32_t used = 0, capacity = 0;
+            uint32_t maxCapacity = 0;   // grown by doubling up to this (made small: most saves use a few dozen sheets)
         };
+        constexpr uint32_t kFirstSlices = 32;
         constexpr size_t kMaxArrays = 16;
         constexpr uint64_t kArrayTexels = 16ull << 20;
         std::vector<SheetArray> g_arrays;      // Context lock
@@ -100,12 +102,18 @@ namespace DDrawRhi::Ground
         thread_local std::vector<uint8_t> pixels, next;
         const bool mips = Config::render.groundMips && s->readBgra8(pixels);
         std::scoped_lock lock(Context::lock());
-        nvrhi::ITexture* texture = s->texture();
-        if (!texture || texture == Context::clearTexture())
+        // With mips the sheet's own GPU texture isn't needed (nor made, for a streamed one): its loaded pixels go.
+        nvrhi::ITexture* texture = mips ? nullptr : s->texture();
+        if (!mips && (!texture || texture == Context::clearTexture()))
         {
             return PlaceResult::Unsupported;
         }
-        const nvrhi::TextureDesc& d = texture->getDesc();
+        nvrhi::TextureDesc d = texture ? texture->getDesc() : nvrhi::TextureDesc().setWidth(s->width()).setHeight(s->height())
+            .setFormat(nvrhi::Format::BGRA8_UNORM);
+        if (mips)
+        {
+            s->releaseStreamPixels();
+        }
         if (d.dimension != nvrhi::TextureDimension::Texture2D || d.width == 0 || d.height == 0)
         {
             return PlaceResult::Unsupported;
@@ -113,7 +121,34 @@ namespace DDrawRhi::Ground
         size_t at = g_arrays.size();
         for (size_t i = 0; i < g_arrays.size(); ++i)
         {
-            const SheetArray& a = g_arrays[i];
+            SheetArray& a = g_arrays[i];
+            if (a.width == d.width && a.height == d.height && (mips ? a.mips > 1 : a.mips == 1 && a.format == d.format) &&
+                a.used == a.capacity && a.capacity < a.maxCapacity)
+            {
+                // Full but may grow: twice the slices, the ones there are copied over.
+                const uint32_t grown = std::min(a.capacity * 2, a.maxCapacity);
+                nvrhi::TextureHandle bigger = Context::device()->createTexture(nvrhi::TextureDesc()
+                    .setDimension(nvrhi::TextureDimension::Texture2DArray).setWidth(a.width).setHeight(a.height).setArraySize(grown)
+                    .setFormat(a.format).setMipLevels(a.mips).setDebugName("ground sheets").setInitialState(nvrhi::ResourceStates::ShaderResource)
+                    .setKeepInitialState(true));
+                if (bigger)
+                {
+                    for (uint32_t slice = 0; slice < a.used; ++slice)
+                    {
+                        for (uint32_t level = 0; level < a.mips; ++level)
+                        {
+                            nvrhi::TextureSlice t;
+                            t.arraySlice = slice;
+                            t.mipLevel = level;
+                            Context::commands()->copyTexture(bigger, t, a.texture, t);
+                        }
+                    }
+                    Context::forget(a.texture);
+                    a.texture = std::move(bigger);
+                    a.capacity = grown;
+                    LOG("NVRHI backend: ground: sheet array {} grown to {} slices", i + 1, grown);
+                }
+            }
             if (a.width == d.width && a.height == d.height && (mips ? a.mips > 1 : a.mips == 1 && a.format == d.format) &&
                 a.used < a.capacity)
             {
@@ -132,7 +167,8 @@ namespace DDrawRhi::Ground
             a.height = d.height;
             a.format = mips ? nvrhi::Format::BGRA8_UNORM : d.format;
             a.mips = mips ? mipCount(d.width, d.height) : 1;
-            a.capacity = static_cast<uint32_t>(std::clamp<uint64_t>(kArrayTexels / (uint64_t(d.width) * d.height), 4, 256));
+            a.maxCapacity = static_cast<uint32_t>(std::clamp<uint64_t>(kArrayTexels / (uint64_t(d.width) * d.height), 4, 256));
+            a.capacity = std::min(a.maxCapacity, kFirstSlices);
             a.texture = Context::device()->createTexture(nvrhi::TextureDesc().setDimension(nvrhi::TextureDimension::Texture2DArray)
                 .setWidth(d.width).setHeight(d.height).setArraySize(a.capacity).setFormat(a.format).setMipLevels(a.mips)
                 .setDebugName("ground sheets").setInitialState(nvrhi::ResourceStates::ShaderResource).setKeepInitialState(true));

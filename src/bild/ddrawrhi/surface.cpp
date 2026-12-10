@@ -1,5 +1,6 @@
 #include "ddrawrhi/surface.h"
 #include "ddrawrhi/context.h"
+#include "ddrawrhi/texture_stream.h"
 #include "ddrawrhi/directdraw.h"
 #include "ddraw9/format.h"
 #include "settings/config/render.h"
@@ -14,6 +15,7 @@ namespace DDrawRhi
     namespace
     {
         thread_local UINT t_requestedMips = 0;     // Surface::requestMips
+        thread_local UINT t_requestedSlices = 0;   // Surface::requestSlices
     }
 
     namespace Format = DDraw9::Format;
@@ -419,7 +421,32 @@ namespace DDrawRhi
             // The system memory copy (zeroed) is uploaded whole before the texture is drawn with; a GPU-only texture is
             // filled by Blts that may cover part of it, so it keeps zeroed memory of its own.
             desc.sharesMemory = !m_gpuOnly;
-            if (t_requestedMips > 1)
+            if (t_requestedSlices > 0)
+            {
+                // SpriteArrays' pages: slices filled from the CPU (writeSlice), levels included.
+                desc.dimension = nvrhi::TextureDimension::Texture2DArray;
+                desc.arraySize = t_requestedSlices;
+                desc.mipLevels = std::max(1u, t_requestedMips);
+                desc.sharesMemory = false;
+                desc.debugName = "sprite slices";
+                // 16-bit sheets (A4R4G4B4) stay 16 bit where the device samples that format: half the memory.
+                if (m_format == d9::D3DFMT_A4R4G4B4)
+                {
+                    static const bool native = [] {
+                        const auto need = nvrhi::FormatSupport::Texture | nvrhi::FormatSupport::ShaderSample;
+                        const bool ok = (Context::device()->queryFormatSupport(nvrhi::Format::BGRA4_UNORM) & need) == need;
+                        LOG("NVRHI backend: sprite slices of A4R4G4B4 sheets {}", ok ? "stay 16 bit" : "are 32 bit (no BGRA4 sampling)");
+                        return ok;
+                    }();
+                    if (native)
+                    {
+                        desc.format = nvrhi::Format::BGRA4_UNORM;
+                    }
+                }
+                t_requestedSlices = 0;
+                t_requestedMips = 0;
+            }
+            else if (t_requestedMips > 1)
             {
                 // SpriteMips' atlas pages: the levels are drawn into.
                 desc.mipLevels = t_requestedMips;
@@ -1220,6 +1247,261 @@ namespace DDrawRhi
         t_requestedMips = levels;
     }
 
+    void Surface::requestSlices(UINT slices)
+    {
+        t_requestedSlices = slices;
+    }
+
+    bool Surface::isArray() const
+    {
+        return m_gpu && m_gpu->getDesc().dimension == nvrhi::TextureDimension::Texture2DArray;
+    }
+
+    UINT Surface::slices() const
+    {
+        return isArray() ? m_gpu->getDesc().arraySize : 0;
+    }
+
+    namespace
+    {
+        // Streamed sheets as BGRA8, the last few read: a frame places several pieces of one sheet, each would read and
+        // unpack its pak entry again.
+        struct SheetCache
+        {
+            struct Sheet
+            {
+                uint8_t slot = 0;
+                uint32_t offset = 0;
+                std::vector<uint8_t> bgra;
+            };
+            std::mutex mutex;
+            std::vector<Sheet> sheets;      // most recent last
+            static constexpr size_t kSheets = 8;
+        };
+        SheetCache g_sheets;
+
+        // The next level of a square BGRA8 image: 2x2 weighted by alpha, alpha their mean; a texel with nothing visible
+        // takes its color from the visible ones around (the 4x4 window; as blit.hlsl's psMipDown).
+        void mipDownCpu(const uint32_t* in, UINT size, uint32_t* out)
+        {
+            const UINT half = size / 2;
+            const auto at = [&](int x, int y) {
+                return in[size_t(std::clamp(y, 0, int(size) - 1)) * size + std::clamp(x, 0, int(size) - 1)];
+            };
+            for (UINT y = 0; y < half; ++y)
+            {
+                for (UINT x = 0; x < half; ++x)
+                {
+                    uint32_t r = 0, g = 0, b = 0, w = 0;
+                    const auto add = [&](uint32_t p) {
+                        const uint32_t a = p >> 24;
+                        r += ((p >> 16) & 255) * a;
+                        g += ((p >> 8) & 255) * a;
+                        b += (p & 255) * a;
+                        w += a;
+                    };
+                    const int x2 = int(x) * 2, y2 = int(y) * 2;
+                    add(at(x2, y2)); add(at(x2 + 1, y2)); add(at(x2, y2 + 1)); add(at(x2 + 1, y2 + 1));
+                    const uint32_t alpha = (w + 2) / 4;
+                    if (!w)
+                    {
+                        for (int dy = -1; dy <= 2; ++dy)
+                        {
+                            for (int dx = -1; dx <= 2; ++dx)
+                            {
+                                add(at(x2 + dx, y2 + dy));
+                            }
+                        }
+                    }
+                    out[size_t(y) * half + x] = w ? alpha << 24 | (r / w) << 16 | (g / w) << 8 | (b / w)
+                                                  : at(x2, y2) & 0x00FFFFFFu;
+                }
+            }
+        }
+    }
+
+    bool Surface::writeSlice(Surface& src, RECT part, UINT slice)
+    {
+        if (!isArray() || slice >= slices() || src.m_kind != Kind::Texture || src.m_format != m_format)
+        {
+            return false;
+        }
+        const nvrhi::TextureDesc& desc = m_gpu->getDesc();
+        const UINT size = desc.width;
+        const UINT w = static_cast<UINT>(part.right - part.left), h = static_cast<UINT>(part.bottom - part.top);
+        if (part.left < 0 || part.top < 0 || part.right > static_cast<LONG>(src.width()) || part.bottom > static_cast<LONG>(src.height()) ||
+            !w || !h || w > size || h > size)
+        {
+            return false;
+        }
+        thread_local std::vector<uint32_t> level;
+        level.assign(size_t(size) * size, 0);
+        const UINT srcW = src.width();
+        bool have = false;
+        {
+            std::scoped_lock srcLock(src.m_lock);
+            if (!src.m_cpu.empty() && !src.m_mapped)
+            {
+                const size_t at = size_t(part.top) * src.m_cpuPitch + size_t(part.left) * (src.m_desc.ddpfPixelFormat.dwRGBBitCount / 8);
+                have = toBgra8(m_format, m_desc.ddpfPixelFormat, src.m_cpu.data() + at, static_cast<int>(src.m_cpuPitch), w, h,
+                    reinterpret_cast<uint8_t*>(level.data()), size * 4);
+            }
+        }
+        if (!have)
+        {
+            std::shared_ptr<TextureStream::Job> stream;
+            {
+                std::scoped_lock srcLock(src.m_lock);
+                stream = src.m_stream;
+                if (stream && stream->state.load(std::memory_order_acquire) == TextureStream::Job::Ready &&
+                    stream->upload.size() >= size_t(srcW) * src.height() * 4)
+                {
+                    // Loaded and not drawn with yet: straight from the loaded pixels.
+                    for (UINT row = 0; row < h; ++row)
+                    {
+                        std::memcpy(level.data() + size_t(row) * size,
+                            stream->upload.data() + (size_t(part.top + row) * srcW + part.left) * 4, size_t(w) * 4);
+                    }
+                    have = true;
+                    if (!src.m_gpu)
+                    {
+                        // Not drawn with itself (so far): the pixels move to the cache for the sheet's other pieces.
+                        std::scoped_lock cacheLock(g_sheets.mutex);
+                        if (g_sheets.sheets.size() >= SheetCache::kSheets)
+                        {
+                            g_sheets.sheets.erase(g_sheets.sheets.begin());
+                        }
+                        g_sheets.sheets.push_back({stream->source.slot, stream->source.offset, std::move(stream->upload)});
+                        stream->upload = {};
+                        stream->state.store(TextureStream::Job::Released, std::memory_order_release);
+                    }
+                }
+            }
+        }
+        if (!have)
+        {
+            std::shared_ptr<TextureStream::Job> stream;
+            {
+                std::scoped_lock srcLock(src.m_lock);
+                stream = src.m_stream;
+            }
+            if (!stream)
+            {
+                return false;
+            }
+            const TextureStream::Source& source = stream->source;
+            std::scoped_lock lock(g_sheets.mutex);
+            auto& sheets = g_sheets.sheets;
+            auto it = std::find_if(sheets.begin(), sheets.end(),
+                [&](const SheetCache::Sheet& s) { return s.slot == source.slot && s.offset == source.offset; });
+            if (it == sheets.end())
+            {
+                SheetCache::Sheet sheet{source.slot, source.offset, {}};
+                thread_local std::vector<uint8_t> raw;
+                const UINT sh = src.height();
+                if (!TextureStream::read(source, raw) || raw.size() < size_t(srcW) * sh * source.bytesPerPixel())
+                {
+                    return false;
+                }
+                sheet.bgra.resize(size_t(srcW) * sh * 4);
+                if (!toBgra8(src.m_format, src.m_desc.ddpfPixelFormat, raw.data(), static_cast<int>(srcW * source.bytesPerPixel()),
+                        srcW, sh, sheet.bgra.data(), srcW * 4))
+                {
+                    return false;
+                }
+                if (sheets.size() >= SheetCache::kSheets)
+                {
+                    sheets.erase(sheets.begin());
+                }
+                sheets.push_back(std::move(sheet));
+                it = sheets.end() - 1;
+            }
+            else if (it != sheets.end() - 1)
+            {
+                std::rotate(it, it + 1, sheets.end());
+                it = sheets.end() - 1;
+            }
+            // The piece's rows out of the whole sheet; its transparent texels were filled from all their neighbors.
+            for (UINT row = 0; row < h; ++row)
+            {
+                std::memcpy(level.data() + size_t(row) * size,
+                    it->bgra.data() + (size_t(part.top + row) * srcW + part.left) * 4, size_t(w) * 4);
+            }
+        }
+        // The rest of the slice repeats the last column, then the last row.
+        for (UINT row = 0; row < h; ++row)
+        {
+            uint32_t* line = level.data() + size_t(row) * size;
+            std::fill(line + w, line + size, line[w - 1]);
+        }
+        for (UINT row = h; row < size; ++row)
+        {
+            std::memcpy(level.data() + size_t(row) * size, level.data() + size_t(h - 1) * size, size_t(size) * 4);
+        }
+        thread_local std::vector<uint32_t> next;
+        thread_local std::vector<uint16_t> packed;
+        const bool bgra4 = desc.format == nvrhi::Format::BGRA4_UNORM;
+        std::scoped_lock lock(Context::lock());
+        Context::Cmd* cmd = Context::commands();
+        UINT edge = size;
+        for (uint32_t m = 0; m < desc.mipLevels; ++m)
+        {
+            if (m)
+            {
+                next.resize(size_t(edge / 2) * (edge / 2));
+                mipDownCpu(level.data(), edge, next.data());
+                level.swap(next);
+                edge /= 2;
+            }
+            if (bgra4)
+            {
+                // A4R4G4B4, rounded (level 0 comes back as it was in the sheet).
+                packed.resize(size_t(edge) * edge);
+                for (size_t k = 0; k < packed.size(); ++k)
+                {
+                    const uint32_t p = level[k];
+                    const auto q = [&](int shift) { return (((p >> shift) & 255u) * 15u + 127u) / 255u; };
+                    packed[k] = static_cast<uint16_t>(q(24) << 12 | q(16) << 8 | q(8) << 4 | q(0));
+                }
+                cmd->writeTexture(m_gpu, slice, m, packed.data(), size_t(edge) * 2);
+            }
+            else
+            {
+                cmd->writeTexture(m_gpu, slice, m, level.data(), size_t(edge) * 4);
+            }
+        }
+        changed();
+        return true;
+    }
+
+    bool Surface::copySlices(Surface& from, UINT count)
+    {
+        if (!isArray() || !from.isArray() || count > slices() || count > from.slices())
+        {
+            return false;
+        }
+        const nvrhi::TextureDesc& a = m_gpu->getDesc();
+        const nvrhi::TextureDesc& b = from.m_gpu->getDesc();
+        if (a.width != b.width || a.format != b.format || a.mipLevels != b.mipLevels)
+        {
+            return false;
+        }
+        std::scoped_lock lock(Context::lock());
+        Context::Cmd* cmd = Context::commands();
+        for (UINT slice = 0; slice < count; ++slice)
+        {
+            for (uint32_t m = 0; m < a.mipLevels; ++m)
+            {
+                nvrhi::TextureSlice t;
+                t.arraySlice = slice;
+                t.mipLevel = m;
+                cmd->copyTexture(m_gpu, t, from.m_gpu, t);
+            }
+        }
+        changed();
+        return true;
+    }
+
     bool Surface::copyWithGutter(Surface& src, LONG x, LONG y, bool clampEdges, UINT g, RECT part)
     {
         const bool alphaKnown = m_alpha.gen != 0 || m_alpha.bits.empty();
@@ -1392,8 +1674,24 @@ namespace DDrawRhi
         return true;
     }
 
+    void Surface::ensureGpu()
+    {
+        if (!m_gpuDeferred)
+        {
+            return;
+        }
+        std::scoped_lock lock(Context::lock());
+        if (!m_gpu)
+        {
+            m_gpu = Context::device()->createTexture(m_deferredDesc);
+            ++Context::counters().textures;
+        }
+        m_gpuDeferred = false;
+    }
+
     bool Surface::stream(const TextureStream::Source& source)
     {
+        nvrhi::TextureHandle unused;     // released after m_lock (no draw has seen it)
         std::scoped_lock lock(m_lock);
         const d9::D3DFORMAT wanted = source.type == 6 ? d9::D3DFMT_A8R8G8B8 : d9::D3DFMT_A4R4G4B4;
         if (m_kind != Kind::Texture || m_gpuOnly || m_mapped || m_stream || !m_gpu || m_format != wanted ||
@@ -1408,6 +1706,9 @@ namespace DDrawRhi
         std::vector<uint8_t>().swap(m_cpu);
         m_dirty.store(false, std::memory_order_relaxed);
         TextureStream::queue(m_stream);
+        m_deferredDesc = m_gpu->getDesc();
+        m_gpuDeferred = true;
+        unused = std::move(m_gpu);
         return true;
     }
 
@@ -1437,6 +1738,15 @@ namespace DDrawRhi
             return false;
         }
         out.resize(size_t(w) * h * 4);
+        {
+            std::scoped_lock lock(m_lock);
+            if (m_stream && m_stream->state.load(std::memory_order_acquire) == TextureStream::Job::Ready &&
+                m_stream->upload.size() == out.size())
+            {
+                std::memcpy(out.data(), m_stream->upload.data(), out.size());
+                return true;
+            }
+        }
         if (m_stream)
         {
             std::vector<uint8_t> pixels;
@@ -1448,6 +1758,16 @@ namespace DDrawRhi
         std::scoped_lock lock(m_lock);
         return !m_cpu.empty() && !m_mapped &&
             toBgra8(m_format, m_desc.ddpfPixelFormat, m_cpu.data(), static_cast<int>(m_cpuPitch), w, h, out.data(), w * 4);
+    }
+
+    void Surface::releaseStreamPixels()
+    {
+        std::scoped_lock lock(m_lock);
+        if (m_stream && !m_gpu && m_stream->state.load(std::memory_order_acquire) == TextureStream::Job::Ready)
+        {
+            std::vector<uint8_t>().swap(m_stream->upload);
+            m_stream->state.store(TextureStream::Job::Released, std::memory_order_release);
+        }
     }
 
     bool Surface::streamUpload()
@@ -1463,12 +1783,22 @@ namespace DDrawRhi
             m_streamUploaded.store(true, std::memory_order_release);
             return true;
         case TextureStream::Job::Ready:
+            ensureGpu();
+            if (!m_gpu)
+            {
+                return false;
+            }
             Context::commands()->writeTexture(m_gpu, 0, 0, m_stream->upload.data(), width() * 4);
             alphaFrom(m_stream->upload.data(), size_t(width()) * 4, 0, 0, width(), height(), false);
             std::vector<uint8_t>().swap(m_stream->upload);
             m_stream->state.store(TextureStream::Job::Uploaded, std::memory_order_relaxed);
             m_streamUploaded.store(true, std::memory_order_release);
             return true;
+        case TextureStream::Job::Released:
+            // Drawn with after all: loaded again (transparent until then, as when it first came).
+            m_stream->state.store(TextureStream::Job::Queued, std::memory_order_release);
+            TextureStream::queue(m_stream);
+            return false;
         default:
             return false;
         }
@@ -1503,6 +1833,7 @@ namespace DDrawRhi
             {
                 return streamUpload() ? m_gpu.Get() : Context::clearTexture();
             }
+            ensureGpu();    // a streamed texture locked before it was drawn with (materialize)
             if (m_fontPage && g_fontOverride)
             {
                 if (nvrhi::ITexture* sharper = g_fontOverride(*this))

@@ -11,6 +11,7 @@
 
 namespace DDrawRhi
 {
+
     class DirectDraw;
     class Surface;
 
@@ -120,6 +121,18 @@ namespace DDrawRhi
         // [Render] SpriteMips: the next texture created on this thread gets `levels` mip levels (made from level 0 on
         // the GPU, Context::mipDown).
         static void requestMips(UINT levels);
+        // [Render] SpriteArrays: the next texture created on this thread is an array of `slices` square slices (with
+        // the levels requestMips asked for), filled through writeSlice; a page of TextureAtlas's sprite pieces.
+        static void requestSlices(UINT slices);
+        bool isArray() const;
+        UINT slices() const;
+        // A sprite piece (`part` of `src`, at most a slice's size) into slice `slice` at its corner: the rest of the slice
+        // repeats the piece's last column and row (bilinear filtering and clamping read the edge), the levels are made
+        // on the CPU (colors weighted by alpha). From `src`'s system memory copy or its pak entry; no GPU copy of `src`
+        // is needed. False if `src` has neither or the formats don't fit.
+        bool writeSlice(Surface& src, RECT part, UINT slice);
+        // The first `count` slices of `from` (an array of the same size, format and levels) into this one.
+        bool copySlices(Surface& from, UINT count);
         bool uploadPending() const { return m_dirty.load(std::memory_order_relaxed); }
         // [Render] TrimSprites: which texels of a texture are not fully transparent, one bit each (row by row,
         // `words` 64-bit words a row), as far as its pixels went through the CPU. `gen` is 0 while unknown (the
@@ -141,6 +154,9 @@ namespace DDrawRhi
         // A texture's pixels as BGRA8 (width * 4 a row), from its system memory copy or its pak entry (streamed); false
         // if it has neither (GPU-only, or the pak can't be read).
         bool readBgra8(std::vector<uint8_t>& out);
+        // A streamed texture whose pixels were only taken into arrays (sprite slices, ground sheets) and that has no
+        // GPU texture of its own: its loaded pixels are let go (read again should it be drawn with).
+        void releaseStreamPixels();
 
         // IUnknown
         STDMETHOD(QueryInterface)(REFIID riid, LPVOID* out) override;
@@ -268,6 +284,11 @@ namespace DDrawRhi
         void alphaFrom(const uint8_t* bgra, size_t pitch, UINT x, UINT y, UINT w, UINT h, bool keepRest);
         std::shared_ptr<TextureStream::Job> m_stream;   // streamed: no m_cpu
         std::atomic<bool> m_streamUploaded{false};      // m_stream's pixels are in m_gpu: texture() needs no lock
+        // A streamed texture gets its GPU texture when first drawn with (sheets only used through the atlas's sprite
+        // slices or the ground's arrays never do): m_gpu is null until then, made from this description.
+        nvrhi::TextureDesc m_deferredDesc;
+        bool m_gpuDeferred = false;
+        void ensureGpu();     // takes the Context lock
         UINT m_cpuPitch = 0;
         std::atomic<bool> m_dirty{false};
 

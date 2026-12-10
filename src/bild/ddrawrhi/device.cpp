@@ -135,7 +135,7 @@ namespace DDrawRhi
                 uint32_t prim;
                 uint32_t blend;         // enable | src << 1 | dst << 6
                 uint32_t depth;         // enable | write << 1 | func << 2
-                uint32_t raster;        // cull | fill << 2
+                uint32_t raster;        // cull | fill << 2 | sprite array << 3
                 uint32_t stencil[3];    // enable | func << 1 | fail << 5 | zfail << 9 | pass << 13; ref; mask | writeMask << 16 (low bytes)
                 nvrhi::Format color;
                 nvrhi::Format depthFormat;
@@ -1068,7 +1068,9 @@ namespace DDrawRhi
         key.blend = m_rs[D3DRENDERSTATE_ALPHABLENDENABLE] ? 1u | (m_rs[D3DRENDERSTATE_SRCBLEND] & 31) << 1 |
             (m_rs[D3DRENDERSTATE_DESTBLEND] & 31) << 6 : 0u;
         key.depth = zOn ? 1u | (m_rs[D3DRENDERSTATE_ZWRITEENABLE] ? 2u : 0u) | (m_rs[D3DRENDERSTATE_ZFUNC] & 15) << 2 : 0u;
-        key.raster = (m_rs[D3DRENDERSTATE_CULLMODE] & 3) | (m_rs[D3DRENDERSTATE_FILLMODE] == D3DFILL_WIREFRAME ? 4u : 0u);
+        const bool spriteArray = m_spriteArray0 && !groundKey(fvf) && fvf != kSkinStreamFvf;
+        key.raster = (m_rs[D3DRENDERSTATE_CULLMODE] & 3) | (m_rs[D3DRENDERSTATE_FILLMODE] == D3DFILL_WIREFRAME ? 4u : 0u) |
+            (spriteArray ? 8u : 0u);
         if (stencilOn)
         {
             key.stencil[0] = 1u | (m_rs[D3DRENDERSTATE_STENCILFUNC] & 15) << 1 | (m_rs[D3DRENDERSTATE_STENCILFAIL] & 15) << 5 |
@@ -1095,7 +1097,8 @@ namespace DDrawRhi
         nvrhi::GraphicsPipelineDesc desc;
         desc.VS = fvf == kSkinStreamFvf ? g_shared->binding->skinStreamShader(false) : groundOneKey(fvf)
             ? g_shared->binding->groundOnePassShader(false) : g_shared->binding->vertexShader(fvf == kGroundFvf || fvf == kGroundArrFvf);
-        desc.PS = fvf == kSkinStreamFvf ? g_shared->binding->skinStreamShader(true) : groundArrKey(fvf)
+        desc.PS = fvf == kSkinStreamFvf ? g_shared->binding->skinStreamShader(true) : spriteArray
+            ? g_shared->binding->groundArrayShader(false) : groundArrKey(fvf)
             ? g_shared->binding->groundArrayShader(fvf == kGroundOneArrFvf) : fvf == kGroundOneFvf
             ? g_shared->binding->groundOnePassShader(true) : g_shared->binding->pixelShader(fvf == kGroundFvf);
         desc.inputLayout = inputLayout(fvf);
@@ -1176,12 +1179,18 @@ namespace DDrawRhi
             // SpriteMips: the batcher's atlas pages have levels too; in the world view they're used (zoomed out; zoomed in
             // level 0 is the one picked anyway), elsewhere (UI) not.
             const bool spriteMips = (m_inWorld || m_worldView) && texture && !(s < 2 && m_groundArrays[s]) && texture->getDesc().mipLevels > 1;
+            // [Render] SpriteArrays: the slice rides in u; clamped to it (its rest repeats the piece's edges).
+            const bool spriteArray = s == 0 && texture && !m_groundArrays[0] &&
+                texture->getDesc().dimension == nvrhi::TextureDimension::Texture2DArray;
+            const DWORD addressU = spriteArray ? DWORD(D3DTADDRESS_CLAMP) : t[D3DTSS_ADDRESSU];
+            const DWORD addressV = spriteArray ? DWORD(D3DTADDRESS_CLAMP) : t[D3DTSS_ADDRESSV];
             const bool mips = spriteMips || (s < 2 && m_groundArrays[s] && m_groundMipAnisotropy > 0);
             if (s == 0)
             {
                 m_spriteMips0 = spriteMips;
+                m_spriteArray0 = spriteArray;
             }
-            stages.samplers[s] = Context::sampler(t[D3DTSS_ADDRESSU], t[D3DTSS_ADDRESSV], (mips && !spriteMips) || t[D3DTSS_MAGFILTER] != D3DTFG_POINT,
+            stages.samplers[s] = Context::sampler(addressU, addressV, (mips && !spriteMips) || t[D3DTSS_MAGFILTER] != D3DTFG_POINT,
                 mips || t[D3DTSS_MINFILTER] != D3DTFN_POINT, mips ? DWORD(D3DTFP_LINEAR) : t[D3DTSS_MIPFILTER],
                 t[D3DTSS_ADDRESSU] == D3DTADDRESS_BORDER || t[D3DTSS_ADDRESSV] == D3DTADDRESS_BORDER ? t[D3DTSS_BORDERCOLOR] : 0,
                 mips && !spriteMips ? static_cast<uint32_t>(m_groundMipAnisotropy) : 1u);

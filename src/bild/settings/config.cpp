@@ -301,6 +301,7 @@ void ConfigFile::load(const std::wstring& gameDir)
     Config::render.groundOnePass = readInt(ini, L"Render", L"GroundOnePass", Config::render.groundOnePass) != 0;
     Config::render.groundArrays = readInt(ini, L"Render", L"GroundArrays", Config::render.groundArrays) != 0;
     Config::render.spriteMips = readInt(ini, L"Render", L"SpriteMips", Config::render.spriteMips) != 0;
+    Config::render.spriteArrays = readInt(ini, L"Render", L"SpriteArrays", Config::render.spriteArrays) != 0;
     Config::render.groundMips = readInt(ini, L"Render", L"GroundMips", Config::render.groundMips) != 0;
     Config::render.groundAnisotropy = std::clamp(readInt(ini, L"Render", L"GroundAnisotropy", Config::render.groundAnisotropy), 1, 16);
     {

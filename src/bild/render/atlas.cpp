@@ -206,6 +206,10 @@ TextureAtlas::Entry* TextureAtlas::piece(IDirectDrawSurface7* texture, const Ent
     {
         return nullptr;
     }
+    if (sliceArrays() && (x1 - x0 > m_options.sliceSize || y1 - y0 > m_options.sliceSize))
+    {
+        return nullptr;     // larger than a slice: the draw goes the plain way
+    }
     const PieceKey key = {texture, static_cast<uint16_t>(x0), static_cast<uint16_t>(y0), static_cast<uint16_t>(x1),
         static_cast<uint16_t>(y1)};
     PieceLine& line = m_pieceCache[PieceHash()(key) % kPieceLines];
@@ -351,6 +355,34 @@ bool TextureAtlas::place(IDirectDrawSurface7* texture, Entry& e, uint32_t frame,
             return false;
         }
     }
+    if (!e.page && e.piece && sliceArrays())
+    {
+        int slice = 0;
+        Page* page = allocateSlice(e.format, frame, slice);
+        if (!page)
+        {
+            return false;
+        }
+        e.page = page;
+        e.slice = static_cast<uint16_t>(slice);
+        e.x = 0;
+        e.y = 0;
+        e.clampEdges = true;
+        page->sliceOwner[slice] = &e;
+        const float inv = 1.0f / static_cast<float>(page->size);
+        e.scaleU = e.width * inv;
+        e.scaleV = e.height * inv;
+        e.offsetU = 2.0f * slice;
+        e.offsetV = 0.0f;
+        e.checkedFrame = frame;
+        e.used = frame;
+        if (!upload(texture, e, false))
+        {
+            drop(e);
+            e.eligible = false;
+            return false;
+        }
+    }
     if (!e.page)
     {
         int x = 0, y = 0;
@@ -393,7 +425,7 @@ void TextureAtlas::beginFrame()
             LOG("Atlas: page {} lost, restore {:08x}", static_cast<void*>(page->surface), static_cast<uint32_t>(hr));
             resetPage(*page);
         }
-        else if (page->full && page->liveArea * 10 < page->usedArea * 6)
+        else if (!page->slices && page->full && page->liveArea * 10 < page->usedArea * 6)
         {
             // Textures the game unloaded left more than 40 % holes: start over, the ones in use come back as drawn.
             LOG("Atlas: emptying a {}x{} page ({}% in use, {} copies)", page->size, page->size,
@@ -577,6 +609,20 @@ void TextureAtlas::resetPage(Page& page)
         e->page = nullptr;
     }
     page.entries.clear();
+    if (page.slices)
+    {
+        m_generation += 1;
+        page.freeSlices.clear();
+        for (int s = page.slices - 1; s >= 0; --s)
+        {
+            if (Entry* owner = page.sliceOwner[s])
+            {
+                owner->page = nullptr;
+            }
+            page.sliceOwner[s] = nullptr;
+            page.freeSlices.push_back(s);
+        }
+    }
     page.shelves.clear();
     page.nextY = 0;
     page.usedArea = 0;
@@ -591,6 +637,16 @@ void TextureAtlas::drop(Entry& e)
         return;
     }
     m_generation += e.piece ? 1 : 0;
+    if (e.page->slices)
+    {
+        if (e.slice < e.page->sliceOwner.size() && e.page->sliceOwner[e.slice] == &e)
+        {
+            e.page->sliceOwner[e.slice] = nullptr;
+            e.page->freeSlices.push_back(e.slice);
+        }
+        e.page = nullptr;
+        return;
+    }
     auto& list = e.page->entries;
     auto it = std::find(list.begin(), list.end(), &e);
     if (it != list.end())
@@ -610,6 +666,17 @@ bool TextureAtlas::upload(IDirectDrawSurface7* texture, Entry& e, bool gutterOnl
     {
         DDrawRhi::Surface* page = DDrawRhi::Surface::from(e.page->surface);
         DDrawRhi::Surface* source = DDrawRhi::Surface::from(texture);
+        if (page && source && e.page->slices)
+        {
+            if (!page->writeSlice(*source, {e.srcX, e.srcY, LONG(e.srcX) + e.width, LONG(e.srcY) + e.height}, e.slice))
+            {
+                return false;
+            }
+            texture->GetUniquenessValue(&e.uniqueness);
+            ++m_uploads;
+            D3DStats::count(D3DStats::CAtlasUpload);
+            return true;
+        }
         if (page && source && (e.piece
                 ? page->copyWithGutter(*source, e.x, e.y, true, kPieceGutter, {e.srcX, e.srcY, LONG(e.srcX) + e.width, LONG(e.srcY) + e.height})
                 : page->copyWithGutter(*source, e.x, e.y, e.clampEdges)))
@@ -668,4 +735,129 @@ bool TextureAtlas::upload(IDirectDrawSurface7* texture, Entry& e, bool gutterOnl
     ++m_uploads;
     D3DStats::count(D3DStats::CAtlasUpload);
     return true;
+}
+
+IDirectDrawSurface7* TextureAtlas::createArray(int format, int slices)
+{
+    DDSURFACEDESC2 desc = {};
+    desc.dwSize = sizeof(desc);
+    desc.dwFlags = DDSD_CAPS | DDSD_WIDTH | DDSD_HEIGHT | DDSD_PIXELFORMAT;
+    desc.dwWidth = static_cast<DWORD>(m_options.sliceSize);
+    desc.dwHeight = static_cast<DWORD>(m_options.sliceSize);
+    desc.ddpfPixelFormat = m_formats[format];
+    desc.ddsCaps.dwCaps = DDSCAPS_TEXTURE | DDSCAPS_VIDEOMEMORY;
+    DDrawRhi::Surface::requestMips(static_cast<UINT>(m_options.pieceMips));
+    DDrawRhi::Surface::requestSlices(static_cast<UINT>(slices));
+    IDirectDrawSurface7* surface = nullptr;
+    const HRESULT hr = m_ddraw->CreateSurface(&desc, &surface, nullptr);
+    DDrawRhi::Surface::requestMips(0);
+    DDrawRhi::Surface::requestSlices(0);
+    const DDrawRhi::Surface* created = SUCCEEDED(hr) && surface ? DDrawRhi::Surface::from(surface) : nullptr;
+    if (!created || !created->isArray())
+    {
+        LOG("Atlas: creating {} sprite slices of {}x{} failed ({:08x})", slices, m_options.sliceSize, m_options.sliceSize,
+            static_cast<uint32_t>(hr));
+        if (surface)
+        {
+            surface->Release();
+        }
+        return nullptr;
+    }
+    return surface;
+}
+
+TextureAtlas::Page* TextureAtlas::allocateSlice(int format, uint32_t frame, int& slice)
+{
+    Page* page = nullptr;
+    for (auto& p : m_pages)
+    {
+        if (p->format == format && p->slices)
+        {
+            page = p.get();
+            break;
+        }
+    }
+    // As stored on the GPU (BGRA8) with the levels: a third more.
+    // 16-bit sheets' slices may be 16 bit (DDrawRhi::Surface), counted as 32 here.
+    const int64_t sliceBytes = int64_t(m_options.sliceSize) * m_options.sliceSize * 4 * 4 / 3;
+    if (!page)
+    {
+        IDirectDrawSurface7* surface = createArray(format, m_options.firstSlices);
+        if (!surface)
+        {
+            m_pageLimit[format] = 0;
+            return nullptr;
+        }
+        auto created = std::make_unique<Page>();
+        created->surface = surface;
+        created->format = format;
+        created->size = m_options.sliceSize;
+        created->mips = true;
+        created->slices = m_options.firstSlices;
+        created->sliceOwner.assign(created->slices, nullptr);
+        for (int s = created->slices - 1; s >= 0; --s)
+        {
+            created->freeSlices.push_back(s);
+        }
+        LOG("Atlas: {} sprite slices of {}x{} ({}, {} MB); {}", created->slices, created->size, created->size,
+            describeFormat(m_formats[format]), created->slices * sliceBytes >> 20, D3DStats::memorySummary());
+        m_pages.push_back(std::move(created));
+        page = m_pages.back().get();
+    }
+    if (page->freeSlices.empty() && page->slices < m_options.maxSlices)
+    {
+        // Twice as many slices, the ones there are copied over; the room it takes checked as for a page.
+        const int grown = std::min(page->slices * 2, m_options.maxSlices);
+        constexpr int64_t kReserve = int64_t(384) << 20;
+        if (int64_t(D3DStats::freeAddressSpace()) - grown * sliceBytes >= kReserve)
+        {
+            if (IDirectDrawSurface7* surface = createArray(format, grown))
+            {
+                DDrawRhi::Surface* to = DDrawRhi::Surface::from(surface);
+                DDrawRhi::Surface* from = DDrawRhi::Surface::from(page->surface);
+                m_beforeModify(m_context);
+                if (to && from && to->copySlices(*from, static_cast<UINT>(page->slices)))
+                {
+                    page->surface->Release();
+                    page->surface = surface;
+                    page->sliceOwner.resize(grown, nullptr);
+                    for (int s = grown - 1; s >= page->slices; --s)
+                    {
+                        page->freeSlices.push_back(s);
+                    }
+                    page->slices = grown;
+                    ++m_generation;     // the batcher's placements name the old array
+                    LOG("Atlas: sprite slices grown to {} ({} MB); {}", grown, grown * sliceBytes >> 20, D3DStats::memorySummary());
+                }
+                else
+                {
+                    surface->Release();
+                }
+            }
+        }
+    }
+    if (page->freeSlices.empty())
+    {
+        // The least recently used slice not drawn this frame.
+        Entry* oldest = nullptr;
+        for (Entry* owner : page->sliceOwner)
+        {
+            if (owner && owner->used != frame && (!oldest || owner->used < oldest->used))
+            {
+                oldest = owner;
+            }
+        }
+        if (!oldest)
+        {
+            page->full = true;
+            return nullptr;
+        }
+        m_beforeModify(m_context);
+        drop(*oldest);
+        D3DStats::count(D3DStats::CAtlasReset);
+    }
+    slice = page->freeSlices.back();
+    page->freeSlices.pop_back();
+    page->lastUse = frame;
+    return page;
 }
