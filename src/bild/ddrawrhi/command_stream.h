@@ -73,6 +73,7 @@ namespace DDrawRhi::Context
     struct Stream
     {
         Bytes bytes;                                                // the calls, back to back
+        std::vector<std::unique_ptr<uint8_t[]>> blobs;              // larger data of writes, one allocation each
         std::vector<nvrhi::RefCountPtr<nvrhi::IResource>> holds;    // keeps what the calls name alive until replayed
         const nvrhi::IResource* recent[8] = {};                     // the last distinct resources held (draws repeat them)
         uint32_t recentNext = 0;
