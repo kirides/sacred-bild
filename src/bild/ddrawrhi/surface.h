@@ -115,7 +115,8 @@ namespace DDrawRhi
         // memory texture at (x, y) with a one-pixel gutter around it (the opposite edge, or with clampEdges the same edge),
         // in one upload and one copy instead of nine Blts. False if the formats or kinds don't allow it.
         // `gutter` texels wide (SpriteMips: 4); a texture with mips gets its levels of the cell made again.
-        bool copyWithGutter(Surface& src, LONG x, LONG y, bool clampEdges, UINT gutter = 1);
+        // `part` (right > 0): only that rectangle of `src` (TextureAtlas pieces).
+        bool copyWithGutter(Surface& src, LONG x, LONG y, bool clampEdges, UINT gutter = 1, RECT part = {});
         // [Render] SpriteMips: the next texture created on this thread gets `levels` mip levels (made from level 0 on
         // the GPU, Context::mipDown).
         static void requestMips(UINT levels);

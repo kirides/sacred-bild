@@ -1220,10 +1220,20 @@ namespace DDrawRhi
         t_requestedMips = levels;
     }
 
-    bool Surface::copyWithGutter(Surface& src, LONG x, LONG y, bool clampEdges, UINT g)
+    bool Surface::copyWithGutter(Surface& src, LONG x, LONG y, bool clampEdges, UINT g, RECT part)
     {
         const bool alphaKnown = m_alpha.gen != 0 || m_alpha.bits.empty();
-        const UINT w = src.width(), h = src.height();
+        if (part.right <= 0)
+        {
+            part = {0, 0, static_cast<LONG>(src.width()), static_cast<LONG>(src.height())};
+        }
+        if (part.left < 0 || part.top < 0 || part.right > static_cast<LONG>(src.width()) || part.bottom > static_cast<LONG>(src.height()) ||
+            part.right <= part.left || part.bottom <= part.top)
+        {
+            return false;
+        }
+        const UINT sx = static_cast<UINT>(part.left), sy = static_cast<UINT>(part.top);
+        const UINT w = static_cast<UINT>(part.right - part.left), h = static_cast<UINT>(part.bottom - part.top);
         // With mips the cell is a multiple of 4 (TextureAtlas): the right and bottom gutters fill it up, so no texel a
         // level reads is left from before.
         const bool mips = m_gpu && m_gpu->getDesc().mipLevels > 1;
@@ -1279,8 +1289,8 @@ namespace DDrawRhi
                 for (const Band& c : cols)
                 {
                     nvrhi::TextureSlice from;
-                    from.x = static_cast<uint32_t>(c.from);
-                    from.y = static_cast<uint32_t>(r.from);
+                    from.x = static_cast<uint32_t>(c.from) + sx;
+                    from.y = static_cast<uint32_t>(r.from) + sy;
                     from.width = static_cast<uint32_t>(c.size);
                     from.height = static_cast<uint32_t>(r.size);
                     nvrhi::TextureSlice to = from;
@@ -1304,10 +1314,10 @@ namespace DDrawRhi
                 m_alpha.gen = 1;    // known while the rows go in
                 for (UINT row = 0; row < h; ++row)
                 {
-                    const uint64_t* in = src.m_alpha.bits.data() + size_t(row) * src.m_alpha.words;
+                    const uint64_t* in = src.m_alpha.bits.data() + size_t(row + sy) * src.m_alpha.words;
                     for (UINT col = 0; col < w; ++col)
                     {
-                        rowBgra[col * 4 + 3] = (in[col >> 6] >> (col & 63)) & 1 ? 0xFF : 0;
+                        rowBgra[col * 4 + 3] = (in[(col + sx) >> 6] >> ((col + sx) & 63)) & 1 ? 0xFF : 0;
                     }
                     alphaFrom(rowBgra.data(), 0, static_cast<UINT>(x), static_cast<UINT>(y) + row, w, 1, true);
                 }
@@ -1319,7 +1329,8 @@ namespace DDrawRhi
         pixels.resize(size_t(gw) * gh);
         {
             std::scoped_lock srcLock(src.m_lock);
-            if (!toBgra8(m_format, m_desc.ddpfPixelFormat, src.m_cpu.data(), static_cast<int>(src.m_cpuPitch), w, h,
+            const size_t at = size_t(sy) * src.m_cpuPitch + size_t(sx) * (m_desc.ddpfPixelFormat.dwRGBBitCount / 8);
+            if (!toBgra8(m_format, m_desc.ddpfPixelFormat, src.m_cpu.data() + at, static_cast<int>(src.m_cpuPitch), w, h,
                     reinterpret_cast<uint8_t*>(pixels.data() + size_t(g) * gw + g), gw * 4))
             {
                 return false;

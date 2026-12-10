@@ -18,6 +18,8 @@
 class TextureAtlas
 {
 public:
+    struct Entry;
+
     struct Page
     {
         struct Shelf
@@ -31,7 +33,8 @@ public:
         std::vector<Shelf> shelves;
         int nextY = 0;
         uint32_t lastUse = 0;
-        std::vector<IDirectDrawSurface7*> textures;     // textures with a copy on this page
+        std::vector<Entry*> entries;             // copies on this page
+        bool mips = false;                              // SpriteMips: pieces' pages, with levels
         int64_t usedArea = 0;       // texels handed out since the last reset
         int64_t liveArea = 0;       // of those, texels still holding a copy (destroyed textures leave holes)
         bool full = false;          // an allocation did not fit
@@ -51,7 +54,16 @@ public:
         uint8_t changes = 0;        // content changes seen; frequently changing textures are not copied
         bool clampEdges = false;    // gutter repeats the edges (clamp/mirror) instead of wrapping
         uint8_t edgeSwitches = 0;   // gutter refills for another addressing mode
+        // SpriteMips: a piece of the texture (width x height at srcX, srcY) with a cell of its own on a page with mip
+        // levels, a gutter of kPieceGutter repeating its edges, the cell on a grid of 4.
+        bool piece = false;
+        uint16_t srcX = 0, srcY = 0;
+        // On a texture's own entry: its uniqueness value as its pieces last saw it, checked once a frame for all.
+        uint32_t pieceFrame = 0;
+        DWORD pieceUniqueness = 0;
+        bool piecesChanged = false;
     };
+    static constexpr int kPieceGutter = 4;
 
     // Runs before a page region that pending draws may still use is overwritten.
     using BeforeModifyFn = void (*)(void* context);
@@ -62,10 +74,8 @@ public:
         int pageSize = 8192;        // halved (down to 1024) when the device refuses a page
         int maxPagesPerFormat = 2;
         int maxTextureSize = 512;
-        // [Render] SpriteMips (NVRHI): a gutter this wide and cells on a grid of 4, so the pages' `mips` levels (made
-        // from level 0) don't read across into the neighbours. 0 mips: none.
-        int gutter = 1;
-        int mips = 0;
+        // [Render] SpriteMips (NVRHI): pieces (piece()) go to pages with this many levels; 0: no pieces.
+        int pieceMips = 0;
     };
 
     TextureAtlas(IDirectDraw7* ddraw, const Options& options, BeforeModifyFn beforeModify, void* context);
@@ -80,6 +90,13 @@ public:
 
     // Registers the texture on first use. The entry stays valid until the texture is destroyed and drained.
     Entry& entry(IDirectDrawSurface7* texture);
+    // SpriteMips: the piece [x0, x1) x [y0, y1) of a texture (its entry `base`), registered on first use; null if pieces
+    // are off or the texture can't have copies. Placed with place() like a texture; valid until the texture is drained.
+    Entry* piece(IDirectDrawSurface7* texture, const Entry& base, int x0, int y0, int x1, int y1);
+    bool pieces() const { return m_options.pieceMips > 1 && m_options.copies; }
+    // Changes whenever a piece's copy may have moved or gone (its page emptied, it dropped, it erased): cached
+    // placements of pieces are stale.
+    uint32_t generation() const { return m_generation; }
 
     // Makes sure the texture has an up-to-date copy in a page whose gutter suits the addressing mode (wrap, or
     // clamp/mirror with `clampEdges`); false if it can't have one now.
@@ -96,11 +113,11 @@ private:
     int cellWidth(const Entry& e) const;
     int cellHeight(const Entry& e) const;
     int formatIndex(const DDPIXELFORMAT& pf);
-    Page* allocate(int format, int w, int h, uint32_t frame, int& x, int& y);
+    Page* allocate(int format, bool mips, int w, int h, uint32_t frame, int& x, int& y);
     bool fit(Page& page, int w, int h, int& x, int& y);
-    Page* createPage(int format);
+    Page* createPage(int format, bool mips);
     void resetPage(Page& page);
-    void drop(IDirectDrawSurface7* texture, Entry& entry);
+    void drop(Entry& entry);
     bool upload(IDirectDrawSurface7* texture, Entry& entry, bool gutterOnly);
 
     IDirectDraw7* m_ddraw;
@@ -113,6 +130,32 @@ private:
     std::vector<int> m_pageLimit;   // per format; lowered when page creation fails
     std::vector<std::unique_ptr<Page>> m_pages;
     std::unordered_map<IDirectDrawSurface7*, Entry> m_entries;
+    uint32_t m_generation = 1;
+    struct PieceKey
+    {
+        IDirectDrawSurface7* texture;
+        uint16_t x0, y0, x1, y1;
+        bool operator==(const PieceKey&) const = default;
+    };
+    struct PieceHash
+    {
+        size_t operator()(const PieceKey& k) const
+        {
+            uint32_t h = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(k.texture) >> 4) * 0x9E3779B1u;
+            h ^= (uint32_t(k.x0) | uint32_t(k.y0) << 16) * 0x85EBCA77u;
+            h ^= (uint32_t(k.x1) | uint32_t(k.y1) << 16) * 0xC2B2AE3Du;
+            return h ^ (h >> 15);
+        }
+    };
+    std::unordered_map<PieceKey, Entry, PieceHash> m_pieces;
+    // Direct-mapped lookup cache in front of m_pieces (cleared when pieces are erased).
+    struct PieceLine
+    {
+        PieceKey key{};
+        Entry* entry = nullptr;
+    };
+    static constexpr size_t kPieceLines = 16384;
+    std::unique_ptr<PieceLine[]> m_pieceCache = std::make_unique<PieceLine[]>(kPieceLines);
 
     // Direct-mapped lookup cache in front of m_entries (entry addresses are stable until erased).
     struct CacheLine

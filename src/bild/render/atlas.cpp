@@ -154,7 +154,25 @@ void TextureAtlas::drain(std::vector<IDirectDrawSurface7*>& destroyed)
         {
             continue;   // never registered here, or an older tracker of a surface registered again
         }
-        drop(texture, it->second);
+        drop(it->second);
+        for (auto p = m_pieces.begin(); p != m_pieces.end();)
+        {
+            if (p->first.texture == texture)
+            {
+                drop(p->second);
+                ++m_generation;     // a new texture at the same address mustn't find these placements
+                PieceLine& line = m_pieceCache[PieceHash()(p->first) % kPieceLines];
+                if (line.entry == &p->second)
+                {
+                    line = {};
+                }
+                p = m_pieces.erase(p);
+            }
+            else
+            {
+                ++p;
+            }
+        }
         CacheLine& line = m_cache[(reinterpret_cast<uintptr_t>(texture) >> 4) % kCacheLines];
         if (line.texture == texture)
         {
@@ -179,6 +197,38 @@ TextureAtlas::Entry& TextureAtlas::entry(IDirectDrawSurface7* texture)
     }
     line = {texture, &it->second};
     return it->second;
+}
+
+TextureAtlas::Entry* TextureAtlas::piece(IDirectDrawSurface7* texture, const Entry& base, int x0, int y0, int x1, int y1)
+{
+    if (!pieces() || !base.eligible || !base.trackerId || x0 < 0 || y0 < 0 || x1 > base.width || y1 > base.height ||
+        x1 <= x0 || y1 <= y0)
+    {
+        return nullptr;
+    }
+    const PieceKey key = {texture, static_cast<uint16_t>(x0), static_cast<uint16_t>(y0), static_cast<uint16_t>(x1),
+        static_cast<uint16_t>(y1)};
+    PieceLine& line = m_pieceCache[PieceHash()(key) % kPieceLines];
+    if (line.entry && line.key == key)
+    {
+        return line.entry;
+    }
+    auto [it, inserted] = m_pieces.try_emplace(key);
+    line = {key, &it->second};
+    Entry& e = it->second;
+    if (inserted)
+    {
+        e.trackerId = base.trackerId;
+        e.eligible = true;
+        e.format = base.format;
+        e.width = static_cast<uint16_t>(x1 - x0);
+        e.height = static_cast<uint16_t>(y1 - y0);
+        e.piece = true;
+        e.srcX = static_cast<uint16_t>(x0);
+        e.srcY = static_cast<uint16_t>(y0);
+        e.clampEdges = true;
+    }
+    return &e;
 }
 
 void TextureAtlas::describe(IDirectDrawSurface7* texture, Entry& e)
@@ -279,7 +329,7 @@ bool TextureAtlas::place(IDirectDrawSurface7* texture, Entry& e, uint32_t frame,
             m_beforeModify(m_context);
             if (++e.changes > kMaxChanges || !upload(texture, e, false))
             {
-                drop(texture, e);
+                drop(e);
                 e.eligible = false;
                 return false;
             }
@@ -296,7 +346,7 @@ bool TextureAtlas::place(IDirectDrawSurface7* texture, Entry& e, uint32_t frame,
         e.clampEdges = clampEdges;
         if (!upload(texture, e, true))
         {
-            drop(texture, e);
+            drop(e);
             e.eligible = false;
             return false;
         }
@@ -304,16 +354,17 @@ bool TextureAtlas::place(IDirectDrawSurface7* texture, Entry& e, uint32_t frame,
     if (!e.page)
     {
         int x = 0, y = 0;
-        Page* page = allocate(e.format, cellWidth(e), cellHeight(e), frame, x, y);
+        Page* page = allocate(e.format, e.piece, cellWidth(e), cellHeight(e), frame, x, y);
         if (!page)
         {
             return false;
         }
         e.page = page;
-        e.x = static_cast<uint16_t>(x + m_options.gutter);
-        e.y = static_cast<uint16_t>(y + m_options.gutter);
+        const int gutter = e.piece ? kPieceGutter : 1;
+        e.x = static_cast<uint16_t>(x + gutter);
+        e.y = static_cast<uint16_t>(y + gutter);
         e.clampEdges = clampEdges;
-        page->textures.push_back(texture);
+        page->entries.push_back(&e);
         page->liveArea += int64_t(cellWidth(e)) * cellHeight(e);
         const float inv = 1.0f / static_cast<float>(page->size);
         e.scaleU = e.width * inv;
@@ -323,7 +374,7 @@ bool TextureAtlas::place(IDirectDrawSurface7* texture, Entry& e, uint32_t frame,
         e.checkedFrame = frame;
         if (!upload(texture, e, false))
         {
-            drop(texture, e);
+            drop(e);
             e.eligible = false;
             return false;
         }
@@ -346,7 +397,7 @@ void TextureAtlas::beginFrame()
         {
             // Textures the game unloaded left more than 40 % holes: start over, the ones in use come back as drawn.
             LOG("Atlas: emptying a {}x{} page ({}% in use, {} copies)", page->size, page->size,
-                page->liveArea * 100 / std::max<int64_t>(page->usedArea, 1), page->textures.size());
+                page->liveArea * 100 / std::max<int64_t>(page->usedArea, 1), page->entries.size());
             resetPage(*page);
             D3DStats::count(D3DStats::CAtlasReset);
         }
@@ -355,23 +406,21 @@ void TextureAtlas::beginFrame()
 
 int TextureAtlas::cellWidth(const Entry& e) const
 {
-    const int w = e.width + 2 * m_options.gutter;
-    return m_options.mips > 1 ? (w + 3) & ~3 : w;
+    return e.piece ? (e.width + 2 * kPieceGutter + 3) & ~3 : e.width + 2;
 }
 
 int TextureAtlas::cellHeight(const Entry& e) const
 {
-    const int h = e.height + 2 * m_options.gutter;
-    return m_options.mips > 1 ? (h + 3) & ~3 : h;
+    return e.piece ? (e.height + 2 * kPieceGutter + 3) & ~3 : e.height + 2;
 }
 
-TextureAtlas::Page* TextureAtlas::allocate(int format, int w, int h, uint32_t frame, int& x, int& y)
+TextureAtlas::Page* TextureAtlas::allocate(int format, bool mips, int w, int h, uint32_t frame, int& x, int& y)
 {
     Page* lru = nullptr;
     int pages = 0;
     for (auto& page : m_pages)
     {
-        if (page->format != format)
+        if (page->format != format || page->mips != mips)
         {
             continue;
         }
@@ -388,7 +437,7 @@ TextureAtlas::Page* TextureAtlas::allocate(int format, int w, int h, uint32_t fr
     }
     if (pages < m_pageLimit[format])
     {
-        if (Page* page = createPage(format))
+        if (Page* page = createPage(format, mips))
         {
             return fit(*page, w, h, x, y) ? page : nullptr;
         }
@@ -447,16 +496,17 @@ bool TextureAtlas::fit(Page& page, int w, int h, int& x, int& y)
     return true;
 }
 
-TextureAtlas::Page* TextureAtlas::createPage(int format)
+TextureAtlas::Page* TextureAtlas::createPage(int format, bool mips)
 {
     int pages = 0;
     for (auto& page : m_pages)
     {
-        pages += page->format == format;
+        pages += page->format == format && page->mips == mips;
     }
     // At most 128 MB per page (8192 texels at 16 bpp, 4096 at 32 bpp): the game has a 2 GB address space.
     int size = m_options.pageSize;
-    const int64_t bytesPerTexel = m_formats[format].dwRGBBitCount / 8;
+    // Pieces' pages (SpriteMips) are 32 bpp on the GPU with a third more for the levels.
+    const int64_t bytesPerTexel = mips ? 6 : m_formats[format].dwRGBBitCount / 8;
     while (size > 1024 && int64_t(size) * size * bytesPerTexel > (int64_t(128) << 20))
     {
         size /= 2;
@@ -471,9 +521,9 @@ TextureAtlas::Page* TextureAtlas::createPage(int format)
         desc.dwHeight = static_cast<DWORD>(size);
         desc.ddpfPixelFormat = m_formats[format];
         desc.ddsCaps.dwCaps = DDSCAPS_TEXTURE | DDSCAPS_VIDEOMEMORY;
-        if (m_options.mips > 1 && Config::ddraw.nvrhi)
+        if (mips)
         {
-            DDrawRhi::Surface::requestMips(static_cast<UINT>(m_options.mips));
+            DDrawRhi::Surface::requestMips(static_cast<UINT>(m_options.pieceMips));
         }
         const HRESULT hr = m_ddraw->CreateSurface(&desc, &surface, nullptr);
         DDrawRhi::Surface::requestMips(0);
@@ -496,6 +546,7 @@ TextureAtlas::Page* TextureAtlas::createPage(int format)
     page->surface = surface;
     page->format = format;
     page->size = size;
+    page->mips = mips;
     LOG("Atlas: page {} ({}x{} {}), {} in total; {}", pages + 1, page->size, page->size,
         describeFormat(m_formats[format]), m_pages.size() + 1, D3DStats::memorySummary());
     m_pages.push_back(std::move(page));
@@ -504,15 +555,12 @@ TextureAtlas::Page* TextureAtlas::createPage(int format)
 
 void TextureAtlas::resetPage(Page& page)
 {
-    for (IDirectDrawSurface7* texture : page.textures)
+    m_generation += page.mips ? 1 : 0;
+    for (Entry* e : page.entries)
     {
-        auto it = m_entries.find(texture);
-        if (it != m_entries.end())
-        {
-            it->second.page = nullptr;
-        }
+        e->page = nullptr;
     }
-    page.textures.clear();
+    page.entries.clear();
     page.shelves.clear();
     page.nextY = 0;
     page.usedArea = 0;
@@ -520,14 +568,15 @@ void TextureAtlas::resetPage(Page& page)
     page.full = false;
 }
 
-void TextureAtlas::drop(IDirectDrawSurface7* texture, Entry& e)
+void TextureAtlas::drop(Entry& e)
 {
     if (!e.page)
     {
         return;
     }
-    auto& list = e.page->textures;
-    auto it = std::find(list.begin(), list.end(), texture);
+    m_generation += e.piece ? 1 : 0;
+    auto& list = e.page->entries;
+    auto it = std::find(list.begin(), list.end(), &e);
     if (it != list.end())
     {
         *it = list.back();
@@ -540,12 +589,14 @@ void TextureAtlas::drop(IDirectDrawSurface7* texture, Entry& e)
 bool TextureAtlas::upload(IDirectDrawSurface7* texture, Entry& e, bool gutterOnly)
 {
     D3DStats::Scope timer{D3DStats::TAtlasUpload};
-    // NVRHI: texture and gutter in one upload and one copy. A wider gutter (SpriteMips) only this way.
-    if ((!gutterOnly || m_options.gutter > 1) && Config::ddraw.nvrhi)
+    // NVRHI: texture and gutter in one upload and one copy. Pieces (SpriteMips) only this way.
+    if ((!gutterOnly || e.piece) && Config::ddraw.nvrhi)
     {
         DDrawRhi::Surface* page = DDrawRhi::Surface::from(e.page->surface);
         DDrawRhi::Surface* source = DDrawRhi::Surface::from(texture);
-        if (page && source && page->copyWithGutter(*source, e.x, e.y, e.clampEdges, static_cast<UINT>(m_options.gutter)))
+        if (page && source && (e.piece
+                ? page->copyWithGutter(*source, e.x, e.y, true, kPieceGutter, {e.srcX, e.srcY, LONG(e.srcX) + e.width, LONG(e.srcY) + e.height})
+                : page->copyWithGutter(*source, e.x, e.y, e.clampEdges)))
         {
             texture->GetUniquenessValue(&e.uniqueness);
             ++m_uploads;
@@ -553,7 +604,7 @@ bool TextureAtlas::upload(IDirectDrawSurface7* texture, Entry& e, bool gutterOnl
             return true;
         }
     }
-    if (m_options.gutter > 1)
+    if (e.piece)
     {
         return false;
     }
