@@ -4,6 +4,8 @@
 #include <cmath>
 #include <cstring>
 #include <execution>
+#include <immintrin.h>
+#include <windows.h>
 #include <numeric>
 #include <vector>
 
@@ -244,10 +246,62 @@ namespace DDrawRhi::Bc
         }
     }
 
+    namespace
+    {
+        // Eight texels a step: stops at the first alpha that is neither 0 nor 255, else notes any 0.
+        Alpha classifyAvx2(const uint8_t* bgra, uint32_t texels, uint32_t& done)
+        {
+            const __m256i mask = _mm256_set1_epi32(int(0xFF000000u));
+            __m256i not255 = _mm256_setzero_si256();
+            uint32_t i = 0;
+            for (; i + 8 <= texels; i += 8)
+            {
+                const __m256i a = _mm256_and_si256(_mm256_loadu_si256(reinterpret_cast<const __m256i*>(bgra + size_t(i) * 4)), mask);
+                const __m256i full = _mm256_cmpeq_epi32(a, mask), none = _mm256_cmpeq_epi32(a, _mm256_setzero_si256());
+                if (_mm256_movemask_epi8(_mm256_or_si256(full, none)) != -1)
+                {
+                    done = texels;
+                    return Alpha::Graded;
+                }
+                not255 = _mm256_or_si256(not255, none);
+            }
+            done = i;
+            return _mm256_testz_si256(not255, not255) ? Alpha::Opaque : Alpha::Binary;
+        }
+
+        Alpha classifySse2(const uint8_t* bgra, uint32_t texels, uint32_t& done)
+        {
+            const __m128i mask = _mm_set1_epi32(int(0xFF000000u));
+            __m128i not255 = _mm_setzero_si128();
+            uint32_t i = 0;
+            for (; i + 4 <= texels; i += 4)
+            {
+                const __m128i a = _mm_and_si128(_mm_loadu_si128(reinterpret_cast<const __m128i*>(bgra + size_t(i) * 4)), mask);
+                const __m128i full = _mm_cmpeq_epi32(a, mask), none = _mm_cmpeq_epi32(a, _mm_setzero_si128());
+                if (_mm_movemask_epi8(_mm_or_si128(full, none)) != 0xFFFF)
+                {
+                    done = texels;
+                    return Alpha::Graded;
+                }
+                not255 = _mm_or_si128(not255, none);
+            }
+            done = i;
+            return _mm_movemask_epi8(not255) ? Alpha::Binary : Alpha::Opaque;
+        }
+
+        const bool g_avx2 = IsProcessorFeaturePresent(PF_AVX2_INSTRUCTIONS_AVAILABLE) != FALSE;
+    }
+
     Alpha classify(const uint8_t* bgra, uint32_t texels)
     {
-        Alpha a = Alpha::Opaque;
-        for (uint32_t i = 0; i < texels; ++i)
+        // Eight texels at a time with AVX2, else four with SSE2; the tail one by one.
+        uint32_t i = 0;
+        Alpha a = g_avx2 ? classifyAvx2(bgra, texels, i) : classifySse2(bgra, texels, i);
+        if (a == Alpha::Graded)
+        {
+            return a;
+        }
+        for (; i < texels; ++i)
         {
             const uint8_t v = bgra[i * 4 + 3];
             if (v != 255)
