@@ -30,6 +30,39 @@ namespace
         return false;
     }
 
+    // The window an edit control belongs to: the game keeps edit controls as members of their window object (the
+    // savegame screen's name boxes have no parent link), so it is the window or menu screen that starts last before
+    // the control, within kOwnerSpan bytes. nullptr if none does. (Sacred Gear does the same, ui.cpp editableInOwner.)
+    const cUI_Control2* owner(cUI_Manager* m, const cUI_Control2* control)
+    {
+        constexpr uintptr_t kOwnerSpan = 0x20000;
+        const auto at = reinterpret_cast<uintptr_t>(control);
+        const cUI_Control2* best = nullptr;
+        const auto consider = [&](const cUI_Control2* w)
+        {
+            const auto start = reinterpret_cast<uintptr_t>(w);
+            if (w && start <= at && at - start < kOwnerSpan && w > best)
+            {
+                best = w;
+            }
+        };
+        if (m->flags & cUI_Manager::windowsCreated)
+        {
+            for (int i = 0; i < static_cast<int>(W::count); ++i)
+            {
+                consider(m->window(static_cast<W>(i)));
+            }
+        }
+        if (m->flags & cUI_Manager::menusCreated)
+        {
+            for (int i = 0; i < cUI_Manager::menuCount; ++i)
+            {
+                consider(m->menus[i]);
+            }
+        }
+        return best;
+    }
+
     constexpr const char* kNames[] = {
         "taskbar", "inventory", "equipment", "blacksmith", "merchant", "megamap", "overviewMap", "minimap", "stats",
         "console", "questbook", "savegame", "escapeMenu", "purchase", "master", "options", "chest", "horse",
@@ -149,9 +182,23 @@ cUI_EscMenu* UiState::escapeMenu()
 
 cUI_Control2* UiState::focus()
 {
-    const cUI_Manager* m = manager();
+    cUI_Manager* m = manager();
     cUI_Control2* control = m ? m->focus : nullptr;
-    return control && (control->flags & cUI_Control2::focusFlag) ? control : nullptr;
+    if (!control || !(control->flags & cUI_Control2::focusFlag))
+    {
+        return nullptr;
+    }
+    // The game leaves the focus on a text box of a window that was closed (the savegame window's name box, still
+    // focused in the game after a load): nobody types there.
+    for (const cUI_Control2* c = control; c; c = c->parent)
+    {
+        if (!visible(c))
+        {
+            return nullptr;
+        }
+    }
+    const cUI_Control2* window = owner(m, control);
+    return !window || visible(window) ? control : nullptr;
 }
 
 bool UiState::typing()
