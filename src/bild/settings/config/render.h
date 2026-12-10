@@ -101,7 +101,7 @@ namespace Config
         bool groundArrays = true;
         bool groundMips = true;
         int groundAnisotropy = 4;
-        bool spriteMips = true;
+        bool spriteMips = false;
         // Filtering of the game world's textures: 0 the game's own point sampling, 1 sharp bilinear (crisp texels, soft
         // edges; Direct3D 9 backend, point sampling elsewhere), 2 bilinear (smoother when zoomed in). The interface
         // follows [UI] LinearFilter.

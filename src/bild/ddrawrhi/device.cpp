@@ -1172,11 +1172,11 @@ namespace DDrawRhi
             stages.textures[s] = texture ? texture : Context::whiteTexture();
             const DWORD* t = m_tss[s];
             // GroundMips: the ground's sheet arrays are sampled through their mips (the game asks for none: it has none).
-            // SpriteMips: the batcher's atlas pages have levels too; in the world they're used (zoomed out; zoomed in
+            // SpriteMips: the batcher's atlas pages have levels too; in the world view they're used (zoomed out; zoomed in
             // level 0 is the one picked anyway), elsewhere (UI) not.
-            const bool spriteMips = m_inWorld && texture && !(s < 2 && m_groundArrays[s]) && texture->getDesc().mipLevels > 1;
+            const bool spriteMips = (m_inWorld || m_worldView) && texture && !(s < 2 && m_groundArrays[s]) && texture->getDesc().mipLevels > 1;
             const bool mips = spriteMips || (s < 2 && m_groundArrays[s] && m_groundMipAnisotropy > 0);
-            stages.samplers[s] = Context::sampler(t[D3DTSS_ADDRESSU], t[D3DTSS_ADDRESSV], mips || t[D3DTSS_MAGFILTER] != D3DTFG_POINT,
+            stages.samplers[s] = Context::sampler(t[D3DTSS_ADDRESSU], t[D3DTSS_ADDRESSV], (mips && !spriteMips) || t[D3DTSS_MAGFILTER] != D3DTFG_POINT,
                 mips || t[D3DTSS_MINFILTER] != D3DTFN_POINT, mips ? DWORD(D3DTFP_LINEAR) : t[D3DTSS_MIPFILTER],
                 t[D3DTSS_ADDRESSU] == D3DTADDRESS_BORDER || t[D3DTSS_ADDRESSV] == D3DTADDRESS_BORDER ? t[D3DTSS_BORDERCOLOR] : 0,
                 mips && !spriteMips ? static_cast<uint32_t>(m_groundMipAnisotropy) : 1u);

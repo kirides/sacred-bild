@@ -1224,17 +1224,22 @@ namespace DDrawRhi
     {
         const bool alphaKnown = m_alpha.gen != 0 || m_alpha.bits.empty();
         const UINT w = src.width(), h = src.height();
+        // With mips the cell is a multiple of 4 (TextureAtlas): the right and bottom gutters fill it up, so no texel a
+        // level reads is left from before.
+        const bool mips = m_gpu && m_gpu->getDesc().mipLevels > 1;
+        const UINT gr = mips ? g + (4 - (2 * g + w) % 4) % 4 : g;
+        const UINT gb = mips ? g + (4 - (2 * g + h) % 4) % 4 : g;
         if (m_kind != Kind::Texture || !m_cpu.empty() || !m_gpu || src.m_kind != Kind::Texture || g < 1 ||
             (src.m_cpu.empty() && !src.m_stream) || src.m_format != m_format || DDrawRhi::gpuFormat(m_format) != nvrhi::Format::BGRA8_UNORM ||
             x < static_cast<LONG>(g) || y < static_cast<LONG>(g) ||
-            static_cast<UINT>(x) + w + g > width() || static_cast<UINT>(y) + h + g > height() || !w || !h)
+            static_cast<UINT>(x) + w + gr > width() || static_cast<UINT>(y) + h + gb > height() || !w || !h)
         {
             return false;
         }
         // The gutter's source column/row for a cell column/row (-g .. w + g - 1): the opposite edge (wrap) or the same.
         auto srcCol = [&](int c) { return clampEdges ? std::clamp(c, 0, int(w) - 1) : ((c % int(w)) + int(w)) % int(w); };
         auto srcRow = [&](int r) { return clampEdges ? std::clamp(r, 0, int(h) - 1) : ((r % int(h)) + int(h)) % int(h); };
-        const RECT cell = {x - static_cast<LONG>(g), y - static_cast<LONG>(g), x + static_cast<LONG>(w + g), y + static_cast<LONG>(h + g)};
+        const RECT cell = {x - static_cast<LONG>(g), y - static_cast<LONG>(g), x + static_cast<LONG>(w + gr), y + static_cast<LONG>(h + gb)};
         if (src.m_stream)
         {
             // A streamed source has only its GPU texture: texture and gutter copied from there.
@@ -1252,12 +1257,21 @@ namespace DDrawRhi
             std::vector<Band> cols, rows;
             cols.push_back({0, 0, int(w)});
             rows.push_back({0, 0, int(h)});
-            for (int k = 1; k <= int(g); ++k)
+            for (int k = 1; k <= int(std::max(gr, gb)); ++k)
             {
-                cols.push_back({-k, srcCol(-k), 1});
-                cols.push_back({int(w) - 1 + k, srcCol(int(w) - 1 + k), 1});
-                rows.push_back({-k, srcRow(-k), 1});
-                rows.push_back({int(h) - 1 + k, srcRow(int(h) - 1 + k), 1});
+                if (k <= int(g))
+                {
+                    cols.push_back({-k, srcCol(-k), 1});
+                    rows.push_back({-k, srcRow(-k), 1});
+                }
+                if (k <= int(gr))
+                {
+                    cols.push_back({int(w) - 1 + k, srcCol(int(w) - 1 + k), 1});
+                }
+                if (k <= int(gb))
+                {
+                    rows.push_back({int(h) - 1 + k, srcRow(int(h) - 1 + k), 1});
+                }
             }
             Context::Cmd* cmd = Context::commands();
             for (const Band& r : rows)
@@ -1300,7 +1314,7 @@ namespace DDrawRhi
             }
             return true;
         }
-        const UINT gw = w + 2 * g, gh = h + 2 * g;
+        const UINT gw = w + g + gr, gh = h + g + gb;
         thread_local std::vector<uint32_t> pixels;
         pixels.resize(size_t(gw) * gh);
         {
@@ -1318,12 +1332,18 @@ namespace DDrawRhi
             for (int k = 1; k <= int(g); ++k)
             {
                 line[g - k] = line[g + srcCol(-k)];
+            }
+            for (int k = 1; k <= int(gr); ++k)
+            {
                 line[g + w - 1 + k] = line[g + srcCol(int(w) - 1 + k)];
             }
         }
         for (int k = 1; k <= int(g); ++k)
         {
             std::memcpy(pixels.data() + size_t(g - k) * gw, pixels.data() + size_t(g + srcRow(-k)) * gw, gw * 4);
+        }
+        for (int k = 1; k <= int(gb); ++k)
+        {
             std::memcpy(pixels.data() + size_t(g + h - 1 + k) * gw, pixels.data() + size_t(g + srcRow(int(h) - 1 + k)) * gw, gw * 4);
         }
 
