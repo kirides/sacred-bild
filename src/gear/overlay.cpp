@@ -1726,6 +1726,11 @@ namespace
             FindClose(h);
         }
         findScriptSets(dir + "\\bin", "bin", rules);
+        if (exists(dir + "\\bin\\Balance.bin"))
+        {
+            g_nativeMerges["bin\\balance.bin"].push_back({rules.id, dir + "\\bin\\Balance.bin"});
+            rules.native = true;
+        }
         if (exists(dir + "\\World\\sectors.keyx") || exists(dir + "\\World\\Static.PAK"))
         {
             g_worldMerges.push_back({rules.id, dir + "\\World"});
@@ -1799,6 +1804,25 @@ namespace
             std::memcpy(into.data() + at, mod.data() + from, size);
         }
         std::memcpy(into.data() + 4, &count, 4);
+        return true;
+    }
+
+    // bin\Balance.bin: a file of fixed values (a block of global values and tables). A mod ships the whole file with its values; the
+    // bytes in which it differs from the game's are laid over (a later mod wins a byte two change). A file of another size is refused.
+    bool mergeChangedBytes(std::vector<unsigned char>& into, const std::vector<unsigned char>& game, const std::vector<unsigned char>& mod, std::string& why)
+    {
+        if (mod.size() != game.size())
+        {
+            why = "its size (" + std::to_string(mod.size()) + ") is not the game's (" + std::to_string(game.size()) + ")";
+            return false;
+        }
+        for (size_t i = 0; i < mod.size(); ++i)
+        {
+            if (mod[i] != game[i])
+            {
+                into[i] = mod[i];
+            }
+        }
         return true;
     }
 
@@ -2412,6 +2436,7 @@ namespace
                 LOG("Overlay: cannot read the game's {}: the mods' records and texts for it are not used", game);
                 continue;
             }
+            const std::vector<unsigned char> original = data;
             std::string key = std::to_string(data.size()) + "-" + std::to_string(crc32Of(data.data(), data.size()));
             std::string ids;
             bool ok = true;
@@ -2427,6 +2452,7 @@ namespace
                 key += "-" + std::to_string(mod.size()) + "-" + std::to_string(crc32Of(mod.data(), mod.size()));
                 const bool done = game == "pak\\weapon.pak"     ? mergeRecords(kWeaponPak, data, mod, why)
                                   : game == "pak\\creature.pak" ? mergeRecords(kCreaturePak, data, mod, why)
+                                  : game == "bin\\balance.bin"  ? mergeChangedBytes(data, original, mod, why)
                                                                 : mergeTexts(data, mod, why);
                 if (!done)
                 {
