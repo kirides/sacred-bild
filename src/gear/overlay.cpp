@@ -8,6 +8,7 @@
 #include <map>
 #include <detours/detours.h>
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cstring>
 #include <fstream>
@@ -1629,6 +1630,7 @@ namespace
     };
     std::map<std::string, std::vector<NativeSource>> g_nativeMerges;   // game path (lower case) -> the mods' files, in mod order
     std::map<std::string, std::vector<NativeSource>> g_scriptMerges;   // script set ("bin\\type_npc_elve", lower case) -> the mods' sets
+    std::vector<NativeSource> g_worldMerges;                            // the mods' World folders (Static.PAK, sectors.keyx, sectors.wldx)
 
     // The files of a script set of the game (bin\<set>\): run once when a game starts, the functions and their table, the quest code.
     constexpr const char* kScriptFiles[] = {"startcode.bin", "funkcode.bin", "vectoren.bin", "questcode.bin", "questpoolcode.bin"};
@@ -1724,6 +1726,11 @@ namespace
             FindClose(h);
         }
         findScriptSets(dir + "\\bin", "bin", rules);
+        if (exists(dir + "\\World\\sectors.keyx") || exists(dir + "\\World\\Static.PAK"))
+        {
+            g_worldMerges.push_back({rules.id, dir + "\\World"});
+            rules.native = true;
+        }
     }
 
     uint32_t le32At(const std::vector<unsigned char>& d, size_t at)
@@ -2100,10 +2107,272 @@ namespace
         }
     }
 
+    // --- the world (World\Static.PAK, sectors.keyx, sectors.wldx) --------------------------------------------------------------
+    // A mod's world files hold only what it changes, each in the game's layout (the Sacred ModKit's WorldPatch): Static.PAK a directory pak of
+    // 64-byte object records that name their slot by their own id (+0x00); sectors.keyx the 0x300-byte records of the changed sectors (id at
+    // +0x24, stream offset +0xEC and size +0xF0 into the mod's sectors.wldx); sectors.wldx those zlib streams. Merged over the game's, in mod
+    // order (a later mod wins an object or a sector): a record replaces the game's of its id, ids after the game's last extend the pak (its
+    // directory grows, the game's records move up by as much); a sector's record replaces the game's, its stream appended to a copy of the
+    // game's sectors.wldx. The copies are built once in SacredGear-native\World\ (kept while the game's files, by size and time, and every
+    // mod's, by size and crc, are the same). Big files: streamed, never whole in memory.
+
+    struct FileOut
+    {
+        HANDLE h = INVALID_HANDLE_VALUE;
+        ~FileOut()
+        {
+            if (h != INVALID_HANDLE_VALUE)
+            {
+                CloseHandle(h);
+            }
+        }
+        bool write(const void* data, size_t n)
+        {
+            DWORD put = 0;
+            return n == 0 || (WriteFile(h, data, static_cast<DWORD>(n), &put, nullptr) && put == n);
+        }
+        bool writeAt(uint64_t at, const void* data, size_t n)
+        {
+            LARGE_INTEGER to{};
+            to.QuadPart = static_cast<LONGLONG>(at);
+            return SetFilePointerEx(h, to, nullptr, FILE_BEGIN) && write(data, n);
+        }
+    };
+
+    // `n` bytes of `from` (an open file, at `offset`) appended to `out`.
+    bool copyRange(HANDLE from, uint64_t offset, uint64_t n, FileOut& out)
+    {
+        std::vector<unsigned char> buffer(4u << 20);
+        LARGE_INTEGER to{};
+        to.QuadPart = static_cast<LONGLONG>(offset);
+        if (!SetFilePointerEx(from, to, nullptr, FILE_BEGIN))
+        {
+            return false;
+        }
+        while (n > 0)
+        {
+            const DWORD want = static_cast<DWORD>(std::min<uint64_t>(n, buffer.size()));
+            DWORD got = 0;
+            if (!ReadFile(from, buffer.data(), want, &got, nullptr) || got != want || !out.write(buffer.data(), got))
+            {
+                return false;
+            }
+            n -= got;
+        }
+        return true;
+    }
+
+    std::string fileStamp(const std::string& path)
+    {
+        WIN32_FILE_ATTRIBUTE_DATA a{};
+        if (!GetFileAttributesExW(widen(path).c_str(), GetFileExInfoStandard, &a))
+        {
+            return "none";
+        }
+        return std::to_string((uint64_t(a.nFileSizeHigh) << 32) | a.nFileSizeLow) + "@" +
+               std::to_string((uint64_t(a.ftLastWriteTime.dwHighDateTime) << 32) | a.ftLastWriteTime.dwLowDateTime);
+    }
+
+    bool mergeStatics(const std::string& game, const std::map<uint32_t, std::array<unsigned char, 64>>& objects, const std::string& out, std::string& why)
+    {
+        const HANDLE in = CreateFileW(widen(game).c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (in == INVALID_HANDLE_VALUE)
+        {
+            why = "cannot read the game's Static.PAK";
+            return false;
+        }
+        struct Closer { HANDLE h; ~Closer() { CloseHandle(h); } } closeIn{in};
+        LARGE_INTEGER size{};
+        GetFileSizeEx(in, &size);
+        std::vector<unsigned char> head(0x100);
+        DWORD got = 0;
+        if (!ReadFile(in, head.data(), 0x100, &got, nullptr) || got != 0x100 || std::memcmp(head.data(), "OBJ", 3) != 0)
+        {
+            why = "the game's Static.PAK is not an object pak";
+            return false;
+        }
+        const uint32_t count = le32At(head, 4);
+        std::vector<unsigned char> dir(static_cast<size_t>(count) * 12);
+        if (!ReadFile(in, dir.data(), static_cast<DWORD>(dir.size()), &got, nullptr) || got != dir.size())
+        {
+            why = "the game's Static.PAK is damaged";
+            return false;
+        }
+        const uint32_t total = std::max<uint32_t>(count, objects.empty() ? 0 : objects.rbegin()->first + 1);
+        const uint32_t shift = (total - count) * 12;
+        const uint64_t end = static_cast<uint64_t>(size.QuadPart) + shift;
+        std::memcpy(head.data() + 4, &total, 4);
+        std::vector<unsigned char> newDir(static_cast<size_t>(total) * 12);
+        for (uint32_t i = 0; i < total; ++i)
+        {
+            uint32_t entry[3];
+            if (i < count)
+            {
+                std::memcpy(entry, dir.data() + i * 12, 12);
+                entry[1] += shift;
+            }
+            else
+            {
+                entry[0] = 134;
+                entry[1] = static_cast<uint32_t>(end + uint64_t(i - count) * 64);
+                entry[2] = 64;
+            }
+            std::memcpy(newDir.data() + i * 12, entry, 12);
+        }
+        ensureParents(out);
+        FileOut o;
+        o.h = CreateFileW(widen(out + ".tmp").c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+        const uint64_t records = static_cast<uint64_t>(size.QuadPart) - 0x100 - dir.size();
+        std::vector<unsigned char> blank(static_cast<size_t>(total - count) * 64, 0);
+        bool ok = o.h != INVALID_HANDLE_VALUE && o.write(head.data(), head.size()) && o.write(newDir.data(), newDir.size()) &&
+                  copyRange(in, 0x100 + dir.size(), records, o) && o.write(blank.data(), blank.size());
+        for (const auto& [id, record] : objects)
+        {
+            uint32_t at = 0;
+            std::memcpy(&at, newDir.data() + size_t(id) * 12 + 4, 4);
+            ok = ok && o.writeAt(at, record.data(), record.size());
+        }
+        CloseHandle(o.h);
+        o.h = INVALID_HANDLE_VALUE;
+        if (!ok || !MoveFileExW(widen(out + ".tmp").c_str(), widen(out).c_str(), MOVEFILE_REPLACE_EXISTING))
+        {
+            DeleteFileW(widen(out + ".tmp").c_str());
+            why = "cannot write " + out;
+            return false;
+        }
+        return true;
+    }
+
+    void buildWorldMerge(const std::string& root, ModRules& merged)
+    {
+        if (g_worldMerges.empty())
+        {
+            return;
+        }
+        const std::string gameStatic = g_gameDirReal + "\\World\\Static.PAK", gameKeyx = g_gameDirReal + "\\World\\sectors.keyx",
+                          gameWldx = g_gameDirReal + "\\World\\sectors.wldx";
+        std::string key = fileStamp(gameStatic) + "-" + fileStamp(gameKeyx) + "-" + fileStamp(gameWldx);
+        std::map<uint32_t, std::array<unsigned char, 64>> objects;
+        std::map<uint32_t, std::pair<std::vector<unsigned char>, std::vector<unsigned char>>> sectors;   // id -> keyx record, stream
+        std::string ids;
+        for (const NativeSource& source : g_worldMerges)
+        {
+            std::vector<unsigned char> pak, keyx, wldx;
+            readAll(source.path + "\\Static.PAK", pak);
+            readAll(source.path + "\\sectors.keyx", keyx);
+            readAll(source.path + "\\sectors.wldx", wldx);
+            key += "-" + std::to_string(pak.size()) + "." + std::to_string(crc32Of(pak.data(), pak.size())) + "." + std::to_string(keyx.size()) + "." +
+                   std::to_string(crc32Of(keyx.data(), keyx.size())) + "." + std::to_string(wldx.size()) + "." + std::to_string(crc32Of(wldx.data(), wldx.size()));
+            bool used = false;
+            if (pak.size() >= 0x100 && std::memcmp(pak.data(), "OBJ", 3) == 0)
+            {
+                for (uint32_t i = 0, n = le32At(pak, 4); i < n && 0x100 + uint64_t(i + 1) * 12 <= pak.size(); ++i)
+                {
+                    const uint32_t at = le32At(pak, 0x100 + i * 12 + 4), sz = le32At(pak, 0x100 + i * 12 + 8);
+                    if (sz == 64 && uint64_t(at) + 64 <= pak.size())
+                    {
+                        std::array<unsigned char, 64> r;
+                        std::memcpy(r.data(), pak.data() + at, 64);
+                        objects[le32At(pak, at)] = r;
+                        used = true;
+                    }
+                }
+            }
+            if (keyx.size() >= 0x100)
+            {
+                for (uint32_t i = 0, n = le32At(keyx, 4); i < n && 0x100 + uint64_t(i + 1) * 0x300 <= keyx.size(); ++i)
+                {
+                    const size_t r = 0x100 + size_t(i) * 0x300;
+                    const uint32_t at = le32At(keyx, r + 0xEC), sz = le32At(keyx, r + 0xF0);
+                    if (uint64_t(at) + sz <= wldx.size())
+                    {
+                        sectors[le32At(keyx, r + 0x24)] = {std::vector<unsigned char>(keyx.begin() + r, keyx.begin() + r + 0x300),
+                                                           std::vector<unsigned char>(wldx.begin() + at, wldx.begin() + at + sz)};
+                        used = true;
+                    }
+                }
+            }
+            if (used)
+            {
+                ids += (ids.empty() ? "" : ", ") + source.id;
+            }
+            else
+            {
+                LOG("Overlay: {}: World\\ has no object or sector records the game can use", source.id);
+            }
+        }
+        if (ids.empty())
+        {
+            return;
+        }
+        const std::string dir = root + "\\world";
+        std::vector<unsigned char> stored;
+        const bool fresh = exists(dir + "\\static.pak") && exists(dir + "\\sectors.keyx") && exists(dir + "\\sectors.wldx") &&
+                           readAll(dir + "\\world.key", stored) && std::string(stored.begin(), stored.end()) == key;
+        if (!fresh)
+        {
+            std::string why;
+            if (!mergeStatics(gameStatic, objects, dir + "\\static.pak", why))
+            {
+                LOG("Overlay: the world of {} is not used: {}", ids, why);
+                return;
+            }
+            std::vector<unsigned char> keyx;
+            if (!readAll(gameKeyx, keyx) || keyx.size() < 0x100)
+            {
+                LOG("Overlay: cannot read the game's sectors.keyx: the world of {} is not used", ids);
+                return;
+            }
+            std::map<uint32_t, size_t> index;
+            for (uint32_t i = 0, n = le32At(keyx, 4); i < n && 0x100 + uint64_t(i + 1) * 0x300 <= keyx.size(); ++i)
+            {
+                index[le32At(keyx, 0x100 + size_t(i) * 0x300 + 0x24)] = 0x100 + size_t(i) * 0x300;
+            }
+            if (!CopyFileW(widen(gameWldx).c_str(), widen(dir + "\\sectors.wldx.tmp").c_str(), FALSE))
+            {
+                LOG("Overlay: cannot copy the game's sectors.wldx: the world of {} is not used", ids);
+                return;
+            }
+            FileOut o;
+            o.h = CreateFileW(widen(dir + "\\sectors.wldx.tmp").c_str(), FILE_APPEND_DATA, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+            LARGE_INTEGER size{};
+            bool ok = o.h != INVALID_HANDLE_VALUE && GetFileSizeEx(o.h, &size);
+            uint64_t at = static_cast<uint64_t>(size.QuadPart);
+            for (auto& [id, sector] : sectors)
+            {
+                const auto found = index.find(id);
+                if (found == index.end())
+                {
+                    LOG("Overlay: the world: sector {} is not the game's; left out", id);
+                    continue;
+                }
+                const uint32_t offset = static_cast<uint32_t>(at), length = static_cast<uint32_t>(sector.second.size());
+                std::memcpy(sector.first.data() + 0xEC, &offset, 4);
+                std::memcpy(sector.first.data() + 0xF0, &length, 4);
+                std::memcpy(keyx.data() + found->second, sector.first.data(), 0x300);
+                ok = ok && o.write(sector.second.data(), sector.second.size());
+                at += length;
+            }
+            CloseHandle(o.h);
+            o.h = INVALID_HANDLE_VALUE;
+            if (!ok || !MoveFileExW(widen(dir + "\\sectors.wldx.tmp").c_str(), widen(dir + "\\sectors.wldx").c_str(), MOVEFILE_REPLACE_EXISTING) ||
+                !writeAll(dir + "\\sectors.keyx", keyx))
+            {
+                LOG("Overlay: cannot write the merged sectors: the world of {} is not used", ids);
+                return;
+            }
+            writeAll(dir + "\\world.key", std::vector<unsigned char>(key.begin(), key.end()));
+        }
+        merged.files["world\\static.pak"] = dir + "\\static.pak";
+        merged.files["world\\sectors.keyx"] = dir + "\\sectors.keyx";
+        merged.files["world\\sectors.wldx"] = dir + "\\sectors.wldx";
+        LOG("Overlay: the world merged from {} ({} objects, {} sectors{})", ids, objects.size(), sectors.size(), fresh ? ", kept" : "");
+    }
+
     // Builds the merged copies (kept while the game's file and every mod's are the same) and the rules that serve them.
     void buildNativeMerges()
     {
-        if (g_nativeMerges.empty() && g_scriptMerges.empty())
+        if (g_nativeMerges.empty() && g_scriptMerges.empty() && g_worldMerges.empty())
         {
             return;
         }
@@ -2161,6 +2430,7 @@ namespace
             LOG("Overlay: {} merged from {} ({} bytes)", game, ids, data.size());
         }
         buildScriptMerges(root, merged);
+        buildWorldMerge(root, merged);
         if (!merged.files.empty())
         {
             g_rules.push_back(std::move(merged));     // last: a mod's own overlay.txt rule for the same file wins
