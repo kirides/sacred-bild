@@ -24,6 +24,19 @@ namespace Gear::Addr
     // ENG 00AB44D0: the script variables, a vector (begin, end, capacity) of 0x24-byte entries: the name (char[0x20], zero-ended) and
     // the value (int32 at +0x20). The script commands SetVar / IsVarEq ... and ConstructVar ("VAR(name)" in texts) use it.
     inline Sacred::Global<uint8_t*> g_scriptVars{};
+    // ENG 00AABF18: the quest table, a vector (begin, end, capacity) of 0x124-byte records: +0 the quest id, +0x10C the function
+    // table place of QIS_Trigger<id> (0 = look it up by name), +0x120 the state (bit 1 set up by SetUpQuest, bit 4 started).
+    inline Sacred::Global<uint8_t*> g_questTable{};
+    // ENG 0046BA90: runs the script function at a function table place (cdecl (place, object the script runs for or 0, 0) -> the
+    // function's result), as TriggerQuest runs a quest's trigger function. ENG 0046BF40: the same by function name (dialogs use it,
+    // "Dialog:NPC_UW_DLG").
+    inline Sacred::Cdecl<bool(int32_t place, void* object, uint32_t flag)> scriptRunFunction{};
+    inline Sacred::Cdecl<bool(const char* name, void* object, uint32_t flag)> scriptCallFunction{};
+    // ENG 0046C160: starts a quest (thiscall (script machine, quest table index, creature), ret 8): what TriggerQuest does once the
+    // quest's trigger function said yes: sets the started bit, runs QIS_OnEnter<id> and puts it in the quest book. Does nothing for
+    // a started quest. ENG 00AACF80: the script machine (a global object, not a pointer).
+    inline Sacred::Thiscall<void(void* machine, int32_t quest, void* creature)> cScriptMachine_startQuest{};
+    inline Sacred::Global<uint8_t> g_scriptMachine{};
     // ENG 00603E30: the local player's hero, nullptr if there is none.
     inline Sacred::Thiscall<void*(void* manager)> cObjectManager_hero{};
     // ENG 005FBA40 ("cObjectManager::create"): creates an object of type `type` (an index into the 0x80-byte type

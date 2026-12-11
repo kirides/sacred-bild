@@ -3664,6 +3664,31 @@ Sets a script variable (single player). The scripts see the new value at once: t
 - returns `ok` `boolean?`
 - returns `message` `string?` - `'no such variable'`, `'single player only'` ...
 
+#### `gear.script.call(name) -> boolean?, string?`
+
+Runs a function of the game's scripts (a `FunkCode` function by its name, such as a dialog's `Dialog:...` or a quest's `QIS_OnEnter<id>`) for the local hero, as the game's dialogs do (single player).
+
+- `name`: `string` - Up to 63 characters.
+- returns `result` `boolean?` - The function's result; nil if it could not run.
+- returns `message` `string?` - `'single player only'`, `'no hero'`, `'not available in this build'` ...
+
+#### `gear.script.quest_state(id) -> {set_up: boolean, started: boolean, bits: integer}?, string?`
+
+A quest's state: whether the start code set it up (`SetUpQuest`) and whether it has started; `bits` is the raw state.
+
+- `id`: `integer` - The quest id.
+- returns `state` `{set_up: boolean, started: boolean, bits: integer}?`
+- returns `message` `string?` - `'no such quest'` ...
+
+#### `gear.script.start_quest(id, force) -> boolean?, string?`
+
+Starts a quest for the local hero the way the script command `TriggerQuest(id)` does (single player): the quest's trigger function decides, then the quest starts (`QIS_OnEnter<id>` runs, the quest book shows it). With `force` the trigger is not asked. The quest must be set up (`SetUpQuest` in the start code) and not started yet. `"the quest's trigger condition is not met"` ...
+
+- `id`: `integer`
+- `force`: `boolean` (optional)
+- returns `ok` `boolean?`
+- returns `message` `string?` - `'the quest is not set up (SetUpQuest in the start code)'`, `'the quest has started already'`,
+
 ## Realms (gear.realm)
 
 ### GearRealm

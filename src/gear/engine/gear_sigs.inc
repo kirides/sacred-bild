@@ -11,6 +11,11 @@ static const Sig::Entry kGearSigs[] = {
     {"rtDynamicCast", "55 8B EC 6A FF 68 ?? ?? ?? ?? 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 64 89 25 00 00 00 00 83 EC 3C", 0, Sig::Take::Match, &Gear::Addr::rtDynamicCast}, // 0084A961, 00849701
     {"cObject_typeDescriptor", "8D 14 80 68 ?? ?? ?? ?? 56 8D 04 50 8B 0C 81 51", 4, Sig::Take::Abs32, &Gear::Addr::cObject_typeDescriptor}, // 008EB648, 008E9648
     {"g_scriptVars", "8B 0D ?? ?? ?? ?? 8D 3C F6 C1 E7 02 8D 44 24 1C", 2, Sig::Take::Abs32, &Gear::Addr::g_scriptVars}, // 00AB44D0, 00AB2450
+    {"g_questTable", "A1 ?? ?? ?? ?? 8B 8C 24 44 02 00 00 3B 08 74 10", 1, Sig::Take::Abs32, &Gear::Addr::g_questTable}, // 00AABF18, 00AA9E98
+    {"scriptRunFunction", "6A FF 64 A1 00 00 00 00 68 ?? ?? ?? ?? 50 B8 74 40 00 00", 0, Sig::Take::Match, &Gear::Addr::scriptRunFunction}, // 0046BA90, 0046BD80
+    {"scriptCallFunction", "51 53 55 56 57 8B 7C 24 18 85 FF 0F 84 ?? ?? ?? ?? 83 C9 FF 33 C0 F2 AE F7 D1 49 83 F9 40 89 4C 24 10 0F 8D ?? ?? ?? ?? 83 F9 01 0F 8C ?? ?? ?? ?? 8B 0D ?? ?? ?? ?? 8B 35 ?? ?? ?? ?? 2B CE B8 31 0C C3 30 F7 E9 C1 FA 04 8B C2 33 DB", 0, Sig::Take::Match, &Gear::Addr::scriptCallFunction}, // 0046BF40, 0046C230
+    {"cScriptMachine_startQuest", "6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 64 89 25 00 00 00 00 81 EC 38 03 00 00", 0, Sig::Take::Match, &Gear::Addr::cScriptMachine_startQuest}, // 0046C160, 0046C450
+    {"g_scriptMachine", "81 E6 FF FF FF 0F 6A 06 56 6A 00 B9 ?? ?? ?? ??", 12, Sig::Take::Abs32, &Gear::Addr::g_scriptMachine}, // 00AACF80, 00AAAF00
     {"cCreature_typeDescriptor", "8B 44 24 04 83 EC 44 56 57 6A 00 68 ?? ?? ?? ??", 12, Sig::Take::Abs32, &Gear::Addr::cCreature_typeDescriptor}, // 008EB660, 008E9660
     {"g_pApp", "8B 0D ?? ?? ?? ?? 8D 44 24 64 83 CE 03 50 6A 20", 2, Sig::Take::Abs32, &Gear::Addr::g_pApp}, // 00CDCA1C, 00CDA99C
     {"g_pUiManager", "6A 01 C7 05 ?? ?? ?? ?? 00 00 00 00 FF 50 04 C3", 4, Sig::Take::Abs32, &Gear::Addr::g_pUiManager}, // 017EEBBC, 017ECB3C

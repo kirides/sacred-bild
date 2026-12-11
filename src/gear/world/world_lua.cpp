@@ -2141,6 +2141,180 @@ namespace LuaNative
         return 1;
     }
 
+    // The quest table (Gear::Addr::g_questTable): 0x124-byte records, +0 the id, +0x10C the trigger function's place, +0x120 the state.
+    constexpr size_t kQuestSize = 0x124;
+    constexpr size_t kQuestTrigger = 0x10C;
+    constexpr size_t kQuestState = 0x120;
+    constexpr uint32_t kQuestSetUp = 1, kQuestStarted = 4;
+
+    // The table index of quest `id` (record 0 is empty), 0 if there is none, -1 if the table cannot be read.
+    int questIndex(uint32_t id)
+    {
+        if (!Gear::Addr::g_questTable || id == 0)
+        {
+            return Gear::Addr::g_questTable ? 0 : -1;
+        }
+        __try
+        {
+            uint8_t* begin = Gear::Addr::g_questTable.get()[0];
+            uint8_t* end = Gear::Addr::g_questTable.get()[1];
+            if (!begin || end < begin || (end - begin) % kQuestSize != 0)
+            {
+                return begin ? -1 : 0;
+            }
+            int i = 0;
+            for (uint8_t* q = begin; q < end; q += kQuestSize, ++i)
+            {
+                if (*reinterpret_cast<uint32_t*>(q) == id)
+                {
+                    return i;
+                }
+            }
+            return 0;
+        }
+        __except (EXCEPTION_EXECUTE_HANDLER)
+        {
+            return -1;
+        }
+    }
+
+    uint8_t* questRecord(int index)
+    {
+        return Gear::Addr::g_questTable.get()[0] + (static_cast<size_t>(index) * kQuestSize);
+    }
+
+    // Runs a script function by name for the hero, as the game's dialogs do; -1 if it crashed.
+    int callScriptFunction(const char* name, void* hero)
+    {
+        __try
+        {
+            return Gear::Addr::scriptCallFunction(name, hero, 0) ? 1 : 0;
+        }
+        __except (EXCEPTION_EXECUTE_HANDLER)
+        {
+            return -1;
+        }
+    }
+
+    // TriggerQuest for quest table index `index`: the trigger function decides (unless `force`), then the quest starts.
+    // 1 started, 0 the trigger said no, -1 it crashed.
+    int triggerQuest(int index, void* hero, bool force)
+    {
+        __try
+        {
+            uint8_t* q = questRecord(index);
+            if (!force)
+            {
+                const int32_t place = *reinterpret_cast<int32_t*>(q + kQuestTrigger);
+                bool yes = false;
+                if (place > 0)
+                {
+                    yes = Gear::Addr::scriptRunFunction(place, hero, 0);
+                }
+                else
+                {
+                    char name[0x40];
+                    std::snprintf(name, sizeof name, "QIS_Trigger%u", *reinterpret_cast<uint32_t*>(q));
+                    yes = Gear::Addr::scriptCallFunction(name, hero, 0);
+                }
+                if (!yes)
+                {
+                    return 0;
+                }
+            }
+            Gear::Addr::cScriptMachine_startQuest(Gear::Addr::g_scriptMachine.get(), index, hero);
+            return 1;
+        }
+        __except (EXCEPTION_EXECUTE_HANDLER)
+        {
+            return -1;
+        }
+    }
+
+    bool scriptCallsAvailable()
+    {
+        return Gear::Addr::g_questTable && Gear::Addr::scriptRunFunction && Gear::Addr::scriptCallFunction &&
+               Gear::Addr::cScriptMachine_startQuest && Gear::Addr::g_scriptMachine;
+    }
+
+    // native.script_call(name) -> result (boolean) | nil, message: runs a function of the game's scripts (FunkCode) for the local hero.
+    int nativeScriptCall(lua_State* L)
+    {
+        size_t len = 0;
+        const char* name = luaL_checklstring(L, 1, &len);
+        if (len == 0 || len >= 0x40)
+        {
+            return pushFailure(L, "bad function name");
+        }
+        if (!scriptCallsAvailable())
+        {
+            return pushFailure(L, "not available in this build");
+        }
+        void* hero = reinterpret_cast<void*>(World::objectAddress(World::hero()));
+        if (!hero)
+        {
+            return pushFailure(L, "no hero");
+        }
+        const int r = callScriptFunction(name, hero);
+        if (r < 0)
+        {
+            return pushFailure(L, "the function failed");
+        }
+        lua_pushboolean(L, r);
+        return 1;
+    }
+
+    // native.quest_state(id) -> state | nil, message: the quest's state bits (1 set up, 4 started ...).
+    int nativeQuestState(lua_State* L)
+    {
+        const auto id = static_cast<uint32_t>(luaL_checkinteger(L, 1));
+        const int index = questIndex(id);
+        if (index <= 0)
+        {
+            return pushFailure(L, index == 0 ? "no such quest" : "the quest table cannot be read");
+        }
+        lua_pushinteger(L, *reinterpret_cast<uint32_t*>(questRecord(index) + kQuestState));
+        return 1;
+    }
+
+    // native.quest_start(id, force) -> true | nil, message: TriggerQuest(id) for the local hero (with force without asking the
+    // quest's trigger function).
+    int nativeQuestStart(lua_State* L)
+    {
+        const auto id = static_cast<uint32_t>(luaL_checkinteger(L, 1));
+        const bool force = lua_toboolean(L, 2) != 0;
+        if (!scriptCallsAvailable())
+        {
+            return pushFailure(L, "not available in this build");
+        }
+        const int index = questIndex(id);
+        if (index <= 0)
+        {
+            return pushFailure(L, index == 0 ? "no such quest" : "the quest table cannot be read");
+        }
+        const uint32_t state = *reinterpret_cast<uint32_t*>(questRecord(index) + kQuestState);
+        if ((state & kQuestSetUp) == 0)
+        {
+            return pushFailure(L, "the quest is not set up (SetUpQuest in the start code)");
+        }
+        if ((state & kQuestStarted) != 0)
+        {
+            return pushFailure(L, "the quest has started already");
+        }
+        void* hero = reinterpret_cast<void*>(World::objectAddress(World::hero()));
+        if (!hero)
+        {
+            return pushFailure(L, "no hero");
+        }
+        const int r = triggerQuest(index, hero, force);
+        if (r <= 0)
+        {
+            return pushFailure(L, r == 0 ? "the quest's trigger condition is not met" : "the quest start failed");
+        }
+        lua_pushboolean(L, 1);
+        return 1;
+    }
+
     void registerWorld(lua_State* L, bool automation)
     {
         static constexpr luaL_Reg kNatives[] = {
@@ -2165,6 +2339,9 @@ namespace LuaNative
             {"portals", nativePortals},
             {"script_vars", nativeScriptVars},
             {"script_set_var", nativeScriptSetVar},
+            {"script_call", nativeScriptCall},
+            {"quest_state", nativeQuestState},
+            {"quest_start", nativeQuestStart},
             {"open_teleporter", nativeOpenTeleporter},
             {"show_text", nativeShowText},
             {"creature_effect", nativeCreatureEffect},

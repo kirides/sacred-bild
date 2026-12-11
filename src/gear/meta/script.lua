@@ -30,3 +30,26 @@ function GearScript.var(name) end
 ---@return boolean? ok
 ---@return string? message `'no such variable'`, `'single player only'` ...
 function GearScript.set_var(name, value) end
+
+--- Runs a function of the game's scripts (a `FunkCode` function by its name, such as a dialog's `Dialog:...` or a quest's
+--- `QIS_OnEnter<id>`) for the local hero, as the game's dialogs do (single player).
+---@param name string Up to 63 characters.
+---@return boolean? result The function's result; nil if it could not run.
+---@return string? message `'single player only'`, `'no hero'`, `'not available in this build'` ...
+function GearScript.call(name) end
+
+--- A quest's state: whether the start code set it up (`SetUpQuest`) and whether it has started; `bits` is the raw state.
+---@param id integer The quest id.
+---@return {set_up: boolean, started: boolean, bits: integer}? state
+---@return string? message `'no such quest'` ...
+function GearScript.quest_state(id) end
+
+--- Starts a quest for the local hero the way the script command `TriggerQuest(id)` does (single player): the quest's trigger
+--- function decides, then the quest starts (`QIS_OnEnter<id>` runs, the quest book shows it). With `force` the trigger is
+--- not asked. The quest must be set up (`SetUpQuest` in the start code) and not started yet.
+---@param id integer
+---@param force? boolean
+---@return boolean? ok
+---@return string? message `'the quest is not set up (SetUpQuest in the start code)'`, `'the quest has started already'`,
+--- `"the quest's trigger condition is not met"` ...
+function GearScript.start_quest(id, force) end

@@ -1511,6 +1511,26 @@ local function make_env(mod)
             if gear.mp.mode() ~= 'single' then return nil, 'single player only' end
             return native.script_set_var(name, value)
         end,
+        -- call(name) -> result | nil, message: runs a function of the game's scripts for the local hero (single player).
+        call = function(name)
+            assert(type(name) == 'string', 'name must be a string')
+            if gear.mp.mode() ~= 'single' then return nil, 'single player only' end
+            return native.script_call(name)
+        end,
+        -- quest_state(id) -> {set_up, started, bits} | nil, message
+        quest_state = function(id)
+            assert(type(id) == 'number' and id == math.floor(id), 'id must be an integer')
+            local bits, err = native.quest_state(id)
+            if not bits then return nil, err end
+            return {set_up = bits % 2 == 1, started = math.floor(bits / 4) % 2 == 1, bits = bits}
+        end,
+        -- start_quest(id, force?) -> true | nil, message: TriggerQuest(id) for the local hero (single player); force skips the
+        -- quest's trigger condition.
+        start_quest = function(id, force)
+            assert(type(id) == 'number' and id == math.floor(id), 'id must be an integer')
+            if gear.mp.mode() ~= 'single' then return nil, 'single player only' end
+            return native.quest_start(id, force and true or false)
+        end,
     }
     gear.game = {        -- difficulty() -> 0..4: the difficulty level of the running game.
         difficulty = function() return native.difficulty() end,

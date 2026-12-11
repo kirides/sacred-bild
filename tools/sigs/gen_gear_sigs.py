@@ -34,6 +34,14 @@ GEAR = [
     # The script variables (src/gear/world/world_lua.cpp, gear.script): a vector (begin, end, capacity) of 0x24-byte entries, the name
     # (char[0x20]) and the value (int32 at +0x20); the condition commands (IsVarEq ..., 0x499xxx) and ConstructVar (0x460720) read it.
     ('g_scriptVars', 0x00AB44D0, 'data'),
+    # Quests and script functions (gear.script.call / start_quest): the quest table (0x124-byte records, TriggerQuest 0x48F030 walks
+    # it), the function runner by place (0x46BA90) and by name (0x46BF40), the quest start (0x46C160, thiscall on the script
+    # machine 0xAACF80, which the script command switch 0x475680 runs on).
+    ('g_questTable', 0x00AABF18, 'data'),
+    ('scriptRunFunction', 0x0046BA90, 'func'),
+    ('scriptCallFunction', 0x0046BF40, 'func'),
+    ('cScriptMachine_startQuest', 0x0046C160, 'func'),
+    ('g_scriptMachine', 0x00AACF80, 'data'),
     ('cCreature_typeDescriptor', 0x008EB660, 'data'),
     # Automation (src/gear/automation.cpp).
     ('g_pApp', 0x00CDCA1C, 'data', 0x00401CF7),   # not the reference in cGranny_renderShadow, which SacredBild detours
