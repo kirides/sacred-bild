@@ -1107,13 +1107,14 @@ local function make_ui(mod)
         end
         local s = ui_input[handle] or uis.NO_INPUT
         local enabled = opts.enabled ~= false
-        local r = {
-            hover = ui_hot == handle,
-            pressed = enabled and s.pressed or false,
-            released = s.released or false,
-            clicked = enabled and s.clicked or false,
-            held = enabled and ui_active == handle,
-        }
+        -- A document reads each of its regions' answers at once: it gets them in one table (opts._scratch), not a new one per element and frame.
+        local r = opts._scratch
+        if not r then r = {} end
+        r.hover = ui_hot == handle
+        r.pressed = enabled and s.pressed or false
+        r.released = s.released or false
+        r.clicked = enabled and s.clicked or false
+        r.held = enabled and ui_active == handle
         if r.hover and opts.tooltip and ui_hover_since[handle] and native.time() - ui_hover_since[handle] >= UI_TOOLTIP_DELAY then
             ui_tooltip = {text = tostring(opts.tooltip):gsub('\\', '/'), mod = mod}
         end
@@ -1433,9 +1434,10 @@ local function make_ui(mod)
         -- the same tables.
         local ropts = self.ropts
         if not ropts or ropts.layer ~= opts.layer then
-            ropts = {layer = opts.layer, nav = false, _rml_doc = id}
+            self.answer = self.answer or {}
+            ropts = {layer = opts.layer, nav = false, _rml_doc = id, _scratch = self.answer}
             self.ropts = ropts
-            self.nopts = {layer = opts.layer, _rml_doc = id, _nav_native = true}
+            self.nopts = {layer = opts.layer, _rml_doc = id, _nav_native = true, _scratch = self.answer}
             self.keys = {}
         end
         local keys = self.keys
@@ -1513,7 +1515,7 @@ local function make_ui(mod)
                 local tkey = keys[-100000 - i]
                 if not tkey then tkey = 'rml:' .. id .. ':t' .. i; keys[-100000 - i] = tkey end
                 local topts = self.topts
-                if not topts then topts = {layer = opts.layer, _rml_doc = id, nav = false}; self.topts = topts end
+                if not topts then topts = {layer = opts.layer, _rml_doc = id, nav = false, _scratch = self.answer}; self.topts = topts end
                 local bar = region(tkey, r.x + r.title_x, r.y + r.title_y, r.title_w, r.title_h, topts)
                 if bar.hover then hover = true end
                 local p = panels[r.panel]
@@ -1561,7 +1563,7 @@ local function make_ui(mod)
                 -- kind 2 is a scroll area; + 4 at its top, + 8 at its bottom (the pad leaves the list there)
                 local kind = 2 + (r.at_top and 4 or 0) + (r.at_bottom and 8 or 0)
                 local aopts = self.area_opts[kind]
-                if not aopts then aopts = {layer = opts.layer, _rml_doc = id, _nav_kind = kind}; self.area_opts[kind] = aopts end
+                if not aopts then aopts = {layer = opts.layer, _rml_doc = id, _nav_kind = kind, _scratch = self.answer}; self.area_opts[kind] = aopts end
                 local ares = region(akey, r.x, r.y, r.w, r.h, aopts)
                 if ares.hover then hover = true end
             end
@@ -1603,7 +1605,7 @@ local function make_ui(mod)
                 local nkey = keys[i]
                 if not nkey then nkey = 'rml:' .. id .. ':n' .. i; keys[i] = nkey end
                 local homeopts = self.homeopts
-                if not homeopts then homeopts = {layer = opts.layer, _rml_doc = id, _nav_native = true, _nav_home = true}; self.homeopts = homeopts end
+                if not homeopts then homeopts = {layer = opts.layer, _rml_doc = id, _nav_native = true, _nav_home = true, _scratch = self.answer}; self.homeopts = homeopts end
                 local res = region(nkey, r.x, r.y, r.w, r.h, r.home and homeopts or self.nopts)
                 if res.hover then hover = true end
                 if r.range then
