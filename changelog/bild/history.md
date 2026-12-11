@@ -1,3 +1,7 @@
+## v0.12.2 (2026-12-11)
+
+- Fixed: the settings window shown at game start asks for the foreground once it is on screen, and flashes in the task bar if Windows refuses, so it is not left unnoticed behind the program that started the game.
+
 ## v0.12.1 (2026-12-10)
 
 - Fixed: with the Direct3D 12 renderer the game could run out of memory after loading in busy areas. Loading now sends textures to the graphics card in parts instead of all at once, which leaves far more of the game's limited memory free (largest free block 130 to 370 MB in a test).
