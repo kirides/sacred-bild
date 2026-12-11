@@ -1844,7 +1844,9 @@ namespace
 
     // A script set in memory. Code is a list of instructions (u16 opcode, u16 size with the header, payload); the function table
     // (Vectoren.bin) holds the count, an empty entry 0 and per function 0x54 bytes: name[0x40], offset and size in FunkCode.bin, three
-    // numbers of the game; other data of the game follows it and is kept.
+    // numbers of the game. The quest table follows it (a count, 0x124 bytes per quest: id, name, two numbers, the table places of the
+    // quest's functions QIS_Trigger/OnEnter/OnSetUp/OnExit/OnLose<id> at +0x10C, its state at +0x120; a new game takes the places from
+    // the file, and an id without a record is no quest), then other data of the game, kept as it is.
     struct ScriptFunction
     {
         std::string name;
@@ -1854,11 +1856,14 @@ namespace
 
     struct ScriptSetData
     {
-        std::vector<unsigned char> start, quests, questPool, rest;
+        std::vector<unsigned char> start, quests, questPool, rest;   // rest: after the quest table
         std::vector<ScriptFunction> functions;
+        bool hasQuestTable = false;
+        std::vector<std::vector<unsigned char>> questRecords;
     };
 
     constexpr size_t kFunctionEntry = 0x54;
+    constexpr size_t kQuestRecord = 0x124;
     constexpr uint16_t kDefDialog = 0x28;
 
     bool readScriptSet(const std::string& dir, ScriptSetData& set, std::string& key, std::string& why)
@@ -1905,7 +1910,22 @@ namespace
             f.code.assign(code.begin() + offset, code.begin() + offset + size);
             set.functions.push_back(std::move(f));
         }
-        set.rest.assign(table.begin() + static_cast<size_t>(end), table.end());
+        size_t restAt = static_cast<size_t>(end);
+        if (table.size() >= restAt + 4)
+        {
+            const uint32_t quests = le32At(table, restAt);
+            if (restAt + 4 + static_cast<uint64_t>(quests) * kQuestRecord <= table.size())
+            {
+                set.hasQuestTable = true;
+                for (uint32_t i = 0; i < quests; ++i)
+                {
+                    const auto at = table.begin() + static_cast<ptrdiff_t>(restAt + 4 + i * kQuestRecord);
+                    set.questRecords.emplace_back(at, at + kQuestRecord);
+                }
+                restAt += 4 + quests * kQuestRecord;
+            }
+        }
+        set.rest.assign(table.begin() + static_cast<ptrdiff_t>(restAt), table.end());
         return true;
     }
 
@@ -1950,6 +1970,28 @@ namespace
             }
             pos += size;
         }
+        for (std::vector<unsigned char>& q : mod.questRecords)
+        {
+            const uint32_t id = le32At(q, 0);
+            if (id == 0)
+            {
+                continue;
+            }
+            if (!into.hasQuestTable)
+            {
+                into.hasQuestTable = true;
+                into.questRecords.emplace_back(kQuestRecord, 0);   // the empty first record
+            }
+            auto at = std::find_if(into.questRecords.begin(), into.questRecords.end(), [&](const std::vector<unsigned char>& r) { return le32At(r, 0) == id; });
+            if (at != into.questRecords.end())
+            {
+                *at = std::move(q);
+            }
+            else
+            {
+                into.questRecords.push_back(std::move(q));
+            }
+        }
         into.start.insert(into.start.end(), mod.start.begin(), mod.start.end());
         into.quests.insert(into.quests.end(), mod.quests.begin(), mod.quests.end());
         into.questPool.insert(into.questPool.end(), mod.questPool.begin(), mod.questPool.end());
@@ -1972,6 +2014,30 @@ namespace
             std::memcpy(e + 0x44, &size, 4);
             std::memcpy(e + 0x48, f.tail, sizeof(f.tail));
             code.insert(code.end(), f.code.begin(), f.code.end());
+        }
+        if (set.hasQuestTable)
+        {
+            // the quests' functions by name; a name twice: the last one, as the game's own table has it
+            std::unordered_map<std::string, int32_t> places;
+            for (size_t i = 0; i < set.functions.size(); ++i)
+            {
+                places[set.functions[i].name] = static_cast<int32_t>(i + 1);
+            }
+            static const char* const handlers[] = {"QIS_Trigger", "QIS_OnEnter", "QIS_OnSetUp", "QIS_OnExit", "QIS_OnLose"};
+            const uint32_t quests = static_cast<uint32_t>(set.questRecords.size());
+            table.insert(table.end(), reinterpret_cast<const unsigned char*>(&quests), reinterpret_cast<const unsigned char*>(&quests) + 4);
+            for (const std::vector<unsigned char>& record : set.questRecords)
+            {
+                std::vector<unsigned char> q = record;
+                const uint32_t id = le32At(q, 0);
+                for (int h = 0; id != 0 && h < 5; ++h)
+                {
+                    const auto it = places.find(handlers[h] + std::to_string(id));
+                    const int32_t place = it == places.end() ? 0 : it->second;
+                    std::memcpy(q.data() + 0x10C + h * 4, &place, 4);
+                }
+                table.insert(table.end(), q.begin(), q.end());
+            }
         }
         table.insert(table.end(), set.rest.begin(), set.rest.end());
     }
