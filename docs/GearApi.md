@@ -86,6 +86,7 @@ of `gear.config` (declare your own with `---@type {my_setting: number}` on a loc
 - [Drops (gear.drops)](#drops-geardrops)
 - [Saving (gear.game)](#saving-geargame)
 - [Clipboard (gear.clipboard)](#clipboard-gearclipboard)
+- [Script variables (gear.script)](#script-variables-gearscript)
 - [Realms (gear.realm)](#realms-gearrealm)
 - [Multiplayer (gear.mp)](#multiplayer-gearmp)
 - [Custom net messages (gear.net)](#custom-net-messages-gearnet)
@@ -370,6 +371,7 @@ The files below a folder that the layers provide (not the loose files on disk), 
 | `game` | `GearGame` | The game itself: difficulty and saving. |
 | `chat` | `GearChat` | The game's chat and message lines: who sent them, the session's history, the game's overlay. |
 | `clipboard` | `GearClipboard` | The Windows clipboard: copy text out of the game. |
+| `script` | `GearScript` | The game's script variables (quest and dialog state): read, and set in single player. |
 | `realm` | `GearRealmApi` | The online play server (realms): list, switch, add. |
 | `party` | `GearParty` | Companion heroes in single player: recruit, switch control, orders. |
 | `buffs` | `GearBuffs` | Buffs, debuffs and auras on any creature: combat values for a while, with the game's spell overlays. |
@@ -3630,6 +3632,38 @@ The text on the clipboard, nil when there is none (or it is not text).
 
 - returns `string?`
 
+## Script variables (gear.script)
+
+### GearScript
+
+Reached as `gear.script`.
+
+The variables of the game's own scripts (`SetVar`, `IncVar`, `IsVarEq` ... in the script sets), which quests and dialogs keep their state in: the same names the scripts use. Only variables the loaded scripts name exist; a mod cannot add new ones. Changing one is a state change: send it as a message through a channel (`gear.net`) and write it in the handler, so the host applies it. Writing works in single player only (in a network game the server's scripts own them). Names are matched in any case: the game's script compiler keeps them in lower case.
+
+#### `gear.script.vars(prefix) -> table<string, integer>?, string?`
+
+The script variables, by name, with their values; with `prefix`, only those whose name starts with it.
+
+- `prefix`: `string` (optional)
+- returns `vars` `table<string, integer>?`
+- returns `message` `string?` - Why not (`'not available in this build'` ...).
+
+#### `gear.script.var(name) -> integer?`
+
+One script variable's value; nil if there is no such variable.
+
+- `name`: `string`
+- returns `value` `integer?`
+
+#### `gear.script.set_var(name, value) -> boolean?, string?`
+
+Sets a script variable (single player). The scripts see the new value at once: the next condition (`IsVarEq` ...) that reads it, and texts that show it (`VAR(name)`).
+
+- `name`: `string` - Up to 31 characters.
+- `value`: `integer` - A 32-bit integer.
+- returns `ok` `boolean?`
+- returns `message` `string?` - `'no such variable'`, `'single player only'` ...
+
 ## Realms (gear.realm)
 
 ### GearRealm
@@ -4484,6 +4518,8 @@ The options of `define_type`.
 | `size` | `integer[]` | The size in cells, `{width, height}` (1 to 8), written into the item record the type points to. Every type that shares that record changes too, so use it with a `look` type no other item uses (refused when the record is shared by more than one other type). (optional) |
 | `icon_scale` | `number` | With `size`: the scale the icon is drawn at in the item record (a game scroll uses 3.0 for 1 x 2 cells; a smaller number fits one cell). (optional) |
 | `look` | `integer` | Another item type whose look the new type takes (its model, inventory icon and size, price record): a potion that looks like a scroll is `define_type(id, potion_type, name, {look = scroll_type})`. What the item does stays the base's. (optional) |
+| `model` | `string` | A Granny file of the mod (`'models/blade.grn'`, inside the game's folder) the type is drawn with: in the world, the backpack and a hero's hand. It is placed like the type's own model (the look's, or the base's), and uses the textures its file names (or `set_type_texture`). Made for weapons, shields, armour pieces and potions; with no file there the type keeps its model. (optional) |
+| `values` | `string` | The value template every new item of the type starts with (loot, merchants, `gear.world.spawn`): the 130-byte value record of an item (`sWeaponInfo`, as in an export), raw or as 260 hex digits. Its first dword is set to the type. The type gets an item record of its own (a copy of its base's or its look's), so `size` then changes only this type. Items made before keep theirs. (optional) |
 
 #### `gear.inv.set_type_texture(type, spec) -> boolean?, string?`
 

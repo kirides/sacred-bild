@@ -199,6 +199,7 @@ function GearVfs.list(prefix) end
 ---@field game GearGame The game itself: difficulty and saving.
 ---@field chat GearChat The game's chat and message lines: who sent them, the session's history, the game's overlay.
 ---@field clipboard GearClipboard The Windows clipboard: copy text out of the game.
+---@field script GearScript The game's script variables (quest and dialog state): read, and set in single player.
 ---@field realm GearRealmApi The online play server (realms): list, switch, add.
 ---@field party GearParty Companion heroes in single player: recruit, switch control, orders.
 ---@field buffs GearBuffs Buffs, debuffs and auras on any creature: combat values for a while, with the game's spell overlays.

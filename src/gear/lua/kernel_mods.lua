@@ -1492,8 +1492,27 @@ local function make_env(mod)
         -- get() -> the text on the clipboard, or nil.
         get = function() return native.clipboard_get() end,
     }
-    gear.game = {
-        -- difficulty() -> 0..4: the difficulty level of the running game.
+    gear.script = {
+        -- vars(prefix?) -> {name = value} | nil, message: the game's script variables (SetVar / IsVarEq ...), those starting with prefix.
+        vars = function(prefix)
+            assert(prefix == nil or type(prefix) == 'string', 'prefix must be a string')
+            return native.script_vars(prefix)
+        end,
+        -- var(name) -> value | nil: one script variable.
+        var = function(name)
+            assert(type(name) == 'string', 'name must be a string')
+            local all = native.script_vars(name)
+            return all and all[name]
+        end,
+        -- set_var(name, value) -> true | nil, message: single player only (in a network game the server's scripts own them).
+        set_var = function(name, value)
+            assert(type(name) == 'string', 'name must be a string')
+            assert(type(value) == 'number' and value == math.floor(value) and value >= -2147483648 and value <= 2147483647, 'value must be a 32-bit integer')
+            if gear.mp.mode() ~= 'single' then return nil, 'single player only' end
+            return native.script_set_var(name, value)
+        end,
+    }
+    gear.game = {        -- difficulty() -> 0..4: the difficulty level of the running game.
         difficulty = function() return native.difficulty() end,
         -- map_markers() -> {{x, y, kind, region}, ...}: the world map's service symbols (merchant 0, blacksmith 1, combo master 2, horse trader 3).
         map_markers = function() return native.map_markers() end,

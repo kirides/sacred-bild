@@ -10,6 +10,7 @@ static const Sig::Entry kGearSigs[] = {
     {"cObjectManager_unlink", "83 EC 1C 53 55 8B 6C 24 28 56 33 F6", 0, Sig::Take::Match, &Gear::Addr::cObjectManager_unlink}, // 005FC8B0, 005FC910
     {"rtDynamicCast", "55 8B EC 6A FF 68 ?? ?? ?? ?? 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 64 89 25 00 00 00 00 83 EC 3C", 0, Sig::Take::Match, &Gear::Addr::rtDynamicCast}, // 0084A961, 00849701
     {"cObject_typeDescriptor", "8D 14 80 68 ?? ?? ?? ?? 56 8D 04 50 8B 0C 81 51", 4, Sig::Take::Abs32, &Gear::Addr::cObject_typeDescriptor}, // 008EB648, 008E9648
+    {"g_scriptVars", "8B 0D ?? ?? ?? ?? 8D 3C F6 C1 E7 02 8D 44 24 1C", 2, Sig::Take::Abs32, &Gear::Addr::g_scriptVars}, // 00AB44D0, 00AB2450
     {"cCreature_typeDescriptor", "8B 44 24 04 83 EC 44 56 57 6A 00 68 ?? ?? ?? ??", 12, Sig::Take::Abs32, &Gear::Addr::cCreature_typeDescriptor}, // 008EB660, 008E9660
     {"g_pApp", "8B 0D ?? ?? ?? ?? 8D 44 24 64 83 CE 03 50 6A 20", 2, Sig::Take::Abs32, &Gear::Addr::g_pApp}, // 00CDCA1C, 00CDA99C
     {"g_pUiManager", "6A 01 C7 05 ?? ?? ?? ?? 00 00 00 00 FF 50 04 C3", 4, Sig::Take::Abs32, &Gear::Addr::g_pUiManager}, // 017EEBBC, 017ECB3C

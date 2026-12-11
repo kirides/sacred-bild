@@ -21,6 +21,9 @@ namespace Gear::Addr
     // Objects. ENG 00AD5C40: the object manager, nullptr before a game ran; its +4 / +8 are the begin and end of a
     // vector of object pointers indexed by id (ids 1..16 are the players' heroes).
     inline Sacred::Global<void*> g_pObjectManager{};
+    // ENG 00AB44D0: the script variables, a vector (begin, end, capacity) of 0x24-byte entries: the name (char[0x20], zero-ended) and
+    // the value (int32 at +0x20). The script commands SetVar / IsVarEq ... and ConstructVar ("VAR(name)" in texts) use it.
+    inline Sacred::Global<uint8_t*> g_scriptVars{};
     // ENG 00603E30: the local player's hero, nullptr if there is none.
     inline Sacred::Thiscall<void*(void* manager)> cObjectManager_hero{};
     // ENG 005FBA40 ("cObjectManager::create"): creates an object of type `type` (an index into the 0x80-byte type

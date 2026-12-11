@@ -48,6 +48,7 @@
 #include <atomic>
 #include <cctype>
 #include <cstring>
+#include <memory>
 #include <mutex>
 #include <thread>
 #include <string>
@@ -2030,6 +2031,116 @@ namespace LuaNative
     }
 
 
+    // The script variables (Gear::Addr::g_scriptVars): 0x24-byte entries, the name (char[0x20]) and the value (int32 at +0x20).
+    constexpr size_t kScriptVarSize = 0x24;
+    constexpr size_t kScriptVarName = 0x20;
+
+    // Copies up to `max` entries (name, value) into `names` / `values`; the count, or -1 if the vector cannot be read.
+    int readScriptVars(char (*names)[kScriptVarName + 1], int32_t* values, int max)
+    {
+        if (!Gear::Addr::g_scriptVars)
+        {
+            return -1;
+        }
+        __try
+        {
+            uint8_t* begin = Gear::Addr::g_scriptVars.get()[0];
+            uint8_t* end = Gear::Addr::g_scriptVars.get()[1];
+            if (!begin || end < begin || (end - begin) % kScriptVarSize != 0)
+            {
+                return begin ? -1 : 0;
+            }
+            int n = 0;
+            for (uint8_t* e = begin; e < end && n < max; e += kScriptVarSize, ++n)
+            {
+                std::memcpy(names[n], e, kScriptVarName);
+                names[n][kScriptVarName] = 0;
+                values[n] = *reinterpret_cast<int32_t*>(e + kScriptVarName);
+            }
+            return n;
+        }
+        __except (EXCEPTION_EXECUTE_HANDLER)
+        {
+            return -1;
+        }
+    }
+
+    // Writes the value of the variable `name`; 1 written, 0 no such variable, -1 the vector cannot be read.
+    int writeScriptVar(const char* name, int32_t value)
+    {
+        if (!Gear::Addr::g_scriptVars)
+        {
+            return -1;
+        }
+        __try
+        {
+            uint8_t* begin = Gear::Addr::g_scriptVars.get()[0];
+            uint8_t* end = Gear::Addr::g_scriptVars.get()[1];
+            if (!begin || end < begin || (end - begin) % kScriptVarSize != 0)
+            {
+                return begin ? -1 : 0;
+            }
+            for (uint8_t* e = begin; e < end; e += kScriptVarSize)
+            {
+                if (_strnicmp(reinterpret_cast<const char*>(e), name, kScriptVarName) == 0)   // the script compiler keeps names in lower case
+                {
+                    *reinterpret_cast<int32_t*>(e + kScriptVarName) = value;
+                    return 1;
+                }
+            }
+            return 0;
+        }
+        __except (EXCEPTION_EXECUTE_HANDLER)
+        {
+            return -1;
+        }
+    }
+
+    // native.script_vars([prefix]) -> {name = value} | nil, message: the game's script variables (those whose name starts with prefix,
+    // in any case: the script compiler keeps the names in lower case).
+    int nativeScriptVars(lua_State* L)
+    {
+        const char* prefix = luaL_optstring(L, 1, "");
+        const size_t plen = std::strlen(prefix);
+        constexpr int kMax = 16384;
+        auto names = std::make_unique<char[][kScriptVarName + 1]>(kMax);
+        auto values = std::make_unique<int32_t[]>(kMax);
+        const int n = readScriptVars(names.get(), values.get(), kMax);
+        if (n < 0)
+        {
+            return pushFailure(L, Gear::Addr::g_scriptVars ? "the script variables cannot be read" : "not available in this build");
+        }
+        lua_createtable(L, 0, n);
+        for (int i = 0; i < n; ++i)
+        {
+            if (names[i][0] && _strnicmp(names[i], prefix, plen) == 0)
+            {
+                lua_pushinteger(L, values[i]);
+                lua_setfield(L, -2, names[i]);
+            }
+        }
+        return 1;
+    }
+
+    // native.script_set_var(name, value) -> true | nil, message
+    int nativeScriptSetVar(lua_State* L)
+    {
+        size_t len = 0;
+        const char* name = luaL_checklstring(L, 1, &len);
+        const auto value = static_cast<int32_t>(luaL_checkinteger(L, 2));
+        if (len == 0 || len >= kScriptVarName)
+        {
+            return pushFailure(L, "bad variable name");
+        }
+        const int r = writeScriptVar(name, value);
+        if (r <= 0)
+        {
+            return pushFailure(L, r == 0 ? "no such variable" : Gear::Addr::g_scriptVars ? "the script variables cannot be written" : "not available in this build");
+        }
+        lua_pushboolean(L, 1);
+        return 1;
+    }
+
     void registerWorld(lua_State* L, bool automation)
     {
         static constexpr luaL_Reg kNatives[] = {
@@ -2052,6 +2163,8 @@ namespace LuaNative
             {"equip_active", nativeEquipActive},
             {"take_equip", nativeTakeEquip},
             {"portals", nativePortals},
+            {"script_vars", nativeScriptVars},
+            {"script_set_var", nativeScriptSetVar},
             {"open_teleporter", nativeOpenTeleporter},
             {"show_text", nativeShowText},
             {"creature_effect", nativeCreatureEffect},

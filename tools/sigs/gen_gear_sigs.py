@@ -31,6 +31,9 @@ GEAR = [
     ('cObjectManager_unlink', 0x005FC8B0, 'func'),
     ('rtDynamicCast', 0x0084A961, 'func'),
     ('cObject_typeDescriptor', 0x008EB648, 'data'),
+    # The script variables (src/gear/world/world_lua.cpp, gear.script): a vector (begin, end, capacity) of 0x24-byte entries, the name
+    # (char[0x20]) and the value (int32 at +0x20); the condition commands (IsVarEq ..., 0x499xxx) and ConstructVar (0x460720) read it.
+    ('g_scriptVars', 0x00AB44D0, 'data'),
     ('cCreature_typeDescriptor', 0x008EB660, 'data'),
     # Automation (src/gear/automation.cpp).
     ('g_pApp', 0x00CDCA1C, 'data', 0x00401CF7),   # not the reference in cGranny_renderShadow, which SacredBild detours
