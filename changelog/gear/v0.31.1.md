@@ -1,4 +1,4 @@
-## v0.31.1 (2026-12-10)
+## v0.31.1 (2026-12-11)
 
 - Improved: less frame time for mods that ask every frame whether it is a network game (`gear.mp.active`) or for one of the game's windows (`gear.ui.window`), and for key bindings of mods.
 - Improved: less frame time for events, key bindings and mods that use `gear.npc` without an NPC in the world.
