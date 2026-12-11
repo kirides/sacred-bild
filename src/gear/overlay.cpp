@@ -1659,6 +1659,10 @@ namespace
         FindClose(h);
     }
 
+    // SCRIPTS\CUSTOMMOTION.TXT: motions for slots of the game's models (MODEL = "X.GRN", then MOTION_<slot> = "Y.GRN" lines), read when
+    // the game rebuilds PAK\Models.tmp. The game has none; the mods' texts are joined.
+    constexpr const char* kCustomMotion = "scripts\\custommotion.txt";
+
     bool isAddonPak(const std::string& name)
     {
         for (const char* prefix : {"items", "models", "texture"})
@@ -1725,6 +1729,11 @@ namespace
             } while (FindNextFileW(h, &fd));
             FindClose(h);
         }
+        if (exists(dir + "\\SCRIPTS\\CUSTOMMOTION.TXT"))
+        {
+            g_nativeMerges[kCustomMotion].push_back({rules.id, dir + "\\SCRIPTS\\CUSTOMMOTION.TXT"});
+            rules.native = true;
+        }
         findScriptSets(dir + "\\bin", "bin", rules);
         if (exists(dir + "\\bin\\Balance.bin"))
         {
@@ -1736,6 +1745,17 @@ namespace
             g_worldMerges.push_back({rules.id, dir + "\\World"});
             rules.native = true;
         }
+    }
+
+    bool appendText(std::vector<unsigned char>& into, const std::vector<unsigned char>& mod)
+    {
+        if (!into.empty() && into.back() != '\n')
+        {
+            into.push_back('\r');
+            into.push_back('\n');
+        }
+        into.insert(into.end(), mod.begin(), mod.end());
+        return true;
     }
 
     uint32_t le32At(const std::vector<unsigned char>& d, size_t at)
@@ -2431,7 +2451,7 @@ namespace
         for (const auto& [game, sources] : g_nativeMerges)
         {
             std::vector<unsigned char> data;
-            if (!readAll(g_gameDirReal + "\\" + game, data))
+            if (!readAll(g_gameDirReal + "\\" + game, data) && game != kCustomMotion)
             {
                 LOG("Overlay: cannot read the game's {}: the mods' records and texts for it are not used", game);
                 continue;
@@ -2453,6 +2473,7 @@ namespace
                 const bool done = game == "pak\\weapon.pak"     ? mergeRecords(kWeaponPak, data, mod, why)
                                   : game == "pak\\creature.pak" ? mergeRecords(kCreaturePak, data, mod, why)
                                   : game == "bin\\balance.bin"  ? mergeChangedBytes(data, original, mod, why)
+                                  : game == kCustomMotion       ? appendText(data, mod)
                                                                 : mergeTexts(data, mod, why);
                 if (!done)
                 {
