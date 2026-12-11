@@ -885,6 +885,106 @@ bool Classes::readItemRecord(uint32_t type, uint8_t* out, size_t size, const cha
     return true;
 }
 
+namespace
+{
+    // Own item records: the engine keeps one 0x102-byte item record (Weapon.pak: size, icon, price, the value template at +0x80) per
+    // item type in a table at types+0x563004 (count at +0x563000) and points a type to it by the u16 at +0x18 of its type record. Every
+    // engine reader takes the table and its count from the type manager each time (no copy of the pointer is kept), and looks records
+    // up by index or by the item id at +0x80. A mod type that wants its own values gets a record of its own: the table is grown once
+    // (allocated with the engine's operator new, the old one is left alone) by one slot per mod type id.
+    constexpr uint32_t kOwnFirst = 6150, kOwnCount = 50;
+    int32_t g_gameRecords = -1; // the table's count before it was grown
+
+    bool growItemTable(uintptr_t types, const char*& error)
+    {
+        if (g_gameRecords >= 0)
+        {
+            return true;
+        }
+        int32_t count = 0;
+        uintptr_t table = 0;
+        if (!readAt(types, 0x563000, count) || !readAt(types, 0x563004, table) || !table || count < 1 || count + static_cast<int32_t>(kOwnCount) > 0xFFFF)
+        {
+            error = "the item record table is not there";
+            return false;
+        }
+        if (!Addr::engine_new)
+        {
+            error = "no allocator of the engine";
+            return false;
+        }
+        const size_t bytes = (static_cast<size_t>(count) + kOwnCount) * kItemRecordSize;
+        void* fresh = Addr::engine_new(static_cast<uint32_t>(bytes));
+        if (!fresh)
+        {
+            error = "out of memory";
+            return false;
+        }
+        std::memset(fresh, 0, bytes);
+        if (!copyBytes(reinterpret_cast<uintptr_t>(fresh), table, static_cast<size_t>(count) * kItemRecordSize))
+        {
+            error = "the game faulted on the item record table";
+            return false;
+        }
+        const uintptr_t freshAddr = reinterpret_cast<uintptr_t>(fresh);
+        const int32_t grown = count + static_cast<int32_t>(kOwnCount);
+        // the pointer first, then the count: a reader in between sees the old count over the new (bigger) table
+        if (!copyBytes(types + 0x563004, reinterpret_cast<uintptr_t>(&freshAddr), 4) || !copyBytes(types + 0x563000, reinterpret_cast<uintptr_t>(&grown), 4))
+        {
+            error = "the game faulted on the type manager";
+            return false;
+        }
+        g_gameRecords = count;
+        LOG("Classes: item record table grown from {} to {} records for the values of mod item types", count, grown);
+        return true;
+    }
+}
+
+bool Classes::setTypeValues(uint32_t type, const uint8_t* values, size_t size, const char*& error)
+{
+    uintptr_t dst = 0, types = 0, table = 0;
+    if (!g_definedTypes.count(type) || type < kOwnFirst || type >= kOwnFirst + kOwnCount || !typeRecordAddress(type, dst))
+    {
+        error = "the type was not made by define_type";
+        return false;
+    }
+    if (size != kItemRecordSize - 0x80)
+    {
+        error = "the values are 130 bytes (0x82)";
+        return false;
+    }
+    if (!readAt(Addr::g_pTypeManager.address, 0, types) || !types)
+    {
+        error = "the type table is not there";
+        return false;
+    }
+    if (!growItemTable(types, error))
+    {
+        return false;
+    }
+    uint16_t current = 0;
+    if (!readAt(types, 0x563004, table) || !table || !readAt(dst, 0x18, current))
+    {
+        error = "the type has no item record";
+        return false;
+    }
+    const uint16_t own = static_cast<uint16_t>(g_gameRecords + static_cast<int32_t>(type - kOwnFirst));
+    const uintptr_t record = table + static_cast<uintptr_t>(own) * kItemRecordSize;
+    // a fresh copy of the record the type points to now (its base's or its look's: size, icon, price), then the values; the item id
+    // at +0x80 is the type's own, so lookups by id find this record
+    if (current != own && !copyBytes(record, table + static_cast<uintptr_t>(current) * kItemRecordSize, kItemRecordSize))
+    {
+        error = "the game faulted on the item record";
+        return false;
+    }
+    if (!copyBytes(record + 0x80, reinterpret_cast<uintptr_t>(values), size) || !copyBytes(record + 0x80, reinterpret_cast<uintptr_t>(&type), 4) ||
+        !copyBytes(dst + 0x18, reinterpret_cast<uintptr_t>(&own), 2))
+    {
+        error = "the game faulted on the item record";
+        return false;
+    }
+    return true;
+}
 bool Classes::setTypeSize(uint32_t type, uint32_t width, uint32_t height, float iconScale, const char*& error)
 {
     uintptr_t dst = 0;

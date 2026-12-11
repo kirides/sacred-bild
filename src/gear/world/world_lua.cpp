@@ -1340,6 +1340,19 @@ namespace LuaNative
         lua_pushboolean(L, 1);
         return 1;
     }
+    // native.item_set_values(type, bytes) -> true | nil, message
+    int nativeItemSetValues(lua_State* L)
+    {
+        const char* error = nullptr;
+        size_t size = 0;
+        const char* bytes = luaL_checklstring(L, 2, &size);
+        if (!Classes::setTypeValues(static_cast<uint32_t>(luaL_checknumber(L, 1)), reinterpret_cast<const uint8_t*>(bytes), size, error))
+        {
+            return pushFailure(L, error);
+        }
+        lua_pushboolean(L, 1);
+        return 1;
+    }
     // native.item_set_size(type, w, h) -> true | nil, message
     int nativeItemSetSize(lua_State* L)
     {
@@ -2086,6 +2099,7 @@ namespace LuaNative
             {"item_define_type", nativeItemDefineType},
             {"item_copy_words", nativeItemCopyWords},
             {"item_set_size", nativeItemSetSize},
+        {"item_set_values", nativeItemSetValues},
             {"item_type_texture", nativeItemTypeTexture},
             {"item_record", nativeItemRecord},
             {"item_use", nativeItemUse},

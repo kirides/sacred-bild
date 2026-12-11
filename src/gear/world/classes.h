@@ -97,6 +97,9 @@ namespace Classes
     // The raw item record (0x102 bytes) an item type points to.
     bool readItemRecord(uint32_t type, uint8_t* out, size_t size, const char*& error);
     bool setTypeSize(uint32_t type, uint32_t width, uint32_t height, float iconScale, const char*& error);
+    // The value template (0x82 bytes, the engine's sWeaponInfo) every new item of a mod type starts with: the type gets an item record of
+    // its own (a copy of the one it points to, in a grown record table), so loot, merchants and spawns make it with these values.
+    bool setTypeValues(uint32_t type, const uint8_t* values, size_t size, const char*& error);
     bool copyTypeWords(uint32_t type, uint32_t from, const uint32_t* offsets, size_t count, const char*& error);
     bool defineItemType(uint32_t type, uint32_t base, uint32_t art, uint32_t nameText, const char*& error);
 

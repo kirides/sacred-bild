@@ -416,6 +416,13 @@ function inv.define_type(type_id, base, name_text, opts)
         for off = 0x34, 0x58, 4 do words[#words + 1] = off end
         ok, err = native.item_copy_words(type_id, opts.look, words)
     end
+    if ok and opts and opts.values then
+        -- own values: hex text or the 130 raw bytes (as `inv.values` reads them from an export)
+        local bytes = opts.values
+        if #bytes == 260 then bytes = inv.unhex(bytes) end
+        if not bytes then return nil, 'values: not hex' end
+        ok, err = native.item_set_values(type_id, bytes)
+    end
     if ok and opts and opts.size then ok, err = native.item_set_size(type_id, opts.size[1] or opts.size.w, opts.size[2] or opts.size.h, opts.icon_scale) end
     return ok, err
 end
