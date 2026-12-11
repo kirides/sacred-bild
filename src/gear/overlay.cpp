@@ -1619,7 +1619,7 @@ namespace
 
     // --- the game's own files in a mod (as the Sacred ModKit builds them) ---------------------------------------------------------
     // A mod folder in the game's layout: PAK\ITEMSnn.PAK, PAK\MODELSnn.PAK, PAK\TEXTUREnn.PAK (nn 00..15: the game's add-on paks, loaded
-    // by the game itself next to its own) are served as they are; PAK\Weapon.pak (records) and scripts\<language>\global.res (texts) have no
+    // by the game itself next to its own) are served as they are; PAK\Weapon.pak and PAK\Creature.pak (records) and scripts\<language>\global.res (texts) have no
     // add-on form: every mod's are merged into copies of the game's (a later mod wins a record or text two have), built once in
     // SacredGear-native\ and served instead of the game's. The game rebuilds PAK\Models.tmp and Texture.TMP itself when the paks change.
 
@@ -1702,7 +1702,7 @@ namespace
                     }
                     rules.files.try_emplace(game, path);
                 }
-                else if (name == "weapon.pak")
+                else if (name == "weapon.pak" || name == "creature.pak")
                 {
                     g_nativeMerges[game].push_back({rules.id, path});
                     rules.native = true;
@@ -1740,31 +1740,54 @@ namespace
         return v;
     }
 
-    // Weapon.pak: 0x100-byte header (count at +4), then 0x102-byte records with the item type at +0x80 (and zeroed room).
-    bool mergeWeapons(std::vector<unsigned char>& into, const std::vector<unsigned char>& mod, std::string& why)
+    // A pak of fixed-size records keyed by a type id: a 0x100-byte header (count at +4), then the records. Weapon.pak: 0x102-byte
+    // records with the item type at +0x80 (and zeroed room); Creature.pak: 0x56-byte records with the object type at +0 (the engine
+    // keys a type by its last record, so a replaced record keeps its place).
+    struct RecordPak
     {
-        constexpr size_t header = 0x100, size = 0x102;
-        if (into.size() < header || mod.size() < header || std::memcmp(into.data(), "WPN", 3) != 0 || std::memcmp(mod.data(), "WPN", 3) != 0)
+        const char* signature;
+        const char* name;
+        size_t size;
+        size_t key;
+        bool lastWins;    // the engine keys a type by its last record (else the first)
+    };
+    constexpr RecordPak kWeaponPak{"WPN", "Weapon.pak", 0x102, 0x80, false};
+    constexpr RecordPak kCreaturePak{"CIF", "Creature.pak", 0x56, 0, true};
+
+    bool mergeRecords(const RecordPak& pak, std::vector<unsigned char>& into, const std::vector<unsigned char>& mod, std::string& why)
+    {
+        constexpr size_t header = 0x100;
+        const size_t size = pak.size;
+        if (into.size() < header || mod.size() < header || std::memcmp(into.data(), pak.signature, 3) != 0 ||
+            std::memcmp(mod.data(), pak.signature, 3) != 0)
         {
-            why = "not a Weapon.pak";
+            why = std::string("not a ") + pak.name;
             return false;
         }
         uint32_t count = le32At(into, 4);
         const uint32_t add = le32At(mod, 4);
         if (header + static_cast<uint64_t>(count) * size > into.size() || header + static_cast<uint64_t>(add) * size > mod.size())
         {
-            why = "a Weapon.pak is damaged";
+            why = std::string("a ") + pak.name + " is damaged";
             return false;
         }
         std::unordered_map<uint32_t, uint32_t> byType;
         for (uint32_t i = 0; i < count; ++i)
         {
-            byType.try_emplace(le32At(into, header + i * size + 0x80), i);
+            const uint32_t type = le32At(into, header + i * size + pak.key);
+            if (pak.lastWins)
+            {
+                byType[type] = i;
+            }
+            else
+            {
+                byType.try_emplace(type, i);
+            }
         }
         for (uint32_t k = 0; k < add; ++k)
         {
             const size_t from = header + k * size;
-            const uint32_t type = le32At(mod, from + 0x80);
+            const uint32_t type = le32At(mod, from + pak.key);
             const auto found = byType.find(type);
             const uint32_t index = found != byType.end() ? found->second : count++;
             byType[type] = index;
@@ -2402,8 +2425,10 @@ namespace
                     continue;
                 }
                 key += "-" + std::to_string(mod.size()) + "-" + std::to_string(crc32Of(mod.data(), mod.size()));
-                const bool weapons = game == "pak\\weapon.pak";
-                if (!(weapons ? mergeWeapons(data, mod, why) : mergeTexts(data, mod, why)))
+                const bool done = game == "pak\\weapon.pak"     ? mergeRecords(kWeaponPak, data, mod, why)
+                                  : game == "pak\\creature.pak" ? mergeRecords(kCreaturePak, data, mod, why)
+                                                                : mergeTexts(data, mod, why);
+                if (!done)
                 {
                     LOG("Overlay: {}: {} not merged: {}", source.id, game, why);
                     ok = false;
