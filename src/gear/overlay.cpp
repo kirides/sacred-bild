@@ -27,6 +27,8 @@ namespace
         std::unordered_map<std::string, std::string> patches;   // game path -> the patch file (absolute) of a `patch:` rule
         bool saves = false;
         std::string savesRoot;                                  // absolute, no trailing backslash
+        bool native = false;                                    // ships game files to merge (Weapon.pak, global.res)
+        bool merged = false;                                    // the merged copies of all mods' game files (not a mod)
     };
 
     std::vector<ModRules> g_rules;
@@ -1573,7 +1575,7 @@ namespace
         g_handoff.clear();
         for (const ModRules& r : g_rules)
         {
-            if (!r.files.empty())
+            if ((!r.files.empty() || r.native) && !r.merged)
             {
                 g_handoff += (g_handoff.empty() ? "" : ",") + r.id;
             }
@@ -1614,16 +1616,280 @@ namespace
         return out;
     }
 
-    // Reads mods\<id>\overlay.txt.
+    // --- the game's own files in a mod (as the Sacred ModKit builds them) ---------------------------------------------------------
+    // A mod folder in the game's layout: PAK\ITEMSnn.PAK, PAK\MODELSnn.PAK, PAK\TEXTUREnn.PAK (nn 00..15: the game's add-on paks, loaded
+    // by the game itself next to its own) are served as they are; PAK\Weapon.pak (records) and scripts\<language>\global.res (texts) have no
+    // add-on form: every mod's are merged into copies of the game's (a later mod wins a record or text two have), built once in
+    // SacredGear-native\ and served instead of the game's. The game rebuilds PAK\Models.tmp and Texture.TMP itself when the paks change.
+
+    struct NativeSource
+    {
+        std::string id;
+        std::string path;       // absolute
+    };
+    std::map<std::string, std::vector<NativeSource>> g_nativeMerges;   // game path (lower case) -> the mods' files, in mod order
+
+    bool isAddonPak(const std::string& name)
+    {
+        for (const char* prefix : {"items", "models", "texture"})
+        {
+            const size_t n = std::strlen(prefix);
+            if (name.size() == n + 6 && name.compare(0, n, prefix) == 0 && std::isdigit(static_cast<unsigned char>(name[n])) &&
+                std::isdigit(static_cast<unsigned char>(name[n + 1])) && name.compare(n + 2, 4, ".pak") == 0)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    void readNative(const std::string& dir, ModRules& rules)
+    {
+        WIN32_FIND_DATAW fd;
+        HANDLE h = FindFirstFileW(widen(dir + "\\PAK\\*").c_str(), &fd);
+        if (h != INVALID_HANDLE_VALUE)
+        {
+            do
+            {
+                if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
+                {
+                    continue;
+                }
+                const std::string name = lower(narrow(fd.cFileName)), game = "pak\\" + name, path = dir + "\\PAK\\" + narrow(fd.cFileName);
+                if (isAddonPak(name))
+                {
+                    if (exists(g_gameDirReal + "\\" + game))
+                    {
+                        LOG("Overlay: {}: the game has its own {}: the mod's is not used (give the mod another add-on number)", rules.id, game);
+                        continue;
+                    }
+                    for (const ModRules& other : g_rules)
+                    {
+                        if (other.files.count(game))
+                        {
+                            LOG("Overlay: {}: {} is also {}'s: {}'s is used", rules.id, game, other.id, other.id);
+                        }
+                    }
+                    rules.files.try_emplace(game, path);
+                }
+                else if (name == "weapon.pak")
+                {
+                    g_nativeMerges[game].push_back({rules.id, path});
+                    rules.native = true;
+                }
+            } while (FindNextFileW(h, &fd));
+            FindClose(h);
+        }
+        h = FindFirstFileW(widen(dir + "\\scripts\\*").c_str(), &fd);
+        if (h != INVALID_HANDLE_VALUE)
+        {
+            do
+            {
+                const std::string language = narrow(fd.cFileName);
+                const std::string path = dir + "\\scripts\\" + language + "\\global.res";
+                if ((fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && language != "." && language != ".." && exists(path))
+                {
+                    g_nativeMerges["scripts\\" + lower(language) + "\\global.res"].push_back({rules.id, path});
+                    rules.native = true;
+                }
+            } while (FindNextFileW(h, &fd));
+            FindClose(h);
+        }
+    }
+
+    uint32_t le32At(const std::vector<unsigned char>& d, size_t at)
+    {
+        uint32_t v = 0;
+        std::memcpy(&v, d.data() + at, 4);
+        return v;
+    }
+
+    // Weapon.pak: 0x100-byte header (count at +4), then 0x102-byte records with the item type at +0x80 (and zeroed room).
+    bool mergeWeapons(std::vector<unsigned char>& into, const std::vector<unsigned char>& mod, std::string& why)
+    {
+        constexpr size_t header = 0x100, size = 0x102;
+        if (into.size() < header || mod.size() < header || std::memcmp(into.data(), "WPN", 3) != 0 || std::memcmp(mod.data(), "WPN", 3) != 0)
+        {
+            why = "not a Weapon.pak";
+            return false;
+        }
+        uint32_t count = le32At(into, 4);
+        const uint32_t add = le32At(mod, 4);
+        if (header + static_cast<uint64_t>(count) * size > into.size() || header + static_cast<uint64_t>(add) * size > mod.size())
+        {
+            why = "a Weapon.pak is damaged";
+            return false;
+        }
+        std::unordered_map<uint32_t, uint32_t> byType;
+        for (uint32_t i = 0; i < count; ++i)
+        {
+            byType.try_emplace(le32At(into, header + i * size + 0x80), i);
+        }
+        for (uint32_t k = 0; k < add; ++k)
+        {
+            const size_t from = header + k * size;
+            const uint32_t type = le32At(mod, from + 0x80);
+            const auto found = byType.find(type);
+            const uint32_t index = found != byType.end() ? found->second : count++;
+            byType[type] = index;
+            const size_t at = header + static_cast<size_t>(index) * size;
+            if (into.size() < at + size)
+            {
+                into.resize(at + size, 0);
+            }
+            std::memcpy(into.data() + at, mod.data() + from, size);
+        }
+        std::memcpy(into.data() + 4, &count, 4);
+        return true;
+    }
+
+    // global.res: the mod's texts replace the ones of the same key (all entries of it), new keys go in key order.
+    bool mergeTexts(std::vector<unsigned char>& into, const std::vector<unsigned char>& mod, std::string& why)
+    {
+        std::map<uint32_t, std::vector<TextEntry>> entries;
+        auto read = [&](const std::vector<unsigned char>& table, bool replace) {
+            if (table.size() < 4 || 4 + static_cast<uint64_t>(le32At(table, 0)) * 16 > table.size())
+            {
+                return false;
+            }
+            std::map<uint32_t, std::vector<TextEntry>> own;
+            for (uint32_t i = 0, n = le32At(table, 0); i < n; ++i)
+            {
+                const size_t e = 4 + static_cast<size_t>(i) * 16;
+                const uint64_t from = static_cast<uint64_t>(le32At(table, e + 4)) + 4, length = le32At(table, e + 12);
+                if (from + length > table.size())
+                {
+                    return false;
+                }
+                TextEntry entry;
+                entry.flags = le32At(table, e + 8);
+                entry.text.assign(table.begin() + static_cast<size_t>(from), table.begin() + static_cast<size_t>(from + length));
+                own[le32At(table, e)].push_back(std::move(entry));
+            }
+            for (auto& [key, list] : own)
+            {
+                if (replace || !entries.count(key))
+                {
+                    entries[key] = std::move(list);
+                }
+            }
+            return true;
+        };
+        if (!read(into, false) || !read(mod, true))
+        {
+            why = "a text table is damaged";
+            return false;
+        }
+        into.clear();
+        uint32_t total = 0;
+        for (const auto& [key, list] : entries)
+        {
+            total += static_cast<uint32_t>(list.size());
+        }
+        auto put = [&](uint32_t v) {
+            const unsigned char* p = reinterpret_cast<const unsigned char*>(&v);
+            into.insert(into.end(), p, p + 4);
+        };
+        put(total);
+        uint32_t offset = total * 16;
+        for (const auto& [key, list] : entries)
+        {
+            for (const TextEntry& entry : list)
+            {
+                put(key);
+                put(offset);
+                put(entry.flags);
+                put(static_cast<uint32_t>(entry.text.size()));
+                offset += static_cast<uint32_t>(entry.text.size());
+            }
+        }
+        for (const auto& [key, list] : entries)
+        {
+            for (const TextEntry& entry : list)
+            {
+                into.insert(into.end(), entry.text.begin(), entry.text.end());
+            }
+        }
+        return true;
+    }
+
+    // Builds the merged copies (kept while the game's file and every mod's are the same) and the rules that serve them.
+    void buildNativeMerges()
+    {
+        if (g_nativeMerges.empty())
+        {
+            return;
+        }
+        ModRules merged;
+        merged.id = "(game files of the mods)";
+        merged.merged = true;
+        const std::string root = g_gameDirReal + "\\SacredGear-native";
+        merged.dir = widen(root);
+        for (const auto& [game, sources] : g_nativeMerges)
+        {
+            std::vector<unsigned char> data;
+            if (!readAll(g_gameDirReal + "\\" + game, data))
+            {
+                LOG("Overlay: cannot read the game's {}: the mods' records and texts for it are not used", game);
+                continue;
+            }
+            std::string key = std::to_string(data.size()) + "-" + std::to_string(crc32Of(data.data(), data.size()));
+            std::string ids;
+            bool ok = true;
+            for (const NativeSource& source : sources)
+            {
+                std::vector<unsigned char> mod;
+                std::string why;
+                if (!readAll(source.path, mod))
+                {
+                    LOG("Overlay: {}: cannot read {}", source.id, source.path);
+                    continue;
+                }
+                key += "-" + std::to_string(mod.size()) + "-" + std::to_string(crc32Of(mod.data(), mod.size()));
+                const bool weapons = game == "pak\\weapon.pak";
+                if (!(weapons ? mergeWeapons(data, mod, why) : mergeTexts(data, mod, why)))
+                {
+                    LOG("Overlay: {}: {} not merged: {}", source.id, game, why);
+                    ok = false;
+                    break;
+                }
+                ids += (ids.empty() ? "" : ", ") + source.id;
+            }
+            if (!ok || ids.empty())
+            {
+                continue;
+            }
+            const std::string cache = root + "\\" + game;
+            std::vector<unsigned char> stored;
+            if (!(exists(cache) && readAll(cache + ".key", stored) && std::string(stored.begin(), stored.end()) == key))
+            {
+                if (!writeAll(cache, data))
+                {
+                    LOG("Overlay: cannot write {}: the mods' records and texts for {} are not used", cache, game);
+                    continue;
+                }
+                writeAll(cache + ".key", std::vector<unsigned char>(key.begin(), key.end()));
+            }
+            merged.files[game] = cache;
+            LOG("Overlay: {} merged from {} ({} bytes)", game, ids, data.size());
+        }
+        if (!merged.files.empty())
+        {
+            g_rules.push_back(std::move(merged));     // last: a mod's own overlay.txt rule for the same file wins
+        }
+    }
+
+    // Reads mods\<id>\overlay.txt (if there is one) and the game files of the mod.
     bool readRules(const std::wstring& modDir, const std::string& id, ModRules& rules)
     {
+        rules.id = id;
+        rules.dir = modDir;
+        readNative(narrow(modDir), rules);
         std::ifstream file(modDir + L"\\overlay.txt");
         if (!file)
         {
-            return false;
+            return !rules.files.empty() || rules.native;
         }
-        rules.id = id;
-        rules.dir = modDir;
         const std::string dir = narrow(modDir);
         std::string line;
         int lineNo = 0;
@@ -1687,7 +1953,7 @@ namespace
                 }
             }
         }
-        return !rules.files.empty() || rules.saves;
+        return !rules.files.empty() || rules.saves || rules.native;
     }
 }
 
@@ -1750,7 +2016,7 @@ bool Overlay::install(const std::wstring& gameDir)
                 continue;
             }
             ModRules rules;
-            if (readRules(gameDir + L"\\mods\\" + name, id, rules) && !(g_server && rules.files.empty()))
+            if (readRules(gameDir + L"\\mods\\" + name, id, rules) && !(g_server && rules.files.empty() && !rules.native))
             {
                 LOG("Overlay: mod {}: {} file rule(s){}", id, rules.files.size(),
                     rules.saves ? ", saves in " + rules.savesRoot : std::string{});
@@ -1759,6 +2025,7 @@ bool Overlay::install(const std::wstring& gameDir)
         } while (FindNextFileW(h, &fd));
         FindClose(h);
     }
+    buildNativeMerges();
     if (g_rules.empty())
     {
         return false;
@@ -1860,9 +2127,26 @@ std::vector<std::string> Overlay::changers(const std::string& fileName)
         const auto has = [&matches](const auto& rules) {
             return std::any_of(rules.begin(), rules.end(), [&matches](const auto& rule) { return matches(rule.first); });
         };
+        if (r.merged)
+        {
+            continue;
+        }
         if (has(r.files) || has(r.patches))
         {
             out.push_back(r.id);
+        }
+    }
+    for (const auto& [game, sources] : g_nativeMerges)
+    {
+        if (matches(game))
+        {
+            for (const NativeSource& source : sources)
+            {
+                if (std::find(out.begin(), out.end(), source.id) == out.end())
+                {
+                    out.push_back(source.id);
+                }
+            }
         }
     }
     return out;
