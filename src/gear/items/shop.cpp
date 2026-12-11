@@ -166,6 +166,59 @@ namespace
         }
     }
 
+    // The script machine's list of merchants' fixed wares: a vector of {merchant object id, item type} that EquipNPC on a merchant
+    // fills (0x481D80). The engine's own step that stocks them (0x6DA1A0) hands the list to its lookup (0x4A67A0) by value and then
+    // walks its own, still empty, copy, so in Sacred Gold no merchant ever shows them; Gear stocks them after the engine stocked a page.
+    constexpr uintptr_t kFixedWares = 0x7650;
+
+    std::vector<uint32_t> fixedWares(uint32_t merchant)
+    {
+        std::vector<uint32_t> types;
+        const uintptr_t machine = reinterpret_cast<uintptr_t>(Addr::g_scriptMachine.get());
+        uintptr_t begin = 0, end = 0;
+        if (!merchant || !machine || !readAt(machine + kFixedWares, begin) || !readAt(machine + kFixedWares + 4, end) || end < begin
+            || end - begin > 0x10000 * 8)
+        {
+            return types;
+        }
+        for (uintptr_t p = begin; p + 8 <= end; p += 8)
+        {
+            uint32_t who = 0, type = 0;
+            // The list is saved with the game and the script's start code may add the same wares again: each type once.
+            if (readAt(p, who) && readAt(p + 4, type) && who == merchant && type && type < 0x2000
+                && std::find(types.begin(), types.end(), type) == types.end())
+            {
+                types.push_back(type);
+            }
+        }
+        return types;
+    }
+
+    // Stocks the merchant's fixed wares on a page the way 0x6DA1A0 would have: each type through the one-item stocker, quality 0.
+    void stockFixedWares(uintptr_t window, uint32_t merchant, uint32_t container)
+    {
+        // Every page of the shop is stocked in the same breath: the wares go on the first one only, once per opening.
+        static uint32_t s_lastMerchant = 0;
+        static ULONGLONG s_lastTick = 0;
+        const ULONGLONG now = GetTickCount64();
+        const bool again = merchant == s_lastMerchant && now - s_lastTick < 1000;
+        s_lastMerchant = merchant;
+        s_lastTick = now;
+        const std::vector<uint32_t> types = again ? std::vector<uint32_t>() : fixedWares(merchant);
+        if (types.empty())
+        {
+            return;
+        }
+        const size_t before = Inventory::items(container).size();
+        t_api = true;
+        for (uint32_t type : types)
+        {
+            callStock(window, type, 0);
+        }
+        t_api = false;
+        LOG("Shop: merchant {} fixed wares on page {}: {} of {} stocked", merchant, container, Inventory::items(container).size() - before, types.size());
+    }
+
     // The item ids in a page's grid, sorted.
     std::vector<uint32_t> wareIds(uint32_t container)
     {
@@ -253,6 +306,10 @@ namespace
         if (reason && gridOf(window, grid, number))
         {
             learnPage(window);
+            if (frame.clearAll)
+            {
+                stockFixedWares(window, after, number);
+            }
             if (g_active.load(std::memory_order_relaxed))
             {
                 LuaHost::shopStock(reason, after, number, heroLevel());
