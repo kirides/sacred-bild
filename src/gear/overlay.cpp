@@ -1706,7 +1706,7 @@ namespace
                     }
                     rules.files.try_emplace(game, path);
                 }
-                else if (name == "weapon.pak" || name == "creature.pak")
+                else if (name == "weapon.pak" || name == "creature.pak" || name == "mixed.pak")
                 {
                     g_nativeMerges[game].push_back({rules.id, path});
                     rules.native = true;
@@ -2436,6 +2436,169 @@ namespace
         LOG("Overlay: the world merged from {} ({} objects, {} sectors{})", ids, objects.size(), sectors.size(), fresh ? ", kept" : "");
     }
 
+    // mixed.pak (MIX): a 0x100-byte header (+4 entry count), {u32 tag 99, u32 offset, u32 size} per entry, then the sprite groups (an
+    // empty group is 16 zero bytes). There is no add-on mixed pak: a mod's mixed.pak holds only its own groups (the other entries size
+    // 0), put into a copy of the game's, which grows. A piece (0x40 bytes after the 16-byte group header) whose texture index (+0x20) is 0
+    // names its texture in its first 32 bytes, which the engine skips: the merge puts in that texture's Texture.TMP index, counted over
+    // texture.pak and the TEXTUREnn.PAK in use (nn rising, each pak's count at +4 after the ones before).
+    std::unordered_map<std::string, uint32_t> g_textureIndex;   // texture name (lower case) -> Texture.TMP index
+    std::string g_textureKey;                                  // the texture paks in use (part of mixed.pak's cache key)
+
+    std::string pakEntryName(const std::vector<unsigned char>& pak, size_t at)
+    {
+        std::string name;
+        for (size_t i = 0; i < 0x20 && at + i < pak.size() && pak[at + i] != 0; ++i)
+        {
+            name.push_back(static_cast<char>(pak[at + i]));
+        }
+        return lower(name);
+    }
+
+    void buildTextureIndex()
+    {
+        g_textureIndex.clear();
+        uint32_t first = 0;
+        const HANDLE h = CreateFileW(widen(g_gameDirReal + "\\pak\\texture.pak").c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                                     nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (h != INVALID_HANDLE_VALUE)
+        {
+            unsigned char head[8]{};
+            DWORD got = 0;
+            if (ReadFile(h, head, sizeof(head), &got, nullptr) && got == sizeof(head))
+            {
+                std::memcpy(&first, head + 4, 4);
+            }
+            CloseHandle(h);
+        }
+        g_textureKey = std::to_string(first);
+        for (int n = 0; n < 16; ++n)
+        {
+            char name[32];
+            std::snprintf(name, sizeof(name), "pak\\texture%02d.pak", n);
+            std::string path;
+            for (const ModRules& r : g_rules)
+            {
+                const auto f = r.files.find(name);
+                if (f != r.files.end())
+                {
+                    path = f->second;    // the first mod's, as served
+                    break;
+                }
+            }
+            if (path.empty() && exists(g_gameDirReal + "\\" + name))
+            {
+                path = g_gameDirReal + "\\" + name;
+            }
+            std::vector<unsigned char> pak;
+            if (path.empty() || !readAll(path, pak) || pak.size() < 0x100)
+            {
+                continue;
+            }
+            const uint32_t count = le32At(pak, 4);
+            g_textureKey += "-" + std::to_string(n) + ":" + std::to_string(pak.size()) + ":" + std::to_string(crc32Of(pak.data(), pak.size()));
+            for (uint32_t i = 1; i < count && 0x100 + (i + 1) * 12ull <= pak.size(); ++i)
+            {
+                const uint32_t offset = le32At(pak, 0x100 + i * 12 + 4), size = le32At(pak, 0x100 + i * 12 + 8);
+                if (size >= 0x20 && offset + static_cast<uint64_t>(size) <= pak.size())
+                {
+                    g_textureIndex.try_emplace(pakEntryName(pak, offset), first + i);
+                }
+            }
+            first += count;
+        }
+    }
+
+    bool readMixed(const std::vector<unsigned char>& pak, std::vector<std::vector<unsigned char>>& out)
+    {
+        if (pak.size() < 0x100 || std::memcmp(pak.data(), "MIX", 3) != 0)
+        {
+            return false;
+        }
+        const uint32_t count = le32At(pak, 4);
+        if (0x100 + static_cast<uint64_t>(count) * 12 > pak.size())
+        {
+            return false;
+        }
+        out.assign(count, {});
+        for (uint32_t i = 0; i < count; ++i)
+        {
+            const uint32_t offset = le32At(pak, 0x100 + i * 12 + 4), size = le32At(pak, 0x100 + i * 12 + 8);
+            if (size > 0 && offset + static_cast<uint64_t>(size) <= pak.size())
+            {
+                out[i].assign(pak.begin() + offset, pak.begin() + offset + size);
+            }
+        }
+        return true;
+    }
+
+    bool mergeMixed(std::vector<unsigned char>& into, const std::vector<unsigned char>& mod, std::string& why)
+    {
+        std::vector<std::vector<unsigned char>> groups, add;
+        if (!readMixed(into, groups) || !readMixed(mod, add))
+        {
+            why = "not a mixed.pak";
+            return false;
+        }
+        unsigned unresolved = 0;
+        for (size_t id = 0; id < add.size(); ++id)
+        {
+            std::vector<unsigned char>& g = add[id];
+            if (g.empty())
+            {
+                continue;
+            }
+            const uint32_t pieces = g.size() >= 16 ? le32At(g, 0) : 0;
+            for (uint32_t p = 0; p < pieces && 16 + (p + 1) * 0x40ull <= g.size(); ++p)
+            {
+                const size_t at = 16 + p * 0x40;
+                if (le32At(g, at + 0x20) != 0 || g[at] == 0)
+                {
+                    continue;
+                }
+                const auto found = g_textureIndex.find(pakEntryName(g, at));
+                if (found == g_textureIndex.end())
+                {
+                    ++unresolved;
+                    continue;
+                }
+                std::memcpy(g.data() + at + 0x20, &found->second, 4);
+            }
+            if (groups.size() <= id)
+            {
+                groups.resize(id + 1);
+            }
+            groups[id] = std::move(g);
+        }
+        if (unresolved != 0)
+        {
+            LOG("Overlay: mixed.pak: {} sprite piece(s) name a texture no texture pak in use has", unresolved);
+        }
+        const uint32_t count = static_cast<uint32_t>(groups.size());
+        size_t total = 0x100 + static_cast<size_t>(count) * 12;
+        for (const auto& g : groups)
+        {
+            total += g.empty() ? 16 : g.size();
+        }
+        std::vector<unsigned char> out(total, 0);
+        std::memcpy(out.data(), into.data(), 0x100);
+        std::memcpy(out.data() + 4, &count, 4);
+        size_t at = 0x100 + static_cast<size_t>(count) * 12;
+        for (uint32_t i = 0; i < count; ++i)
+        {
+            const uint32_t tag = 99, offset = static_cast<uint32_t>(at), size = groups[i].empty() ? 16 : static_cast<uint32_t>(groups[i].size());
+            std::memcpy(out.data() + 0x100 + i * 12, &tag, 4);
+            std::memcpy(out.data() + 0x100 + i * 12 + 4, &offset, 4);
+            std::memcpy(out.data() + 0x100 + i * 12 + 8, &size, 4);
+            if (!groups[i].empty())
+            {
+                std::memcpy(out.data() + at, groups[i].data(), size);
+            }
+            at += size;
+        }
+        into = std::move(out);
+        return true;
+    }
+
     // Builds the merged copies (kept while the game's file and every mod's are the same) and the rules that serve them.
     void buildNativeMerges()
     {
@@ -2448,6 +2611,10 @@ namespace
         merged.merged = true;
         const std::string root = g_gameDirReal + "\\SacredGear-native";
         merged.dir = widen(root);
+        if (g_nativeMerges.count("pak\\mixed.pak"))
+        {
+            buildTextureIndex();
+        }
         for (const auto& [game, sources] : g_nativeMerges)
         {
             std::vector<unsigned char> data;
@@ -2458,6 +2625,10 @@ namespace
             }
             const std::vector<unsigned char> original = data;
             std::string key = std::to_string(data.size()) + "-" + std::to_string(crc32Of(data.data(), data.size()));
+            if (game == "pak\\mixed.pak")
+            {
+                key += "-t" + g_textureKey;
+            }
             std::string ids;
             bool ok = true;
             for (const NativeSource& source : sources)
@@ -2474,6 +2645,7 @@ namespace
                                   : game == "pak\\creature.pak" ? mergeRecords(kCreaturePak, data, mod, why)
                                   : game == "bin\\balance.bin"  ? mergeChangedBytes(data, original, mod, why)
                                   : game == kCustomMotion       ? appendText(data, mod)
+                                  : game == "pak\\mixed.pak"    ? mergeMixed(data, mod, why)
                                                                 : mergeTexts(data, mod, why);
                 if (!done)
                 {
