@@ -3575,4 +3575,9 @@ function kernel.current()
     return current and current.id or nil
 end
 
+-- The folder of the mod whose code runs now (nil outside a mod's code).
+function kernel.current_dir()
+    return current and current.dir or nil
+end
+
 return kernel

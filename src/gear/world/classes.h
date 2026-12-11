@@ -100,6 +100,9 @@ namespace Classes
     // The value template (0x82 bytes, the engine's sWeaponInfo) every new item of a mod type starts with: the type gets an item record of
     // its own (a copy of the one it points to, in a grown record table), so loot, merchants and spawns make it with these values.
     bool setTypeValues(uint32_t type, const uint8_t* values, size_t size, const char*& error);
+    // The model of a mod type from a Granny file of the mod (`file` its full path, inside the game's folder): the file gets a Models.tmp
+    // record of its own (a copy of the type's current model's: scale, motions; made on the first lookup) and the type a short name of it.
+    bool setTypeModel(uint32_t type, const std::wstring& file, const char*& error);
     bool copyTypeWords(uint32_t type, uint32_t from, const uint32_t* offsets, size_t count, const char*& error);
     bool defineItemType(uint32_t type, uint32_t base, uint32_t art, uint32_t nameText, const char*& error);
 
@@ -109,6 +112,8 @@ namespace Classes
 
     // Installs the ability lookups and the rune class checks (called by install).
     bool installAliases();
+    // Installs the model lookup for mod models (called by install).
+    bool installModModels();
 
     // The combat art or spell id in flight of a creature object (word at +0x120; 0 none).
     uint32_t artInFlight(uint32_t id);

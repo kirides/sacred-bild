@@ -416,6 +416,10 @@ function inv.define_type(type_id, base, name_text, opts)
         for off = 0x34, 0x58, 4 do words[#words + 1] = off end
         ok, err = native.item_copy_words(type_id, opts.look, words)
     end
+    if ok and opts and opts.model then
+        -- a Granny file of the mod (`models/blade.grn`): drawn for the type in the world, the inventory and the hand
+        ok, err = native.item_set_model(type_id, kernel.current_dir and kernel.current_dir() or '.', opts.model)
+    end
     if ok and opts and opts.values then
         -- own values: hex text or the 130 raw bytes (as `inv.values` reads them from an export)
         local bytes = opts.values

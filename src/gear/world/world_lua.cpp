@@ -1340,6 +1340,20 @@ namespace LuaNative
         lua_pushboolean(L, 1);
         return 1;
     }
+    // native.item_set_model(type, mod folder, path) -> true | nil, message
+    int nativeItemSetModel(lua_State* L)
+    {
+        const char* error = nullptr;
+        size_t dirLen = 0, relLen = 0;
+        const char* dir = luaL_checklstring(L, 2, &dirLen);
+        const char* rel = luaL_checklstring(L, 3, &relLen);
+        if (!Classes::setTypeModel(static_cast<uint32_t>(luaL_checknumber(L, 1)), LuaNative::modPath(dir, dirLen, rel, relLen), error))
+        {
+            return pushFailure(L, error);
+        }
+        lua_pushboolean(L, 1);
+        return 1;
+    }
     // native.item_set_values(type, bytes) -> true | nil, message
     int nativeItemSetValues(lua_State* L)
     {
@@ -2100,6 +2114,7 @@ namespace LuaNative
             {"item_copy_words", nativeItemCopyWords},
             {"item_set_size", nativeItemSetSize},
         {"item_set_values", nativeItemSetValues},
+        {"item_set_model", nativeItemSetModel},
             {"item_type_texture", nativeItemTypeTexture},
             {"item_record", nativeItemRecord},
             {"item_use", nativeItemUse},

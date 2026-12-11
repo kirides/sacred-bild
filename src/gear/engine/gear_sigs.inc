@@ -143,6 +143,7 @@ static const Sig::Entry kGearSigs[] = {
     {"cObject3D_loadModel", "83 EC 18 53 8B 5C 24 20 55 56 84 DB 57 8B F1 0F 84 91 02 00 00", 0, Sig::Take::Match, &Gear::Addr::cObject3D_loadModel}, // 0044C330
     {"cCreature_playMotionArt", "8B 44 24 04 83 EC 28 53 8B D9 55 56 8B 4B 10", 0, Sig::Take::Match, &Gear::Addr::cCreature_playMotionArt}, // 00593770
     {"cObject3D_playAnim", "83 EC 30 53 8B D9 55 56 8B 43 14 57 C1 E8 1A", 0, Sig::Take::Match, &Gear::Addr::cObject3D_playAnim}, // 0044A6C0
+    {"cModelManager_find", "81 EC DC 00 00 00 53 55 56 8B B4 24 EC 00 00 00 85 F6 57 8B E9", 0, Sig::Take::Match, &Gear::Addr::cModelManager_find}, // 00411F50
     {"cModelManager_getMotion", "8B 44 24 0C 81 EC EC 00 00 00 3D 00 01 00 00", 0, Sig::Take::Match, &Gear::Addr::cModelManager_getMotion}, // 004118B0
     {"cCreature_update", "6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 64 89 25 00 00 00 00 81 EC 78 03 00 00 53 55 8B E9 56", 0, Sig::Take::Match, &Gear::Addr::cCreature_update}, // 005941A0
     {"cCreature_playAnim", "83 EC 08 53 55 56 8B F1 57 DD 86 2D 02 00 00", 0, Sig::Take::Match, &Gear::Addr::cCreature_playAnim}, // 005930B0

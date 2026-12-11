@@ -985,6 +985,270 @@ bool Classes::setTypeValues(uint32_t type, const uint8_t* values, size_t size, c
     }
     return true;
 }
+namespace
+{
+    // Mod models: Granny files of a mod drawn for a mod type. The model manager keeps its Models.tmp records (0x4AA bytes: the name at +0,
+    // motions at +0x70, scale at +0x470, the pak at +0x47C) in a vector (+0x48 begin, +0x4C end, +0x50 capacity) and loads a model by
+    // record name through 0x411F50, which with the byte at +0x45 set first reads the loose file ".\PAK\<name>". A mod model gets a record
+    // of its own named "..\<path from the game folder>" (a copy of the type's model's record) and a short alias ("MK_xxxxxxxx.GRN") in the
+    // type record's model name (+0x37, 36 characters): the lookup hook turns the alias into the record name, puts the record's index into
+    // the lookup's cache and lets the engine read the file.
+    constexpr uintptr_t kModelBegin = 0x48, kModelEnd = 0x4C, kModelCap = 0x50, kModelRecord = 0x4AA, kModelCache = 0x84, kModelLoose = 0x45;
+    constexpr uintptr_t kTypeModelName = 0x37;
+    constexpr size_t kTypeModelNameSize = 0x5C - 0x37, kModelNameSize = 0x70;
+
+    struct ModModel
+    {
+        std::string record;          // the record's name: "..\mods\<mod>\<path>"
+        std::string donor;           // the model whose record it copies (the type's model when it was set)
+        uint32_t index = UINT32_MAX; // its index in the model manager's vector (made on the first lookup: the manager lives with a game)
+    };
+    std::mutex g_modModelsLock;
+    std::map<std::string, ModModel> g_modModels; // alias (upper case) -> model
+    decltype(Addr::cModelManager_find)::Ptr g_origModelFind = nullptr;
+
+
+    std::string upper(std::string s)
+    {
+        for (char& c : s)
+        {
+            c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+        }
+        return s;
+    }
+
+    // Appends a record to the model manager's vector (grown by 256 with the engine's operator new when it is full; the old buffer is left).
+    bool appendModelRecord(uintptr_t manager, const uint8_t* record, uint32_t& index, const char*& error)
+    {
+        uintptr_t begin = 0, end = 0, cap = 0;
+        if (!readAt(manager, kModelBegin, begin) || !readAt(manager, kModelEnd, end) || !readAt(manager, kModelCap, cap) || !begin || end < begin ||
+            cap < end || (end - begin) % kModelRecord != 0 || (cap - begin) % kModelRecord != 0)
+        {
+            error = "the model records are not there";
+            return false;
+        }
+        if (cap - end < kModelRecord)
+        {
+            const size_t count = (end - begin) / kModelRecord, grown = count + 256;
+            void* fresh = Addr::engine_new ? Addr::engine_new(static_cast<uint32_t>(grown * kModelRecord)) : nullptr;
+            if (!fresh)
+            {
+                error = "no memory for the model records";
+                return false;
+            }
+            std::memset(fresh, 0, grown * kModelRecord);
+            const uintptr_t f = reinterpret_cast<uintptr_t>(fresh), fEnd = f + count * kModelRecord, fCap = f + grown * kModelRecord;
+            if (!copyBytes(f, begin, count * kModelRecord) || !copyBytes(manager + kModelBegin, reinterpret_cast<uintptr_t>(&f), 4) ||
+                !copyBytes(manager + kModelEnd, reinterpret_cast<uintptr_t>(&fEnd), 4) || !copyBytes(manager + kModelCap, reinterpret_cast<uintptr_t>(&fCap), 4))
+            {
+                error = "the game faulted on the model records";
+                return false;
+            }
+            LOG("Classes: model records grown from {} to {} for mod models", count, grown);
+            begin = f;
+            end = fEnd;
+        }
+        const uintptr_t next = end + kModelRecord;
+        if (!copyBytes(end, reinterpret_cast<uintptr_t>(record), kModelRecord) || !copyBytes(manager + kModelEnd, reinterpret_cast<uintptr_t>(&next), 4))
+        {
+            error = "the game faulted on the model records";
+            return false;
+        }
+        index = static_cast<uint32_t>((end - begin) / kModelRecord);
+        return true;
+    }
+
+    // The record of a model name (compared without case), 0 if there is none.
+    uintptr_t findModelRecord(uintptr_t manager, const char* name)
+    {
+        uintptr_t begin = 0, end = 0;
+        if (!readAt(manager, kModelBegin, begin) || !readAt(manager, kModelEnd, end) || !begin || end <= begin)
+        {
+            return 0;
+        }
+        __try
+        {
+            for (uintptr_t r = begin; r + kModelRecord <= end; r += kModelRecord)
+            {
+                if (_strnicmp(reinterpret_cast<const char*>(r), name, kModelNameSize) == 0)
+                {
+                    return r;
+                }
+            }
+        }
+        __except (EXCEPTION_EXECUTE_HANDLER)
+        {
+        }
+        return 0;
+    }
+
+    // The model's record in this manager: made (a copy of the donor's record, named after the file) unless the record at its index is
+    // still its own (a new game makes the manager again).
+    bool ensureModelRecord(uintptr_t manager, const std::string& alias, ModModel& model)
+    {
+        uintptr_t begin = 0, end = 0;
+        if (!readAt(manager, kModelBegin, begin) || !readAt(manager, kModelEnd, end) || !begin || end <= begin)
+        {
+            return false;
+        }
+        if (model.index != UINT32_MAX && begin + (static_cast<uintptr_t>(model.index) + 1) * kModelRecord <= end)
+        {
+            char have[kModelNameSize] = {};
+            if (readAt(begin + static_cast<uintptr_t>(model.index) * kModelRecord, 0, have) && _strnicmp(have, model.record.c_str(), kModelNameSize) == 0)
+            {
+                return true;
+            }
+        }
+        const uintptr_t donor = findModelRecord(manager, model.donor.c_str());
+        uint8_t bytes[kModelRecord] = {};
+        if (!donor || !readAt(donor, 0, bytes))
+        {
+            LOG("Classes: mod model {}: the model {} it is placed like has no record", alias, model.donor);
+            return false;
+        }
+        std::memset(bytes, 0, kModelNameSize);
+        std::memcpy(bytes, model.record.c_str(), model.record.size());
+        const char* error = nullptr;
+        if (!appendModelRecord(manager, bytes, model.index, error))
+        {
+            LOG("Classes: mod model {}: {}", alias, error ? error : "?");
+            return false;
+        }
+        LOG("Classes: mod model {} is {} (record {}, placed like {})", alias, model.record, model.index, model.donor);
+        return true;
+    }
+
+    uint8_t __fastcall hookModelFind(void* manager, void* edx, const char* name, uint32_t* out)
+    {
+        if (name && (name[0] == 'M' || name[0] == 'm') && (name[1] == 'K' || name[1] == 'k') && name[2] == '_')
+        {
+            const uintptr_t m = reinterpret_cast<uintptr_t>(manager);
+            const ModModel* model = nullptr;
+            {
+                std::lock_guard<std::mutex> lock(g_modModelsLock);
+                auto it = g_modModels.find(upper(name));
+                if (it != g_modModels.end() && ensureModelRecord(m, it->first, it->second))
+                {
+                    model = &it->second; // entries are never removed: the pointer stays valid
+                }
+            }
+            if (model)
+            {
+                uint8_t loose = 0;
+                const uint8_t on = 1;
+                readAt(m, kModelLoose, loose);
+                copyBytes(m + kModelCache, reinterpret_cast<uintptr_t>(&model->index), 4);
+                copyBytes(m + kModelLoose, reinterpret_cast<uintptr_t>(&on), 1);
+                const uint8_t result = g_origModelFind(manager, edx, model->record.c_str(), out);
+                copyBytes(m + kModelLoose, reinterpret_cast<uintptr_t>(&loose), 1);
+                return result;
+            }
+        }
+        return g_origModelFind(manager, edx, name, out);
+    }
+}
+
+bool Classes::installModModels()
+{
+    if (!Addr::cModelManager_find || !Addr::g_pModelManager)
+    {
+        LOG("Classes: the model lookup was not found: no mod models");
+        return true;
+    }
+    return Patch::hook(g_origModelFind, Addr::cModelManager_find, hookModelFind, "cModelManager_find");
+}
+
+bool Classes::setTypeModel(uint32_t type, const std::wstring& file, const char*& error)
+{
+    uintptr_t dst = 0;
+    if (!g_definedTypes.count(type) || !typeRecordAddress(type, dst))
+    {
+        error = "the type was not made by define_type";
+        return false;
+    }
+    if (!g_origModelFind)
+    {
+        error = "this game has no mod models (the model lookup was not found)";
+        return false;
+    }
+    if (file.empty())
+    {
+        error = "the model's path leaves the mod's folder";
+        return false;
+    }
+    const DWORD attributes = GetFileAttributesW(file.c_str());
+    if (attributes == INVALID_FILE_ATTRIBUTES || (attributes & FILE_ATTRIBUTE_DIRECTORY))
+    {
+        error = "no such model file";
+        return false;
+    }
+    // the engine reads ".\PAK\<record name>" from the game's folder: the record name is the path from there, in the ANSI code page
+    wchar_t exe[MAX_PATH] = {};
+    GetModuleFileNameW(nullptr, exe, MAX_PATH);
+    wchar_t* slash = std::wcsrchr(exe, L'\\');
+    if (!slash)
+    {
+        error = "no game folder";
+        return false;
+    }
+    slash[1] = 0;
+    const std::wstring base(exe);
+    if (file.size() <= base.size() || _wcsnicmp(file.c_str(), base.c_str(), base.size()) != 0)
+    {
+        error = "the model file must be inside the game's folder";
+        return false;
+    }
+    const std::wstring tail = L"..\\" + file.substr(base.size());
+    std::string record;
+    for (wchar_t c : tail)
+    {
+        if (c < 0x20 || c > 0x7E)
+        {
+            error = "the model's path must be plain ASCII";
+            return false;
+        }
+        record += static_cast<char>(c);
+    }
+    if (record.size() >= kModelNameSize)
+    {
+        error = "the model's path is too long (keep it under 100 characters from the game folder)";
+        return false;
+    }    uint32_t hash = 2166136261u;
+    for (char c : upper(record))
+    {
+        hash = (hash ^ static_cast<uint8_t>(c)) * 16777619u;
+    }
+    char alias[32] = {};
+    std::snprintf(alias, sizeof(alias), "MK_%08X.GRN", hash);
+
+    // placed like the type's current model (its look's or its base's: scale, pak); the record is made on the first lookup
+    char current[kTypeModelNameSize + 1] = {};
+    if (!readAt(dst, kTypeModelName, current))
+    {
+        error = "the game faulted on the type record";
+        return false;
+    }
+    current[kTypeModelNameSize] = 0;
+    std::lock_guard<std::mutex> lock(g_modModelsLock);
+    if (!g_modModels.count(alias))
+    {
+        if (_strnicmp(current, "MK_", 3) == 0)
+        {
+            error = "the type already has a mod model: define it again first";
+            return false;
+        }
+        g_modModels.emplace(alias, ModModel{record, current});
+    }
+    char name[kTypeModelNameSize] = {};
+    std::memcpy(name, alias, std::strlen(alias));
+    if (!copyBytes(dst + kTypeModelName, reinterpret_cast<uintptr_t>(name), sizeof(name)))
+    {
+        error = "the game faulted on the type record";
+        return false;
+    }
+    return true;
+}
+
 bool Classes::setTypeSize(uint32_t type, uint32_t width, uint32_t height, float iconScale, const char*& error)
 {
     uintptr_t dst = 0;

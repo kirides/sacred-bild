@@ -426,6 +426,10 @@ namespace Gear::Addr
     inline Sacred::Thiscall<uint32_t(void* object, uint32_t motion, float a, uint32_t b)> cObject3D_playAnim{};
     // ENG 004118B0: thiscall (model manager, uint32_t out[5], model name, motion), ret 0xC: the clip of a motion of a model; out[3] is 0 if it has none
     inline Sacred::Thiscall<uint32_t*(void* manager, uint32_t* out, const char* name, uint32_t motion)> cModelManager_getMotion{};
+    // ENG 00411F50: thiscall (model manager, model name, uint32_t out[2]), ret 8: the Granny model of a Models.tmp record by name (a four-slot
+    // cache of record indices at +0x84, else the name map at +0x94), loaded once per record (list at +0x60); with the byte at +0x45 set it
+    // first tries the loose file ".\PAK\<name>" (Granny's file callbacks off), then models.pak. Gear's mod models (src/gear/world/classes_alias.cpp).
+    inline Sacred::Thiscall<uint8_t(void* manager, const char* name, uint32_t* out)> cModelManager_find{};
     // The creature's per-frame update (follow-up attacks and the battle stance start their clips here) and its own playAnim.
     inline Sacred::Thiscall<void(void* creature, uint32_t flag)> cCreature_update{};
     inline Sacred::Thiscall<uint32_t(void* creature, uint32_t motion, float a, uint32_t b)> cCreature_playAnim{};

@@ -525,6 +525,7 @@ bool Classes::install()
     if (Addr::cObject3D_playAnim) ok = Patch::hook(g_origPlayAnim, Addr::cObject3D_playAnim, hookPlayAnim, "cObject3D_playAnim") && ok;
     if (Addr::cModelManager_getMotion) ok = Patch::hook(g_origGetMotion, Addr::cModelManager_getMotion, hookGetMotion, "cModelManager_getMotion") && ok;
     ok = installAliases() && ok;
+    ok = installModModels() && ok;
     return ok;
 }
 
