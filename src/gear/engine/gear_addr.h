@@ -27,6 +27,9 @@ namespace Gear::Addr
     // ENG 00AABF18: the quest table, a vector (begin, end, capacity) of 0x124-byte records: +0 the quest id, +0x10C the function
     // table place of QIS_Trigger<id> (0 = look it up by name), +0x120 the state (bit 1 set up by SetUpQuest, bit 4 started).
     inline Sacred::Global<uint8_t*> g_questTable{};
+    // ENG 00AAB708: the script function table, a vector (begin, end, capacity) of 0x54-byte entries from Vectoren.bin: the name
+    // (char[0x40]) first. The runners above look names up in it.
+    inline Sacred::Global<uint8_t*> g_scriptFunctions{};
     // ENG 0046BA90: runs the script function at a function table place (cdecl (place, object the script runs for or 0, 0) -> the
     // function's result), as TriggerQuest runs a quest's trigger function. ENG 0046BF40: the same by function name (dialogs use it,
     // "Dialog:NPC_UW_DLG").

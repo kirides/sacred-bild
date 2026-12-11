@@ -3670,7 +3670,7 @@ Runs a function of the game's scripts (a `FunkCode` function by its name, such a
 
 - `name`: `string` - Up to 63 characters.
 - returns `result` `boolean?` - The function's result; nil if it could not run.
-- returns `message` `string?` - `'single player only'`, `'no hero'`, `'not available in this build'` ...
+- returns `message` `string?` - `'no such function'`, `'single player only'`, `'no hero'`, `'not available in this build'` ...
 
 #### `gear.script.quest_state(id) -> {set_up: boolean, started: boolean, bits: integer}?, string?`
 

@@ -2183,6 +2183,37 @@ namespace LuaNative
         return Gear::Addr::g_questTable.get()[0] + (static_cast<size_t>(index) * kQuestSize);
     }
 
+    // Whether the script function table has a function of this name (the runner compares in any case); -1 if it cannot be read.
+    int scriptFunctionExists(const char* name)
+    {
+        constexpr size_t kFunctionSize = 0x54, kFunctionName = 0x40;
+        if (!Gear::Addr::g_scriptFunctions)
+        {
+            return -1;
+        }
+        __try
+        {
+            uint8_t* begin = Gear::Addr::g_scriptFunctions.get()[0];
+            uint8_t* end = Gear::Addr::g_scriptFunctions.get()[1];
+            if (!begin || end < begin || (end - begin) % kFunctionSize != 0)
+            {
+                return -1;
+            }
+            for (uint8_t* e = begin; e < end; e += kFunctionSize)
+            {
+                if (_strnicmp(reinterpret_cast<const char*>(e), name, kFunctionName) == 0)
+                {
+                    return 1;
+                }
+            }
+            return 0;
+        }
+        __except (EXCEPTION_EXECUTE_HANDLER)
+        {
+            return -1;
+        }
+    }
+
     // Runs a script function by name for the hero, as the game's dialogs do; -1 if it crashed.
     int callScriptFunction(const char* name, void* hero)
     {
@@ -2237,7 +2268,8 @@ namespace LuaNative
                Gear::Addr::cScriptMachine_startQuest && Gear::Addr::g_scriptMachine;
     }
 
-    // native.script_call(name) -> result (boolean) | nil, message: runs a function of the game's scripts (FunkCode) for the local hero.
+    // native.script_call(name) -> result (boolean) | nil, message: runs a function of the game's scripts (FunkCode) for the local hero;
+    // "no such function" if the function table has none of that name.
     int nativeScriptCall(lua_State* L)
     {
         size_t len = 0;
@@ -2254,6 +2286,10 @@ namespace LuaNative
         if (!hero)
         {
             return pushFailure(L, "no hero");
+        }
+        if (scriptFunctionExists(name) == 0)
+        {
+            return pushFailure(L, "no such function");
         }
         const int r = callScriptFunction(name, hero);
         if (r < 0)

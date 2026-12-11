@@ -35,7 +35,7 @@ function GearScript.set_var(name, value) end
 --- `QIS_OnEnter<id>`) for the local hero, as the game's dialogs do (single player).
 ---@param name string Up to 63 characters.
 ---@return boolean? result The function's result; nil if it could not run.
----@return string? message `'single player only'`, `'no hero'`, `'not available in this build'` ...
+---@return string? message `'no such function'`, `'single player only'`, `'no hero'`, `'not available in this build'` ...
 function GearScript.call(name) end
 
 --- A quest's state: whether the start code set it up (`SetUpQuest`) and whether it has started; `bits` is the raw state.

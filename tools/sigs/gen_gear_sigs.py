@@ -38,6 +38,7 @@ GEAR = [
     # it), the function runner by place (0x46BA90) and by name (0x46BF40), the quest start (0x46C160, thiscall on the script
     # machine 0xAACF80, which the script command switch 0x475680 runs on).
     ('g_questTable', 0x00AABF18, 'data'),
+    ('g_scriptFunctions', 0x00AAB708, 'data'),
     ('scriptRunFunction', 0x0046BA90, 'func'),
     ('scriptCallFunction', 0x0046BF40, 'func'),
     ('cScriptMachine_startQuest', 0x0046C160, 'func'),
