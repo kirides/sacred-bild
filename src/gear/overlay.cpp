@@ -1628,6 +1628,34 @@ namespace
         std::string path;       // absolute
     };
     std::map<std::string, std::vector<NativeSource>> g_nativeMerges;   // game path (lower case) -> the mods' files, in mod order
+    std::map<std::string, std::vector<NativeSource>> g_scriptMerges;   // script set ("bin\\type_npc_elve", lower case) -> the mods' sets
+
+    // The files of a script set of the game (bin\<set>\): run once when a game starts, the functions and their table, the quest code.
+    constexpr const char* kScriptFiles[] = {"startcode.bin", "funkcode.bin", "vectoren.bin", "questcode.bin", "questpoolcode.bin"};
+
+    void findScriptSets(const std::string& dir, const std::string& relative, ModRules& rules)
+    {
+        if (exists(dir + "\\StartCode.bin"))
+        {
+            g_scriptMerges[lower(relative)].push_back({rules.id, dir});
+            rules.native = true;
+        }
+        WIN32_FIND_DATAW fd;
+        HANDLE h = FindFirstFileW(widen(dir + "\\*").c_str(), &fd);
+        if (h == INVALID_HANDLE_VALUE)
+        {
+            return;
+        }
+        do
+        {
+            const std::string name = narrow(fd.cFileName);
+            if ((fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && name != "." && name != "..")
+            {
+                findScriptSets(dir + "\\" + name, relative + "\\" + name, rules);
+            }
+        } while (FindNextFileW(h, &fd));
+        FindClose(h);
+    }
 
     bool isAddonPak(const std::string& name)
     {
@@ -1695,6 +1723,7 @@ namespace
             } while (FindNextFileW(h, &fd));
             FindClose(h);
         }
+        findScriptSets(dir + "\\bin", "bin", rules);
     }
 
     uint32_t le32At(const std::vector<unsigned char>& d, size_t at)
@@ -1813,10 +1842,202 @@ namespace
         return true;
     }
 
+    // A script set in memory. Code is a list of instructions (u16 opcode, u16 size with the header, payload); the function table
+    // (Vectoren.bin) holds the count, an empty entry 0 and per function 0x54 bytes: name[0x40], offset and size in FunkCode.bin, three
+    // numbers of the game; other data of the game follows it and is kept.
+    struct ScriptFunction
+    {
+        std::string name;
+        unsigned char tail[12]{};               // +0x48..0x54 of the entry
+        std::vector<unsigned char> code;
+    };
+
+    struct ScriptSetData
+    {
+        std::vector<unsigned char> start, quests, questPool, rest;
+        std::vector<ScriptFunction> functions;
+    };
+
+    constexpr size_t kFunctionEntry = 0x54;
+    constexpr uint16_t kDefDialog = 0x28;
+
+    bool readScriptSet(const std::string& dir, ScriptSetData& set, std::string& key, std::string& why)
+    {
+        std::vector<unsigned char> files[5];
+        for (int i = 0; i < 5; ++i)
+        {
+            const std::string path = dir + "\\" + kScriptFiles[i];
+            if (exists(path) && !readAll(path, files[i]))
+            {
+                why = std::string("cannot read ") + kScriptFiles[i];
+                return false;
+            }
+            key += "-" + std::to_string(files[i].size()) + "-" + std::to_string(crc32Of(files[i].data(), files[i].size()));
+        }
+        set.start = std::move(files[0]);
+        set.quests = std::move(files[3]);
+        set.questPool = std::move(files[4]);
+        const std::vector<unsigned char>& code = files[1];
+        const std::vector<unsigned char>& table = files[2];
+        if (table.empty())
+        {
+            return true;
+        }
+        const uint32_t count = table.size() >= 4 ? le32At(table, 0) : 0;
+        const uint64_t end = 4 + static_cast<uint64_t>(count) * kFunctionEntry;
+        if (count < 1 || end > table.size())
+        {
+            why = "Vectoren.bin is not a function table";
+            return false;
+        }
+        for (uint32_t i = 1; i < count; ++i)
+        {
+            const unsigned char* e = table.data() + 4 + static_cast<size_t>(i) * kFunctionEntry;
+            const uint32_t offset = le32At(table, 4 + i * kFunctionEntry + 0x40), size = le32At(table, 4 + i * kFunctionEntry + 0x44);
+            if (static_cast<uint64_t>(offset) + size > code.size())
+            {
+                why = "a function lies outside FunkCode.bin";
+                return false;
+            }
+            ScriptFunction f;
+            f.name.assign(reinterpret_cast<const char*>(e), strnlen(reinterpret_cast<const char*>(e), 0x40));
+            std::memcpy(f.tail, e + 0x48, sizeof(f.tail));
+            f.code.assign(code.begin() + offset, code.begin() + offset + size);
+            set.functions.push_back(std::move(f));
+        }
+        set.rest.assign(table.begin() + static_cast<size_t>(end), table.end());
+        return true;
+    }
+
+    // The mod's code after the game's; its functions replace the game's of the same name (in place, so the table keeps its order) or are
+    // appended; a DefDialog the mod adds names its dialog function by its place in the table (1 = the first), so it is pointed there.
+    void mergeScriptSet(ScriptSetData& into, ScriptSetData&& mod)
+    {
+        for (ScriptFunction& f : mod.functions)
+        {
+            auto at = std::find_if(into.functions.begin(), into.functions.end(), [&](const ScriptFunction& g) { return g.name == f.name; });
+            if (at != into.functions.end())
+            {
+                *at = std::move(f);
+            }
+            else
+            {
+                into.functions.push_back(std::move(f));
+            }
+        }
+        for (size_t pos = 0; pos + 4 <= mod.start.size();)
+        {
+            uint16_t op = 0, size = 0;
+            std::memcpy(&op, mod.start.data() + pos, 2);
+            std::memcpy(&size, mod.start.data() + pos + 2, 2);
+            if (size < 4 || pos + size > mod.start.size())
+            {
+                break;
+            }
+            unsigned char* p = mod.start.data() + pos + 4;
+            if (op == kDefDialog && size == 4 + 80 && le32At(mod.start, pos + 4) == 0xFFFFFFFFu)
+            {
+                const std::string name = "Dialog:" + std::string(reinterpret_cast<const char*>(p + 4), strnlen(reinterpret_cast<const char*>(p + 4), 64));
+                for (size_t i = 0; i < into.functions.size(); ++i)
+                {
+                    if (into.functions[i].name == name)
+                    {
+                        const int32_t index = static_cast<int32_t>(i + 1);
+                        std::memcpy(p + 68, &index, 4);
+                        break;
+                    }
+                }
+            }
+            pos += size;
+        }
+        into.start.insert(into.start.end(), mod.start.begin(), mod.start.end());
+        into.quests.insert(into.quests.end(), mod.quests.begin(), mod.quests.end());
+        into.questPool.insert(into.questPool.end(), mod.questPool.begin(), mod.questPool.end());
+    }
+
+    // FunkCode.bin and Vectoren.bin of a set.
+    void writeFunctions(const ScriptSetData& set, std::vector<unsigned char>& code, std::vector<unsigned char>& table)
+    {
+        const uint32_t count = static_cast<uint32_t>(set.functions.size() + 1);
+        table.assign(4 + static_cast<size_t>(count) * kFunctionEntry, 0);
+        std::memcpy(table.data(), &count, 4);
+        code.clear();
+        for (size_t i = 0; i < set.functions.size(); ++i)
+        {
+            const ScriptFunction& f = set.functions[i];
+            unsigned char* e = table.data() + 4 + (i + 1) * kFunctionEntry;
+            std::memcpy(e, f.name.data(), std::min<size_t>(f.name.size(), 0x3F));
+            const uint32_t offset = static_cast<uint32_t>(code.size()), size = static_cast<uint32_t>(f.code.size());
+            std::memcpy(e + 0x40, &offset, 4);
+            std::memcpy(e + 0x44, &size, 4);
+            std::memcpy(e + 0x48, f.tail, sizeof(f.tail));
+            code.insert(code.end(), f.code.begin(), f.code.end());
+        }
+        table.insert(table.end(), set.rest.begin(), set.rest.end());
+    }
+
+    // Each script set the mods add code to: the game's set with every mod's merged in, built once in SacredGear-native\bin\<set>\.
+    void buildScriptMerges(const std::string& root, ModRules& merged)
+    {
+        for (const auto& [set, sources] : g_scriptMerges)
+        {
+            ScriptSetData data;
+            std::string key, why, ids;
+            if (!exists(g_gameDirReal + "\\" + set + "\\StartCode.bin") || !readScriptSet(g_gameDirReal + "\\" + set, data, key, why))
+            {
+                LOG("Overlay: the game has no script set {}{}{}: the mods' code for it is not used", set, why.empty() ? "" : ": ", why);
+                continue;
+            }
+            bool ok = true;
+            for (const NativeSource& source : sources)
+            {
+                ScriptSetData mod;
+                if (!readScriptSet(source.path, mod, key, why))
+                {
+                    LOG("Overlay: {}: script set {} not merged: {}", source.id, set, why);
+                    ok = false;
+                    break;
+                }
+                mergeScriptSet(data, std::move(mod));
+                ids += (ids.empty() ? "" : ", ") + source.id;
+            }
+            if (!ok)
+            {
+                continue;
+            }
+            std::vector<unsigned char> files[5];
+            files[0] = data.start;
+            writeFunctions(data, files[1], files[2]);
+            files[3] = data.quests;
+            files[4] = data.questPool;
+            const std::string cache = root + "\\" + set;
+            std::vector<unsigned char> stored;
+            if (!(exists(cache + "\\startcode.bin") && readAll(cache + "\\set.key", stored) && std::string(stored.begin(), stored.end()) == key))
+            {
+                bool written = true;
+                for (int i = 0; i < 5 && written; ++i)
+                {
+                    written = writeAll(cache + "\\" + kScriptFiles[i], files[i]);
+                }
+                if (!written)
+                {
+                    LOG("Overlay: cannot write {}: the mods' code for {} is not used", cache, set);
+                    continue;
+                }
+                writeAll(cache + "\\set.key", std::vector<unsigned char>(key.begin(), key.end()));
+            }
+            for (const char* file : kScriptFiles)
+            {
+                merged.files[set + "\\" + file] = cache + "\\" + file;
+            }
+            LOG("Overlay: script set {} merged from {} ({} functions)", set, ids, data.functions.size());
+        }
+    }
+
     // Builds the merged copies (kept while the game's file and every mod's are the same) and the rules that serve them.
     void buildNativeMerges()
     {
-        if (g_nativeMerges.empty())
+        if (g_nativeMerges.empty() && g_scriptMerges.empty())
         {
             return;
         }
@@ -1873,6 +2094,7 @@ namespace
             merged.files[game] = cache;
             LOG("Overlay: {} merged from {} ({} bytes)", game, ids, data.size());
         }
+        buildScriptMerges(root, merged);
         if (!merged.files.empty())
         {
             g_rules.push_back(std::move(merged));     // last: a mod's own overlay.txt rule for the same file wins
@@ -2139,6 +2361,19 @@ std::vector<std::string> Overlay::changers(const std::string& fileName)
     for (const auto& [game, sources] : g_nativeMerges)
     {
         if (matches(game))
+        {
+            for (const NativeSource& source : sources)
+            {
+                if (std::find(out.begin(), out.end(), source.id) == out.end())
+                {
+                    out.push_back(source.id);
+                }
+            }
+        }
+    }
+    for (const auto& [set, sources] : g_scriptMerges)
+    {
+        if (std::any_of(std::begin(kScriptFiles), std::end(kScriptFiles), [&](const char* file) { return matches(set + "\\" + file); }))
         {
             for (const NativeSource& source : sources)
             {
