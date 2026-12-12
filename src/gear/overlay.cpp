@@ -2358,7 +2358,7 @@ namespace
         }
         const std::string gameStatic = g_gameDirReal + "\\World\\Static.PAK", gameKeyx = g_gameDirReal + "\\World\\sectors.keyx",
                           gameWldx = g_gameDirReal + "\\World\\sectors.wldx";
-        std::string key = fileStamp(gameStatic) + "-" + fileStamp(gameKeyx) + "-" + fileStamp(gameWldx);
+        std::string key = "2-" + fileStamp(gameStatic) + "-" + fileStamp(gameKeyx) + "-" + fileStamp(gameWldx);   // 2: new sectors
         std::map<uint32_t, std::array<unsigned char, 64>> objects;
         std::map<uint32_t, std::pair<std::vector<unsigned char>, std::vector<unsigned char>>> sectors;   // id -> keyx record, stream
         std::string ids;
@@ -2445,12 +2445,25 @@ namespace
             LARGE_INTEGER size{};
             bool ok = o.h != INVALID_HANDLE_VALUE && GetFileSizeEx(o.h, &size);
             uint64_t at = static_cast<uint64_t>(size.QuadPart);
+            uint32_t last = 0;
+            for (const auto& [id, r] : index)
+            {
+                last = (std::max)(last, id);
+            }
+            std::vector<std::pair<std::vector<unsigned char>, std::vector<unsigned char>>*> added;
             for (auto& [id, sector] : sectors)
             {
                 const auto found = index.find(id);
                 if (found == index.end())
                 {
-                    LOG("Overlay: the world: sector {} is not the game's; left out", id);
+                    if (id > last)
+                    {
+                        added.push_back(&sector);   // in id order (the map's)
+                    }
+                    else
+                    {
+                        LOG("Overlay: the world: sector {} is not the game's; left out", id);
+                    }
                     continue;
                 }
                 const uint32_t offset = static_cast<uint32_t>(at), length = static_cast<uint32_t>(sector.second.size());
@@ -2459,6 +2472,61 @@ namespace
                 std::memcpy(keyx.data() + found->second, sector.first.data(), 0x300);
                 ok = ok && o.write(sector.second.data(), sector.second.size());
                 at += length;
+            }
+            // new sectors (a mod's records with the ids after the game's last, on map cells no sector has: +0x20 row * 100 + column):
+            // appended to sectors.keyx in id order, each only as the next id (the engine's list has count + 1 slots, by id; the new
+            // sector's objects name it at +0x0C); their neighbours (+0x2C, eight u16: NW, N, NE, E, SE, S, SW, W) and the sectors around
+            // them that point at them are set from the map cells. The engine finds a sector by its tiles (cWorld::precalcSectorLookup, a
+            // 128 x 128 table built from the list), so a sector on an empty cell is part of the world.
+            if (!added.empty())
+            {
+                std::map<uint32_t, size_t> byCell;
+                for (const auto& [id, r] : index)
+                {
+                    byCell[le32At(keyx, r + 0x20)] = r;
+                }
+                uint32_t count = le32At(keyx, 4);
+                std::vector<size_t> made;
+                for (auto* s : added)
+                {
+                    auto& sector = *s;
+                    const uint32_t cell = le32At(sector.first, 0x20), id = le32At(sector.first, 0x24);
+                    if (byCell.contains(cell) || cell >= 100 * 100 || id != last + 1)
+                    {
+                        LOG("Overlay: the world: new sector {} on map cell {}, {} is not the next id or not on an empty cell; left out", id, cell % 100, cell / 100);
+                        continue;
+                    }
+                    last = id;
+                    const uint32_t offset = static_cast<uint32_t>(at), length = static_cast<uint32_t>(sector.second.size());
+                    std::memcpy(sector.first.data() + 0xEC, &offset, 4);
+                    std::memcpy(sector.first.data() + 0xF0, &length, 4);
+                    keyx.resize(0x100 + size_t(count) * 0x300);
+                    keyx.insert(keyx.end(), sector.first.begin(), sector.first.end());
+                    byCell[cell] = 0x100 + size_t(count) * 0x300;
+                    made.push_back(0x100 + size_t(count) * 0x300);
+                    ++count;
+                    ok = ok && o.write(sector.second.data(), sector.second.size());
+                    at += length;
+                }
+                std::memcpy(keyx.data() + 4, &count, 4);
+                static constexpr int dc[8] = {-1, 0, 1, 1, 1, 0, -1, -1}, dr[8] = {-1, -1, -1, 0, 1, 1, 1, 0};
+                for (const size_t r : made)
+                {
+                    const int cell = static_cast<int>(le32At(keyx, r + 0x20)), c = cell % 100, w = cell / 100;
+                    const uint16_t self = static_cast<uint16_t>(le32At(keyx, r + 0x24));
+                    for (int k = 0; k < 8; ++k)
+                    {
+                        const int nc = c + dc[k], nr = w + dr[k];
+                        const auto n = nc < 0 || nr < 0 || nc >= 100 || nr >= 100 ? byCell.end() : byCell.find(uint32_t(nr * 100 + nc));
+                        const uint16_t other = n == byCell.end() ? 0 : static_cast<uint16_t>(le32At(keyx, n->second + 0x24));
+                        std::memcpy(keyx.data() + r + 0x2C + k * 2, &other, 2);
+                        if (n != byCell.end())
+                        {
+                            std::memcpy(keyx.data() + n->second + 0x2C + ((k + 4) % 8) * 2, &self, 2);
+                        }
+                    }
+                }
+                LOG("Overlay: the world: {} new sector(s), {} in all", made.size(), count);
             }
             CloseHandle(o.h);
             o.h = INVALID_HANDLE_VALUE;
