@@ -68,7 +68,7 @@ namespace DDrawRhi
     // - RenderTarget: a BGRA8 render target texture; CPU access (Lock, GetDC) reads it back into a copy in the
     //   surface's format and writes the changes back.
     // - Depth: a depth/stencil texture.
-    // - Texture: a GPU texture plus a copy in system memory the CPU locks; changes are uploaded (converted to BGRA8) when
+    // - Texture: a GPU texture plus a copy in system memory the CPU locks; changes are uploaded (converted to BGRA8, A4R4G4B4 as it is) when
     //   the texture is next drawn with. Large video-memory textures (SacredBild's atlas pages) have no copy and are
     //   only written by Blt from other textures.
     // - Memory: system memory (a DIB section where GDI can draw into it).
@@ -246,7 +246,7 @@ namespace DDrawRhi
         void uploadRect(const RECT& rect);
         // A texture of `w` x `h` with these pixels converted to the GPU format (for copies into other textures).
         nvrhi::TextureHandle temporaryTexture(const uint8_t* bits, int pitch, UINT w, UINT h, d9::D3DFORMAT format,
-            const DDPIXELFORMAT& pf);
+            const DDPIXELFORMAT& pf, nvrhi::Format target = nvrhi::Format::UNKNOWN);   // target: the format it is copied into
         bool fullRect(const RECT* in, RECT& out) const;
         HRESULT fill(const RECT& rect, DWORD color);
         HRESULT copyFrom(Surface& src, const RECT& srcRect, const RECT& dstRect, const DDCOLORKEY* key);
@@ -280,6 +280,7 @@ namespace DDrawRhi
         bool m_fontPage = false;                        // setFontPage
         std::vector<uint8_t> m_cpu;
         AlphaMask m_alpha;                              // alphaMask
+        void alphaFrom16(const uint8_t* bits, size_t pitch);    // the whole mask from a 16-bit texture's rows
         // The mask of all of the texture from BGRA8 rows; of the rectangle at (x, y), the rest kept.
         void alphaFrom(const uint8_t* bgra, size_t pitch, UINT x, UINT y, UINT w, UINT h, bool keepRest);
         std::shared_ptr<TextureStream::Job> m_stream;   // streamed: no m_cpu

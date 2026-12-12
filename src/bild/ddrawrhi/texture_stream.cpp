@@ -80,9 +80,17 @@ namespace DDrawRhi::TextureStream
                 LOG("Texture streaming: a {}x{} texture could not be read (pak {}, offset {})", s.width, s.height, s.slot, s.offset);
                 return;
             }
-            job.upload.resize(size_t(s.width) * s.height * 4);
-            const bool converted = toBgra8(job.format, job.pixelFormat, pixels.data(), static_cast<int>(pitch), s.width, s.height,
-                job.upload.data(), s.width * 4u);
+            bool converted = true;
+            if (job.native)
+            {
+                job.upload.assign(pixels.begin(), pixels.end());
+            }
+            else
+            {
+                job.upload.resize(size_t(s.width) * s.height * 4);
+                converted = toBgra8(job.format, job.pixelFormat, pixels.data(), static_cast<int>(pitch), s.width, s.height,
+                    job.upload.data(), s.width * 4u);
+            }
             LARGE_INTEGER now, frequency;
             QueryPerformanceCounter(&now);
             QueryPerformanceFrequency(&frequency);
