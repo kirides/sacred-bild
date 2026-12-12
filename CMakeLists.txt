@@ -13,6 +13,9 @@ string(REPLACE "/Ob1" "/Ob2" CMAKE_CXX_FLAGS_RELWITHDEBINFO "${CMAKE_CXX_FLAGS_R
 # ... and link like Release: CMake's default incremental linking pads every function and keeps unreferenced ones.
 string(REPLACE "/INCREMENTAL" "/INCREMENTAL:NO /OPT:REF /OPT:ICF" CMAKE_SHARED_LINKER_FLAGS_RELWITHDEBINFO "${CMAKE_SHARED_LINKER_FLAGS_RELWITHDEBINFO}")
 
+# MSBuild schedules single compiles across all projects (not one project after another, each with its own /MP pool).
+set(CMAKE_VS_GLOBALS "UseMultiToolTask=true" "EnforceProcessCountAcrossBuilds=true")
+
 find_package(imgui CONFIG REQUIRED)
 find_package(kcp CONFIG REQUIRED)
 find_package(SDL3 CONFIG REQUIRED)
@@ -31,6 +34,7 @@ find_library(LUAJIT_LIBRARY_DEBUG NAMES lua51 luajit-5.1 luajit PATHS "${VCPKG_I
 set(LUAJIT_LIBRARY optimized ${LUAJIT_LIBRARY_RELEASE} debug ${LUAJIT_LIBRARY_DEBUG})
 
 # NVRHI and the D3D12 / Vulkan headers, vendored (third_party/README.md): the renderer of [DDraw] Backend=nvrhi (docs/NvrhiRenderer.md).
+add_compile_options(/Gw)
 add_subdirectory(third_party)
 
 set(COMMON_DEFINITIONS WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS)
@@ -95,6 +99,34 @@ set(DDRAWRHI_SOURCES
 )
 # Direct3D 12 and Vulkan headers stay in these two files, away from the Direct3D 7 / 9 headers of the precompiled header.
 set_source_files_properties(src/bild/rhi/rhi_d3d12.cpp src/bild/rhi/rhi_vulkan.cpp PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
+
+# Direct3D 9Ex behind DirectDraw / Direct3D 7.
+set(DDRAW9_SOURCES
+  src/bild/ddraw9/device.cpp
+  src/bild/ddraw9/device_skin.cpp
+  src/bild/ddraw9/device_ground.cpp
+  src/bild/ddraw9/directdraw.cpp
+  src/bild/ddraw9/format.cpp
+  src/bild/ddraw9/gpu.cpp
+  src/bild/ddraw9/smaa.cpp
+  src/bild/ddraw9/surface.cpp
+  src/bild/ddraw9/vertex_buffer.cpp
+)
+
+# The renderer halves, compiled once: ddraw.dll, the UI sandbox and rhitest (bild_rhi only) link the same objects.
+add_library(bild_rhi OBJECT ${RHI_SOURCES})
+target_include_directories(bild_rhi PRIVATE src/bild)
+target_link_libraries(bild_rhi PRIVATE sacred_core nvrhi_all)
+target_compile_options(bild_rhi PRIVATE ${COMMON_OPTIONS})
+target_precompile_headers(bild_rhi PRIVATE src/bild/pch.h)
+
+set(GFX_SOURCES ${DDRAW9_SOURCES} ${DDRAWRHI_SOURCES})
+sort_sources_by_size_desc(GFX_SOURCES)
+add_library(bild_gfx OBJECT ${GFX_SOURCES})
+target_include_directories(bild_gfx PRIVATE src/bild ${DETOURS_INCLUDE_DIRS})
+target_link_libraries(bild_gfx PRIVATE sacred_core nvrhi_all libdeflate_decompress imgui::imgui)
+target_compile_options(bild_gfx PRIVATE ${COMMON_OPTIONS})
+target_precompile_headers(bild_gfx PRIVATE src/bild/pch.h)
 
 set(DDRAW_SOURCES
   src/bild/main.cpp
@@ -161,15 +193,6 @@ set(DDRAW_SOURCES
   src/bild/overlay/imgui_rhi.cpp
   src/bild/overlay/overlay.cpp
   src/bild/controller/prompts.cpp
-  src/bild/ddraw9/device.cpp
-  src/bild/ddraw9/device_skin.cpp
-  src/bild/ddraw9/device_ground.cpp
-  src/bild/ddraw9/smaa.cpp
-  src/bild/ddraw9/directdraw.cpp
-  src/bild/ddraw9/format.cpp
-  src/bild/ddraw9/gpu.cpp
-  src/bild/ddraw9/surface.cpp
-  src/bild/ddraw9/vertex_buffer.cpp
   src/bild/render/atlas.cpp
   src/bild/render/font_shadow.cpp
   src/bild/perf/fast_inflate.cpp
@@ -192,8 +215,8 @@ set(DDRAW_SOURCES
   src/bild/net/udp_transport.cpp
   src/bild/exports.def
   src/bild/version.rc
-  ${RHI_SOURCES}
-  ${DDRAWRHI_SOURCES}
+  $<TARGET_OBJECTS:bild_rhi>
+  $<TARGET_OBJECTS:bild_gfx>
 )
 sort_sources_by_size_desc(DDRAW_SOURCES)
 # Version resources: version_info.h comes from the version files plus the git short sha (and -dirty), regenerated on every
@@ -296,6 +319,7 @@ if(SACREDGEAR)
     src/gear/ui/css_compat.cpp
   )
   add_dependencies(gear_objs version_info)
+  target_precompile_headers(gear_objs PRIVATE src/gear/pch.h)
   target_include_directories(gear_objs PUBLIC ${VERSION_INFO_DIR} src/gear ${LUAJIT_INCLUDE_DIRS}/luajit ${DETOURS_INCLUDE_DIRS} ${STB_INCLUDE_DIRS})
   target_link_libraries(gear_objs PUBLIC sacred_core ${LUAJIT_LIBRARY} RmlUi::RmlUi ZLIB::ZLIB shell32)
   target_compile_definitions(gear_objs PUBLIC RMLUI_STATIC_LIB SACREDGEAR_BUILD)
@@ -383,7 +407,7 @@ endif()
 # Test bench for src/bild/rhi outside the game: device, swap chain, clears and a resize on Direct3D 12 or Vulkan.
 option(SACREDBILD_RHITEST "Build tools/test/rhitest" ON)
 if(SACREDBILD_RHITEST)
-  add_executable(rhitest tools/test/rhitest/rhitest.cpp ${RHI_SOURCES})
+  add_executable(rhitest tools/test/rhitest/rhitest.cpp $<TARGET_OBJECTS:bild_rhi>)
   target_include_directories(rhitest PRIVATE src/bild)
   target_link_libraries(rhitest PRIVATE sacred_core nvrhi_all delayimp)
   target_compile_options(rhitest PRIVATE ${COMMON_OPTIONS})
@@ -398,17 +422,8 @@ if(SACREDGEAR AND SACREDGEAR_SANDBOX)
   add_executable(gear_sandbox
     tools/sandbox/sandbox.cpp
     tools/sandbox/game_data.cpp
-    src/bild/ddraw9/device.cpp
-    src/bild/ddraw9/device_skin.cpp
-    src/bild/ddraw9/device_ground.cpp
-    src/bild/ddraw9/directdraw.cpp
-    src/bild/ddraw9/format.cpp
-    src/bild/ddraw9/gpu.cpp
-    src/bild/ddraw9/smaa.cpp
-    src/bild/ddraw9/surface.cpp
-    src/bild/ddraw9/vertex_buffer.cpp
-    ${RHI_SOURCES}
-    ${DDRAWRHI_SOURCES}
+                      $<TARGET_OBJECTS:bild_rhi>
+    $<TARGET_OBJECTS:bild_gfx>
     ${GEAR_RC}
   )
   add_dependencies(gear_sandbox version_info gear_kernel)

@@ -18,7 +18,7 @@
     }
   ],
   "buildPresets": [
-    { "name": "release", "configurePreset": "msvc-x86", "configuration": "RelWithDebInfo" },
-    { "name": "debug", "configurePreset": "msvc-x86", "configuration": "Debug" }
+    { "name": "release", "configurePreset": "msvc-x86", "configuration": "RelWithDebInfo", "jobs": 16 },
+    { "name": "debug", "configurePreset": "msvc-x86", "configuration": "Debug", "jobs": 16 }
   ]
 }

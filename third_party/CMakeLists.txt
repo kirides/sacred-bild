@@ -30,6 +30,11 @@ set(NVRHI_FETCH_DIRECTX_HEADERS OFF CACHE BOOL "" FORCE)
 set(NVRHI_FETCH_VULKAN_HEADERS OFF CACHE BOOL "" FORCE)
 add_subdirectory(nvrhi)
 
+# vulkan.hpp costs seconds per file: parsed once per library.
+target_precompile_headers(nvrhi_vk PRIVATE <vulkan/vulkan.hpp>)
+target_compile_definitions(nvrhi_d3d12 PRIVATE NOMINMAX)
+target_precompile_headers(nvrhi_d3d12 PRIVATE <directx/d3d12.h> <dxgi1_6.h>)
+
 # D3D12 Memory Allocator: NVRHI's D3D12 backend places textures in its heaps (sacred-bild: placed resources).
 add_library(D3D12MA STATIC D3D12MemoryAllocator/src/D3D12MemAlloc.cpp)
 target_include_directories(D3D12MA PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/D3D12MemoryAllocator/include)
