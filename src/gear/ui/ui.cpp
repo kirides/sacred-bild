@@ -1,3 +1,4 @@
+#include "../world/gameclock.h"
 #include "../clock.h"
 #include <unordered_map>
 #include "prof.h"
@@ -2078,6 +2079,19 @@ namespace
         draw(font, nullptr, device, &rect, c.text.c_str(), c.color, c.flags);
     }
 
+    // native.time's clock (lua_host.cpp).
+    double realSeconds()
+    {
+        static const double frequency = [] {
+            LARGE_INTEGER f{};
+            QueryPerformanceFrequency(&f);
+            return static_cast<double>(f.QuadPart);
+        }();
+        LARGE_INTEGER t;
+        QueryPerformanceCounter(&t);
+        return static_cast<double>(t.QuadPart) / frequency;
+    }
+
     void drawCooldown(IDirect3DDevice7* device, StateGuard& state, const Command& c)
     {
         if (c.duration <= 0 || c.w <= 0 || c.h <= 0)
@@ -2087,14 +2101,7 @@ namespace
         double left = c.ends;
         if (!(c.flags & 1))
         {
-            static const double frequency = [] {
-                LARGE_INTEGER f{};
-                QueryPerformanceFrequency(&f);
-                return static_cast<double>(f.QuadPart);
-            }();
-            LARGE_INTEGER t;
-            QueryPerformanceCounter(&t);
-            left -= GearClock::g_override ? GearClock::g_override() : static_cast<double>(t.QuadPart) / frequency;
+            left -= c.flags & 2 ? GameClock::seconds() : GearClock::g_override ? GearClock::g_override() : realSeconds();
         }
         const float gone = 1.0f - std::clamp(static_cast<float>(left / c.duration), 0.0f, 1.0f);
         if (gone > 0 && (c.color >> 24))

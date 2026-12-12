@@ -28,6 +28,7 @@
 #include "ui/ui.h"
 #include "world/weather.h"
 #include "world/world.h"
+#include "world/gameclock.h"
 #include "engine/gear_addr.h"
 
 namespace
@@ -46,6 +47,7 @@ namespace
         { GearProf::Scope s(GearProf::ItemTip); ItemTip::frame(); }
         { GearProf::Scope s(GearProf::Drops); Drops::frame(); }
         { GearProf::Scope s(GearProf::Party); Party::frame(); }
+        GameClock::frame();
         { GearProf::Scope s(GearProf::Buffs); Buffs::frame(); }
 
         static unsigned frames = 0;

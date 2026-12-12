@@ -1207,6 +1207,7 @@ local function make_env(mod)
         config = mod.config,
         log = print_,
         time = native.time,
+        clock = {real = function() return native.time() end, game = function() return (native.game_time or native.time)() end},
         pipe = {open = function(name) return open_pipe(mod, name) end},
         emit = emit,
         events = {

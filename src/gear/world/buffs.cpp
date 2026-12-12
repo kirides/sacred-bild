@@ -1,4 +1,5 @@
 #include "buffs.h"
+#include "gameclock.h"
 #include "log.h"
 #include "patch.h"
 #include "world.h"
@@ -55,7 +56,7 @@ namespace
     struct Running
     {
         Buffs::Buff buff;
-        ULONGLONG ends = 0;     // GetTickCount64 at the end, 0: none
+        double ends = 0;        // GameClock seconds at the end, 0: none
     };
 
     std::map<uint32_t, std::vector<Running>> g_buffs;
@@ -217,13 +218,13 @@ namespace
         const auto it = g_buffs.find(id);
         if (it != g_buffs.end())
         {
-            const ULONGLONG now = GetTickCount64();
+            const double now = GameClock::seconds();
             for (const Running& r : it->second)
             {
                 if (r.buff.overlay > 0)
                 {
                     best = r.buff.overlay;
-                    left = r.ends ? (r.ends > now ? (r.ends - now) / 1000.0 : 0) : 3600;
+                    left = r.ends ? std::max(0.0, r.ends - now) : 3600;
                 }
             }
         }
@@ -281,7 +282,7 @@ namespace Buffs
         {
             return;
         }
-        const ULONGLONG now = GetTickCount64();
+        const double now = GameClock::seconds();
         for (auto it = g_buffs.begin(); it != g_buffs.end();)
         {
             const uint32_t id = it->first;
@@ -359,7 +360,7 @@ namespace Buffs
             list.end());
         Running r;
         r.buff = buff;
-        r.ends = buff.seconds > 0 ? GetTickCount64() + static_cast<ULONGLONG>(buff.seconds * 1000.0) : 0;
+        r.ends = buff.seconds > 0 ? GameClock::seconds() + buff.seconds : 0;
         list.push_back(std::move(r));
         recalc(id);
         showOverlay(id, 0);
@@ -412,11 +413,11 @@ namespace Buffs
         {
             return out;
         }
-        const ULONGLONG now = GetTickCount64();
+        const double now = GameClock::seconds();
         for (const Running& r : it->second)
         {
             Buff b = r.buff;
-            b.left = r.ends ? (r.ends > now ? (r.ends - now) / 1000.0 : 0) : 0;
+            b.left = r.ends ? std::max(0.0, r.ends - now) : 0;
             out.push_back(std::move(b));
         }
         return out;

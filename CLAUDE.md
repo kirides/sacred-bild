@@ -18,3 +18,8 @@ means minor, `break(<scope>)`/`feat!:` major; scopes `gear`, `bild`) and refresh
   `python tools/make_changelog.py` (writes each `history.md`, newest first; `--check` verifies). `changelog/` never triggers a bump.
 - Never push (the maintainer does). Their `pre-push` hook refuses `main` with a pending bump, so a forgotten bump shows up there.
 - After changing a version or `tools/make_mod_index.py`: `python tools/make_mod_index.py --check` and `python tools/test_bump_versions.py`.
+
+## Mod UI
+
+- Always-on UI (HUD elements, buff icons, cooldowns) uses `gear.ui` immediate drawing with `ui.group`, `ui.cooldown` / `ui.icon_slot`,
+  never an RmlUi document. RmlUi is for windows and screens. See "Which UI to use" in docs/Gear.md.

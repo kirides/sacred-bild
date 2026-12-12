@@ -1,4 +1,5 @@
 #include "zones.h"
+#include "gameclock.h"
 
 #include "clock.h"
 #include "patch.h"
@@ -342,6 +343,8 @@ namespace
     void* __fastcall hookMessage(void* self, void* edx, float dt)
     {
         ++g_calls;
+        GameClock::creatureUpdate(self, dt);
+        GameClock::creatureUpdate(self, dt);
         if (g_any.load(std::memory_order_relaxed) && !g_inProcess)
         {
             g_inProcess = true;
@@ -360,7 +363,12 @@ bool Zones::install()
         return false;
     }
     LOG("Zones: creature update at {:08x}", static_cast<uintptr_t>(Addr::creatureUpdate.address));
-    return Patch::hook(g_origMessage, Addr::creatureUpdate, hookMessage, "creatureUpdate");
+    if (!Patch::hook(g_origMessage, Addr::creatureUpdate, hookMessage, "creatureUpdate"))
+    {
+        return false;
+    }
+    GameClock::hooked();
+    return true;
 }
 
 bool Zones::available()

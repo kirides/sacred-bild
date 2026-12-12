@@ -289,6 +289,7 @@ if(SACREDGEAR)
     src/gear/world/pfx.cpp
     src/gear/world/pfx_emit.cpp
     src/gear/world/zones.cpp
+    src/gear/world/gameclock.cpp
     src/gear/world/weather.cpp
     src/gear/tables.cpp
     src/gear/overlay.cpp

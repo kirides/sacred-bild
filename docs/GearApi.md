@@ -332,29 +332,45 @@ What `gear.mod` tells a mod about itself.
 | `version` | `string` | The manifest's `version` (default `'0'`). |
 | `dir` | `string` | The mod's folder name under `mods`. |
 
-### GearVfs
+### GearClock
 
 Reached as `gear`.
 
 The `gear` global: Sacred Gear's API, one copy per mod (each mod has its own globals).
 
-All mod code runs on the engine thread, between the game's update and the drawing of the frame, one handler at a time, so handlers see a consistent state and need no locks. The files of the mod's folder as the game sees them: on disk, or else in the layers of `vfs` in mod.lua (packs).
+All mod code runs on the engine thread, between the game's update and the drawing of the frame, one handler at a time, so handlers see a consistent state and need no locks. The two clocks, in seconds. Only differences mean something.
 
-#### `gear.read(path) -> string?`
+#### `gear.real() -> number`
+
+The same as `gear.time()`: it never stops.
+
+- returns `number`
+
+#### `gear.game() -> number`
+
+The game's own time: it stands still while the game does (pause, the game's menu in single player, loading, the main menu). Buff durations and `'game'` cooldowns run on it.
+
+- returns `number`
+
+### GearVfs
+
+The files of the mod's folder as the game sees them: on disk, or else in the layers of `vfs` in mod.lua (packs).
+
+#### `GearVfs.read(path) -> string?`
 
 The bytes of a file of the mod (a path relative to its folder, forward slashes).
 
 - `path`: `string`
 - returns `bytes` `string?` - nil if there is no such file.
 
-#### `gear.exists(path) -> boolean`
+#### `GearVfs.exists(path) -> boolean`
 
 Whether the file exists, on disk or in a layer.
 
 - `path`: `string`
 - returns `boolean`
 
-#### `gear.list(prefix) -> string[]`
+#### `GearVfs.list(prefix) -> string[]`
 
 The files below a folder that the layers provide (not the loose files on disk), as paths relative to the mod's folder, lower case, in order.
 
@@ -406,6 +422,7 @@ The files below a folder that the layers provide (not the loose files on disk), 
 | `mods` | `GearMods` | The installed mods; a page of this mod's own in the mod manager. |
 | `menu` | `GearMenu` | Menus mods add items to (the game menu) and the mod that draws them. |
 | `ui` | `GearUi` | Drawing on top of the game, widgets, panels and the layout. |
+| `clock` | `GearClock` | The two clocks: real time and the game's own. |
 | `vfs` | `GearVfs` | The files of the mod's folder, from the disk or the layers of its `vfs` packs. |
 | `auto` | `GearAuto` | Automation (only with `-gear-auto` and `automation = true` in `mod.lua`). (optional) |
 
@@ -2468,7 +2485,7 @@ A buff's definition.
 | `speeds` | `table<string\|integer, number>` | What it adds to the speed values, past the engine's cap of 220: `{move_speed = 80}` (names of `SPEEDS`, or offsets). (optional) |
 | `speed_factors` | `table<string\|integer, number>` | What it multiplies them by, past the cap: `{attack_speed = 2}` (names of `SPEEDS`, or offsets). (optional) |
 | `overlay` | `string\|integer` | The spell overlay shown while it runs: a name of `OVERLAYS` or its number. (optional) |
-| `seconds` | `number` | How long it lasts (0 or nil: until removed). (optional) |
+| `seconds` | `number` | How long it lasts, in the game's time (`gear.clock.game`): a paused game does not count (0 or nil: until removed). (optional) |
 | `debuff` | `boolean` | Marks a harmful one (for lists; the values decide what it does). (optional) |
 
 ### GearBuffOpts
@@ -6198,7 +6215,8 @@ Includes everything of `GearDrawOpts`.
 
 | Field | Type | |
 |---|---|---|
-| `ends` | `number` | When it is over, in `gear.time()`'s seconds. Gear then moves the shade and the number every frame by itself. (optional) |
+| `ends` | `number` | When it is over, in the seconds of `timer` (`gear.clock.real()` or `gear.clock.game()`). Gear then moves the shade and the number every frame by itself. (optional) |
+| `timer` | `'real'\|'game'` | Default `'real'`, which never stops; `'game'` stands still while the game does (pause, menu, loading). (optional) |
 | `left` | `number` | Instead of `ends`: the seconds left, standing still. (optional) |
 | `duration` | `number` | The whole time in seconds. |
 | `color` | `GearColor` | The shade; default 69 % black. (optional) |
@@ -6233,6 +6251,7 @@ Includes everything of `GearDrawOpts`.
 | `ends` | `number` | As in `cooldown`; neither `ends` nor `left`: no cooldown. (optional) |
 | `left` | `number` |  (optional) |
 | `duration` | `number` |  (optional) |
+| `timer` | `'real'\|'game'` | As in `cooldown`. (optional) |
 | `color` | `GearColor` | The cooldown's shade. (optional) |
 | `text` | `'below'\|'center'\|boolean` | As in `cooldown`. (optional) |
 | `size` | `number` | The label's and number's size (default 11). (optional) |

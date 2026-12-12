@@ -3,6 +3,9 @@
 A short guide to the pieces that make mod screens easy to write, reuse and look right with or without a theme. The full reference is
 [GearApi.md](GearApi.md#htmlcss-documents-gearuirml).
 
+RmlUi is for windows and screens. UI that is always on screen (HUD elements, buff icons, cooldowns) is drawn with
+`gear.ui` instead: [Which UI to use](Gear.md#which-ui-to-use).
+
 ## The look contract
 
 Every RmlUi document gets, in front of its own styles, either the **theme mod's** stylesheet (a running mod whose `mod.lua` has `theme = 'theme.rcss'`,

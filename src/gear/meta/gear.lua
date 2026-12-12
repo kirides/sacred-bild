@@ -168,6 +168,19 @@
 ---
 --- All mod code runs on the engine thread, between the game's update and the drawing of the frame, one handler at a
 --- time, so handlers see a consistent state and need no locks.
+--- The two clocks, in seconds. Only differences mean something.
+---@class GearClock
+local GearClock = {}
+
+--- The same as `gear.time()`: it never stops.
+---@return number
+function GearClock.real() end
+
+--- The game's own time: it stands still while the game does (pause, the game's menu in single player, loading, the main
+--- menu). Buff durations and `'game'` cooldowns run on it.
+---@return number
+function GearClock.game() end
+
 --- The files of the mod's folder as the game sees them: on disk, or else in the layers of `vfs` in mod.lua (packs).
 ---@class GearVfs
 local GearVfs = {}
@@ -229,6 +242,7 @@ function GearVfs.list(prefix) end
 ---@field mods GearMods The installed mods; a page of this mod's own in the mod manager.
 ---@field menu GearMenu Menus mods add items to (the game menu) and the mod that draws them.
 ---@field ui GearUi Drawing on top of the game, widgets, panels and the layout.
+---@field clock GearClock The two clocks: real time and the game's own.
 ---@field vfs GearVfs The files of the mod's folder, from the disk or the layers of its `vfs` packs.
 ---@field auto? GearAuto Automation (only with `-gear-auto` and `automation = true` in `mod.lua`).
 gear = {}

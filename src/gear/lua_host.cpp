@@ -1,3 +1,4 @@
+#include "world/gameclock.h"
 #include "lua_host.h"
 #include "lua_native.h"
 #include "clock.h"
@@ -307,6 +308,12 @@ namespace LuaNative
         return 1;
     }
 
+    int nativeGameTime(lua_State* L)
+    {
+        lua_pushnumber(L, GameClock::seconds());
+        return 1;
+    }
+
     // native.reset_budget(): the kernel starts each handler with the whole budget, so one slow mod does not use up
     // the time of the mods after it.
     int nativeResetBudget(lua_State*)
@@ -557,6 +564,7 @@ namespace LuaNative
             {"list_mod_dir", nativeListModDir},
             {"load", nativeLoad},
             {"time", nativeTime},
+            {"game_time", nativeGameTime},
             {"reset_budget", nativeResetBudget},
             {"game_config", nativeGameConfig},
             {"builtin", nativeBuiltin},

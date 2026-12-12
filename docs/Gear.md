@@ -116,12 +116,49 @@ them have to give the same answer. `motion.speed` speeds up the cast on the comp
 that hero's motion with `m.art` nil, so a handler that goes by the art leaves it at its normal speed there. The example `arttunetest`
 shows all three knobs and tests them (in single player).
 
+### Which UI to use
+
+**UI that is always on screen (buff and skill icons, cooldowns, bars, counters, any HUD element) is drawn with
+`gear.ui`'s immediate drawing, not with RmlUi.** It is drawn every frame for as long as the game runs, and an RmlUi
+document that changes every frame costs several times as much. RmlUi is for windows and screens the player opens.
+
+Keep the HUD cheap:
+
+1. Draw it inside `ui.group(key, version, fn)`. `fn` runs only when `version` changes; until then Gear repeats the
+   drawing. Put everything the drawing depends on into `version` (the entries, their end times, the position).
+2. Let Gear animate: `ui.cooldown` and `ui.icon_slot` move their shade and number every frame from `ends`, so a
+   running timer needs no new `version`. Use `timer = 'game'` with `gear.clock.game()` for anything that should stop
+   while the game is paused, such as buffs.
+3. Read the data a few times a second, not every frame.
+4. Draw calls are batched by Gear: quads of the same picture or font that do not overlap something drawn between them
+   go out together, so draw rows of boxes the plain way and do not merge or reorder by hand.
+5. Make it a `bare` panel (`ui.panel(..., {bare = true})`), so the layout editor (ALT) can move it.
+
+```lua
+local version, buffs, read_at = 0, {}, 0
+gear.on('draw', function()
+    if gear.time() - read_at >= 0.2 then
+        read_at = gear.time()
+        buffs, version = read_buffs()        -- your function: the entries, and a text that changes when they do
+    end
+    local p = gear.ui.panel('buffs', 'Buffs', 600, 16, 200, 44, {bare = true})
+    gear.ui.group('buffs', version .. ' ' .. p.x .. ' ' .. p.y, function()
+        local cell = gear.ui.grid(p.x, p.y, {width = 30, gap = 4})
+        for i, b in ipairs(buffs) do
+            local x, y = cell(i)
+            gear.ui.icon_slot(x, y, 30, {image = b.image, ends = b.ends, duration = b.seconds, timer = 'game',
+                tooltip = b.name})
+        end
+    end)
+end)
+```
+
 ### When mods run
 
 The mods load with the first in-game frame (with [automation](#automation) on: in the main menu already). All mod
 code runs on one thread at a time: in game the engine thread, between the game's update and the drawing of the frame,
 so handlers see the frame's state, never a half-updated one, and need no locks. Timers (`gear.after`, `gear.every`)
-count real seconds while the game runs frames; `gear.task(fn)` runs code that may wait (`gear.wait`,
+count real seconds while the game runs frames (`gear.clock.game()` is the clock that stops with the game); `gear.task(fn)` runs code that may wait (`gear.wait`,
 `gear.wait_until`).
 
 ### What a mod gets

@@ -828,8 +828,8 @@ local function make_ui(mod)
             valign)
     end
     -- ui.cooldown(x, y, w, h, {ends | left, duration, color, text = 'below' | 'center' | false, text_color, size,
-    -- face, layer, window}): the box shaded from the top as `duration` passes. Gear moves it every frame by itself from
-    -- `ends` (gear.time()'s seconds); `left` instead stands still.
+    -- face, timer = 'real' | 'game', layer, window}): the box shaded from the top as `duration` passes. Gear moves it every
+    -- frame by itself from `ends` (gear.clock's seconds of that timer); `left` instead stands still.
     function ui.cooldown(x, y, w, h, opts)
         opts = opts or {}
         local layer, slot = ui_target(opts)
@@ -838,12 +838,15 @@ local function make_ui(mod)
         local static = opts.ends == nil
         local at = opts.ends or opts.left
         if at == nil then error('cooldown needs ends or left', 2) end
+        local timer = opts.timer or 'real'
+        if timer ~= 'real' and timer ~= 'game' then error('timer is "real" or "game"', 2) end
         local place = 2
         if opts.text == false then place = 0 elseif opts.text == 'center' then place = 1
         elseif opts.text ~= nil and opts.text ~= true and opts.text ~= 'below' then error('text is "below", "center" or false', 2) end
         ui_count(mod)
         return native.ui_cooldown(layer, slot, x, y, w, h, ui_color(opts.color, 0xB0000000), at, duration, static,
-            ui_color(opts.text_color, 0xFFFFFFFF), place, opts.face, opts.size or UI_TEXT_SIZE, ui_font_style(opts))
+            ui_color(opts.text_color, 0xFFFFFFFF), place, opts.face, opts.size or UI_TEXT_SIZE, ui_font_style(opts),
+            timer == 'game')
     end
 
     -- ui.group(key, version, fn): fn's drawing is kept and drawn again, without calling fn, until `version` changes.
@@ -887,7 +890,7 @@ local function make_ui(mod)
         end
     end
 
-    -- ui.icon_slot(x, y, size, {image, label, ends | left, duration, text, color, background, tooltip, id, layer,
+    -- ui.icon_slot(x, y, size, {image, label, ends | left, duration, timer, text, color, background, tooltip, id, layer,
     -- window}): a square with an icon (else a short label), its cooldown, and a tooltip on hover.
     function ui.icon_slot(x, y, size, opts)
         opts = opts or {}
@@ -901,7 +904,7 @@ local function make_ui(mod)
         end
         if opts.ends or opts.left then
             ui.cooldown(x, y, size, size, {ends = opts.ends, left = opts.left, duration = opts.duration, color = opts.color,
-                text = opts.text, size = opts.size or 11, layer = opts.layer, window = opts.window})
+                text = opts.text, size = opts.size or 11, timer = opts.timer, layer = opts.layer, window = opts.window})
         end
         if opts.tooltip then
             local hot = {x = x, y = y, size = size, tooltip = opts.tooltip, layer = opts.layer,

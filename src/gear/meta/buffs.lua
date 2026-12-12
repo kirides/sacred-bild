@@ -33,7 +33,7 @@ local GearBuffs = {}
 ---@field speeds? table<string|integer, number> What it adds to the speed values, past the engine's cap of 220: `{move_speed = 80}` (names of `SPEEDS`, or offsets).
 ---@field speed_factors? table<string|integer, number> What it multiplies them by, past the cap: `{attack_speed = 2}` (names of `SPEEDS`, or offsets).
 ---@field overlay? string|integer The spell overlay shown while it runs: a name of `OVERLAYS` or its number.
----@field seconds? number How long it lasts (0 or nil: until removed).
+---@field seconds? number How long it lasts, in the game's time (`gear.clock.game`): a paused game does not count (0 or nil: until removed).
 ---@field debuff? boolean Marks a harmful one (for lists; the values decide what it does).
 
 --- What `apply` can be told.

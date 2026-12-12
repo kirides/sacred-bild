@@ -72,7 +72,7 @@ namespace Ui
         // Retained
         std::shared_ptr<const RetainedList> retained;
         // Cooldown: `color` shades the box from the top as the time passes; `ends` is when it is over (native.time's seconds), or with
-        // flags 1 the seconds left, standing still. `background` colors the seconds left (vector font `style`), 0 alpha: no number;
+        // flags 1 the seconds left, standing still; flags 2: `ends` is in the game's seconds (GameClock). `background` colors the seconds left (vector font `style`), 0 alpha: no number;
         // `valign` 1: in the box's middle, 2: below the box.
         double ends = 0;
         float duration = 0;

@@ -75,6 +75,7 @@ local native = {
         return chunk
     end,
     time = function() return clock end,
+    game_time = function() return clock - 1 end,
     reset_budget = function() end,
     table_info = function(name)
         if name == 'object_types' then return 4, 0x80 end
@@ -371,6 +372,9 @@ files.a = {
             record.no_window = gear.ui.image(1, 0, 0, 32, 32, {window = 'UI_WND_NOPE'})
             record.bad_layer = not pcall(gear.ui.rect, 0, 0, 1, 1, 0, {layer = 'nope'})
             record.group_builds = record.group_builds or 0
+            record.clock = {gear.clock.real(), gear.clock.game()}
+            record.bad_timer = not pcall(gear.ui.cooldown, 0, 0, 1, 1, {ends = 1, duration = 1, timer = 'sundial'})
+            gear.ui.cooldown(0, 0, 30, 30, {ends = 9, duration = 1, timer = 'game'})
             record.built = gear.ui.group('g', record.version or 1, function()
                 record.group_builds = record.group_builds + 1
                 local cell = gear.ui.grid(100, 200, {width = 30, height = 44, columns = 2, gap = 4})
@@ -747,10 +751,14 @@ do
         if c[1] == 'cooldown' then third = c end
         if c[1] == 'text' and c[4] == 'styled' then styled = c end
     end
-    ok(rec.group_builds == 1 and n.cooldown == 3, 'a group is built once and replayed (' .. tostring(rec.group_builds) .. ', ' .. n.cooldown .. ')')
+    ok(rec.group_builds == 1 and n.cooldown == 4, 'a group is built once and replayed (' .. tostring(rec.group_builds) .. ', ' .. n.cooldown .. ')')
     ok(third and third[4] == 100 and third[5] == 248 and third[9] == 50 and third[10] == 30 and third[11] == false and third[13] == 2,
         'icon slots in a grid with their cooldown')
     ok(styled and styled[9] == 0xFF112233 and styled[11] == 1 and styled[15] == 9, 'a style carries color, alignment and size')
+    ok(rec.clock[1] - rec.clock[2] == 1 and rec.bad_timer, 'the two clocks, and a timer that does not exist')
+    local game
+    for _, c in ipairs(ui_published) do if c[1] == 'cooldown' and c[9] == 9 then game = c end end
+    ok(game and game[17] == true and third[17] == false, 'a game cooldown is marked as one')
     local before = #ui_published
     kernel.tick(0.016)
     ok(rec.built == false and rec.group_builds == 1 and #ui_published == before, 'the next frame repeats the group without running it')

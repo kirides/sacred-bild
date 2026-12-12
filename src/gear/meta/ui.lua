@@ -129,7 +129,8 @@ function GearUi.text(text, x, y, opts) end
 function GearUi.image(id, x, y, w, h, opts) end
 
 ---@class GearCooldownOpts : GearDrawOpts
----@field ends? number When it is over, in `gear.time()`'s seconds. Gear then moves the shade and the number every frame by itself.
+---@field ends? number When it is over, in the seconds of `timer` (`gear.clock.real()` or `gear.clock.game()`). Gear then moves the shade and the number every frame by itself.
+---@field timer? 'real'|'game' Default `'real'`, which never stops; `'game'` stands still while the game does (pause, menu, loading).
 ---@field left? number Instead of `ends`: the seconds left, standing still.
 ---@field duration number The whole time in seconds.
 ---@field color? GearColor The shade; default 69 % black.
@@ -158,6 +159,7 @@ function GearUi.cooldown(x, y, w, h, opts) end
 ---@field ends? number As in `cooldown`; neither `ends` nor `left`: no cooldown.
 ---@field left? number
 ---@field duration? number
+---@field timer? 'real'|'game' As in `cooldown`.
 ---@field color? GearColor The cooldown's shade.
 ---@field text? 'below'|'center'|boolean As in `cooldown`.
 ---@field size? number The label's and number's size (default 11).

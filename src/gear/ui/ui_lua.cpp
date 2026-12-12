@@ -255,7 +255,7 @@ namespace LuaNative
         return 1;
     }
 
-    // native.ui_cooldown(layer, slot, x, y, w, h, color, time, duration, static, text color, text place, face, size, style) -> bool
+    // native.ui_cooldown(layer, slot, x, y, w, h, color, time, duration, static, text color, text place, face, size, style, game time) -> bool
     int nativeUiCooldown(lua_State* L)
     {
         Ui::Command c;
@@ -264,7 +264,7 @@ namespace LuaNative
         c.color = toColor(luaL_checknumber(L, 7));
         c.ends = luaL_checknumber(L, 8);
         c.duration = static_cast<float>(luaL_checknumber(L, 9));
-        c.flags = lua_toboolean(L, 10) ? 1 : 0;
+        c.flags = (lua_toboolean(L, 10) ? 1 : 0) | (lua_toboolean(L, 16) ? 2 : 0);
         c.background = toColor(luaL_checknumber(L, 11));
         const lua_Number place = luaL_checknumber(L, 12);
         ok = ok && c.ends > -1e12 && c.ends < 1e12 && c.duration >= 0 && place >= 0 && place <= 2 && textStyle(L, 13, c.style);
