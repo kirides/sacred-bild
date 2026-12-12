@@ -99,7 +99,7 @@ namespace Config
         // layers blended in the shader instead of one more quad over the tile each.
         bool groundOnePass = true;
         bool groundArrays = true;
-        bool groundMips = true;
+        bool groundMips = false;
         // [Render] GroundCompression: with GroundMips, the ground's sheet arrays are block compressed on the CPU as the
         // sheets come in: BC1 for sheets without graded alpha (a quarter of BGRA8), BC2 for the others (half).
         bool groundCompression = true;
