@@ -1,3 +1,8 @@
+## v0.31.2 (2026-12-12)
+
+- Improved: newer UI library (RmlUi). Upper-case headings now also upper-case umlauts and accented letters, the mouse wheel scrolls the list that can move in that direction, and password fields show dots.
+- Fixed: a few layout and crash issues of the UI library (column widths in tables, reloading fonts).
+
 ## v0.31.1 (2026-12-11)
 
 - Improved: less frame time for mods that ask every frame whether it is a network game (`gear.mp.active`) or for one of the game's windows (`gear.ui.window`), and for key bindings of mods.

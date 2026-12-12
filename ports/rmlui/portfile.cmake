@@ -1,8 +1,9 @@
 vcpkg_from_github(
     OUT_SOURCE_PATH SOURCE_PATH
     REPO mikke89/RmlUi
-    REF ${VERSION}
-    SHA512 b66d2a3621ca2690d6e826661203fc3a4babe16243ed01b2f884d149f5b7ee598241f1f743262c7a8fbf8ae98641d5c5526fc63d8a6283638b6dc021d23e103e
+    # upstream master, 35 commits after 6.3 (no release yet)
+    REF 09cd90f30af417cdbe43ce76ef67537145f1d0f7
+    SHA512 e66b0db94ed338de96c20d18fc5487292c3d395664d2771ba7c01ed946c89f0aaa0f24934cecd7a1c13cff852850f9575a7aae2be148977e0bc16ed8cb562c7b
     HEAD_REF master
     PATCHES
         add-itlib-and-robin-hood.patch
