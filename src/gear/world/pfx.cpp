@@ -507,6 +507,20 @@ namespace
     std::unordered_map<uintptr_t, uint32_t> g_traceType;
     const bool g_trace = std::getenv("GEAR_PFXTRACE") != nullptr;
 
+    // A function of its own: __try can't share one with the trace's iterator (a destructor in Debug builds).
+    int aliveOf(uintptr_t sys)
+    {
+        __try
+        {
+            void** vt = *reinterpret_cast<void***>(sys);
+            return reinterpret_cast<unsigned char(__thiscall*)(void*)>(vt[3])(reinterpret_cast<void*>(sys));
+        }
+        __except (EXCEPTION_EXECUTE_HANDLER)
+        {
+            return -1;
+        }
+    }
+
     void __fastcall hookUpdate(void* mgr, void* edx, uint32_t handle, float dt)
     {
         if (g_trace)
@@ -520,15 +534,7 @@ namespace
                 readAt(reinterpret_cast<void*>(sys), 0xC, y);
                 readAt(reinterpret_cast<void*>(sys), 0x10, z);
                 // vtable slot 3 = alive; the age and the next two words of the class's own fields
-                int alive = -1;
-                __try
-                {
-                    void** vt = *reinterpret_cast<void***>(sys);
-                    alive = static_cast<int>(reinterpret_cast<unsigned char(__thiscall*)(void*)>(vt[3])(reinterpret_cast<void*>(sys)) & 0xFF);
-                }
-                __except (EXCEPTION_EXECUTE_HANDLER)
-                {
-                }
+                const int alive = aliveOf(sys);
                 uint32_t w[16] = {};
                 for (int i = 0; i < 16; ++i)
                 {

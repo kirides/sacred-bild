@@ -21,9 +21,10 @@ if(PORT STREQUAL "sdl3")
         -DSDL_TRAY=OFF
         -DHAVE_DINPUT_H=1
     )
+    # SDL_LEAN_AND_MEAN leaves out its optimized pixel blitters; only joysticks and gamepads are used here.
     # SDL's dynamic API (a table of every SDL function, so an SDL3.dll named by an environment variable can stand in)
     # keeps the whole library in the link. SDL_dynapi.h turns it off only for a few environments, an editor's code
     # analysis among them; __RESHARPER__ is checked there and nowhere else (SDL, Windows SDK, MSVC headers).
-    set(VCPKG_C_FLAGS "/D__RESHARPER__")
-    set(VCPKG_CXX_FLAGS "/D__RESHARPER__")
+    set(VCPKG_C_FLAGS "/D__RESHARPER__ /DSDL_LEAN_AND_MEAN=1")
+    set(VCPKG_CXX_FLAGS "/D__RESHARPER__ /DSDL_LEAN_AND_MEAN=1")
 endif()
