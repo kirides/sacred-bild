@@ -47,7 +47,8 @@ namespace DDrawRhi::TextureStream
         Source source;
         d9::D3DFORMAT format = {};      // the surface's
         DDPIXELFORMAT pixelFormat = {};
-        std::vector<uint8_t> upload;    // BGRA8, width * 4 a row
+        bool native = false;            // the texture takes the pak's 16-bit pixels as they are
+        std::vector<uint8_t> upload;    // BGRA8, width * 4 a row; native: width * 2
         std::atomic<State> state{Queued};
         int64_t queued = 0;             // QueryPerformanceCounter
     };

@@ -17,6 +17,24 @@ namespace DDrawRhi
     {
         thread_local UINT t_requestedMips = 0;     // Surface::requestMips
         thread_local UINT t_requestedSlices = 0;   // Surface::requestSlices
+
+        // A4R4G4B4, the format of the game's sheets, stays 16 bit on the GPU (half the memory of BGRA8) where the
+        // device samples it and renders to it (atlas pages' mip levels are drawn). All textures of the format or none:
+        // copies between them need one format.
+        bool native16(d9::D3DFORMAT format)
+        {
+            if (format != d9::D3DFMT_A4R4G4B4)
+            {
+                return false;
+            }
+            static const bool native = [] {
+                const auto need = nvrhi::FormatSupport::Texture | nvrhi::FormatSupport::ShaderSample | nvrhi::FormatSupport::RenderTarget;
+                const bool ok = (Context::device()->queryFormatSupport(nvrhi::Format::BGRA4_UNORM) & need) == need;
+                LOG("NVRHI backend: A4R4G4B4 textures {}", ok ? "stay 16 bit" : "are 32 bit (the device can't use BGRA4)");
+                return ok;
+            }();
+            return native;
+        }
     }
 
     namespace Format = DDraw9::Format;
@@ -422,6 +440,10 @@ namespace DDrawRhi
             // The system memory copy (zeroed) is uploaded whole before the texture is drawn with; a GPU-only texture is
             // filled by Blts that may cover part of it, so it keeps zeroed memory of its own.
             desc.sharesMemory = !m_gpuOnly;
+            if (native16(m_format))
+            {
+                desc.format = nvrhi::Format::BGRA4_UNORM;
+            }
             if (t_requestedSlices > 0)
             {
                 // SpriteArrays' pages: slices filled from the CPU (writeSlice), levels included.
@@ -430,20 +452,6 @@ namespace DDrawRhi
                 desc.mipLevels = std::max(1u, t_requestedMips);
                 desc.sharesMemory = false;
                 desc.debugName = "sprite slices";
-                // 16-bit sheets (A4R4G4B4) stay 16 bit where the device samples that format: half the memory.
-                if (m_format == d9::D3DFMT_A4R4G4B4)
-                {
-                    static const bool native = [] {
-                        const auto need = nvrhi::FormatSupport::Texture | nvrhi::FormatSupport::ShaderSample;
-                        const bool ok = (Context::device()->queryFormatSupport(nvrhi::Format::BGRA4_UNORM) & need) == need;
-                        LOG("NVRHI backend: sprite slices of A4R4G4B4 sheets {}", ok ? "stay 16 bit" : "are 32 bit (no BGRA4 sampling)");
-                        return ok;
-                    }();
-                    if (native)
-                    {
-                        desc.format = nvrhi::Format::BGRA4_UNORM;
-                    }
-                }
                 t_requestedSlices = 0;
                 t_requestedMips = 0;
             }
@@ -656,9 +664,9 @@ namespace DDrawRhi
     }
 
     nvrhi::TextureHandle Surface::temporaryTexture(const uint8_t* bits, int pitch, UINT w, UINT h, d9::D3DFORMAT format,
-        const DDPIXELFORMAT& pf)
+        const DDPIXELFORMAT& pf, nvrhi::Format target)
     {
-        const nvrhi::Format gpu = DDrawRhi::gpuFormat(format);
+        const nvrhi::Format gpu = target != nvrhi::Format::UNKNOWN ? target : DDrawRhi::gpuFormat(format);
         nvrhi::TextureHandle temp = Context::scratchTexture(w, h, gpu);
         if (!temp)
         {
@@ -1016,7 +1024,7 @@ namespace DDrawRhi
                 const uint8_t* bits = src.m_cpu.data() + size_t(bc ? srcRect.top / 4 : srcRect.top) * src.m_cpuPitch +
                     Format::pitch(m_format, bc ? srcRect.left & ~3 : srcRect.left);
                 nvrhi::TextureHandle temp = temporaryTexture(bits, static_cast<int>(src.m_cpuPitch), w, h, m_format,
-                    m_desc.ddpfPixelFormat);
+                    m_desc.ddpfPixelFormat, m_gpu->getDesc().format);
                 if (!temp)
                 {
                     return DDERR_GENERIC;
@@ -1227,6 +1235,21 @@ namespace DDrawRhi
         }
         uint32_t gen = s_gen.fetch_add(1, std::memory_order_relaxed) + 1;
         m_alpha.gen = gen ? gen : s_gen.fetch_add(1, std::memory_order_relaxed) + 1;
+    }
+
+    // The alpha mask from 16-bit pixels: only the trimmed sprites ([Render] TrimSprites) read it.
+    void Surface::alphaFrom16(const uint8_t* bits, size_t pitch)
+    {
+        if (!Config::render.trimSprites)
+        {
+            return;
+        }
+        thread_local std::vector<uint8_t> converted;
+        converted.resize(size_t(width()) * height() * 4);
+        if (toBgra8(m_format, m_desc.ddpfPixelFormat, bits, static_cast<int>(pitch), width(), height(), converted.data(), width() * 4))
+        {
+            alphaFrom(converted.data(), size_t(width()) * 4, 0, 0, width(), height(), false);
+        }
     }
 
     void Surface::requestMips(UINT levels)
@@ -1509,7 +1532,8 @@ namespace DDrawRhi
         const UINT gr = mips ? g + (4 - (2 * g + w) % 4) % 4 : g;
         const UINT gb = mips ? g + (4 - (2 * g + h) % 4) % 4 : g;
         if (m_kind != Kind::Texture || !m_cpu.empty() || !m_gpu || src.m_kind != Kind::Texture || g < 1 ||
-            (src.m_cpu.empty() && !src.m_stream) || src.m_format != m_format || DDrawRhi::gpuFormat(m_format) != nvrhi::Format::BGRA8_UNORM ||
+            (src.m_cpu.empty() && !src.m_stream) || src.m_format != m_format || (m_gpu->getDesc().format != nvrhi::Format::BGRA8_UNORM &&
+                m_gpu->getDesc().format != nvrhi::Format::BGRA4_UNORM) ||
             x < static_cast<LONG>(g) || y < static_cast<LONG>(g) ||
             static_cast<UINT>(x) + w + gr > width() || static_cast<UINT>(y) + h + gb > height() || !w || !h)
         {
@@ -1628,13 +1652,29 @@ namespace DDrawRhi
         }
 
         std::scoped_lock lock(Context::lock());
-        nvrhi::ITexture* temp = Context::scratchTexture(gw, gh, nvrhi::Format::BGRA8_UNORM);
+        const nvrhi::Format format = m_gpu->getDesc().format;
+        nvrhi::ITexture* temp = Context::scratchTexture(gw, gh, format);
         if (!temp)
         {
             return false;
         }
         Context::Cmd* cmd = Context::commands();
-        cmd->writeTexture(temp, 0, 0, pixels.data(), gw * 4);
+        if (format == nvrhi::Format::BGRA4_UNORM)
+        {
+            // Back to the sheet's own 4 bits a channel (toBgra8 widened them by 17).
+            thread_local std::vector<uint16_t> narrow;
+            narrow.resize(pixels.size());
+            for (size_t i = 0; i < pixels.size(); ++i)
+            {
+                const uint32_t p = pixels[i];
+                narrow[i] = static_cast<uint16_t>(((p >> 4) & 0xF) | ((p >> 8) & 0xF0) | ((p >> 12) & 0xF00) | ((p >> 16) & 0xF000));
+            }
+            cmd->writeTexture(temp, 0, 0, narrow.data(), gw * 2);
+        }
+        else
+        {
+            cmd->writeTexture(temp, 0, 0, pixels.data(), gw * 4);
+        }
         nvrhi::TextureSlice to;
         to.x = static_cast<uint32_t>(x - static_cast<LONG>(g));
         to.y = static_cast<uint32_t>(y - static_cast<LONG>(g));
@@ -1682,7 +1722,7 @@ namespace DDrawRhi
         std::scoped_lock lock(m_lock);
         const d9::D3DFORMAT wanted = source.type == 6 ? d9::D3DFMT_A8R8G8B8 : d9::D3DFMT_A4R4G4B4;
         if (m_kind != Kind::Texture || m_gpuOnly || m_mapped || m_stream || !m_gpu || m_format != wanted ||
-            width() != source.width || height() != source.height || DDrawRhi::gpuFormat(m_format) != nvrhi::Format::BGRA8_UNORM)
+            width() != source.width || height() != source.height)
         {
             return false;
         }
@@ -1690,6 +1730,7 @@ namespace DDrawRhi
         m_stream->source = source;
         m_stream->format = m_format;
         m_stream->pixelFormat = m_desc.ddpfPixelFormat;
+        m_stream->native = m_gpu->getDesc().format == nvrhi::Format::BGRA4_UNORM;
         std::vector<uint8_t>().swap(m_cpu);
         m_dirty.store(false, std::memory_order_relaxed);
         TextureStream::queue(m_stream);
@@ -1733,6 +1774,11 @@ namespace DDrawRhi
                 std::memcpy(out.data(), m_stream->upload.data(), out.size());
                 return true;
             }
+            if (m_stream && m_stream->native && m_stream->state.load(std::memory_order_acquire) == TextureStream::Job::Ready &&
+                m_stream->upload.size() == size_t(w) * h * 2)
+            {
+                return toBgra8(m_format, m_desc.ddpfPixelFormat, m_stream->upload.data(), static_cast<int>(w * 2), w, h, out.data(), w * 4);
+            }
         }
         if (m_stream)
         {
@@ -1775,8 +1821,16 @@ namespace DDrawRhi
             {
                 return false;
             }
-            Context::commands()->writeTexture(m_gpu, 0, 0, m_stream->upload.data(), width() * 4);
-            alphaFrom(m_stream->upload.data(), size_t(width()) * 4, 0, 0, width(), height(), false);
+            if (m_stream->native)
+            {
+                Context::commands()->writeTexture(m_gpu, 0, 0, m_stream->upload.data(), width() * 2);
+                alphaFrom16(m_stream->upload.data(), width() * 2);
+            }
+            else
+            {
+                Context::commands()->writeTexture(m_gpu, 0, 0, m_stream->upload.data(), width() * 4);
+                alphaFrom(m_stream->upload.data(), size_t(width()) * 4, 0, 0, width(), height(), false);
+            }
             std::vector<uint8_t>().swap(m_stream->upload);
             m_stream->state.store(TextureStream::Job::Uploaded, std::memory_order_relaxed);
             m_streamUploaded.store(true, std::memory_order_release);
@@ -1834,7 +1888,7 @@ namespace DDrawRhi
                 if (m_dirty.exchange(false, std::memory_order_acquire) && !m_cpu.empty() && !m_mapped)
                 {
                     const UINT w = width(), h = height();
-                    if (DDrawRhi::gpuFormat(m_format) == nvrhi::Format::BGRA8_UNORM)
+                    if (m_gpu->getDesc().format == nvrhi::Format::BGRA8_UNORM)
                     {
                         thread_local std::vector<uint8_t> converted;
                         converted.resize(size_t(w) * h * 4);
@@ -1848,6 +1902,7 @@ namespace DDrawRhi
                     else
                     {
                         Context::commands()->writeTexture(m_gpu, 0, 0, m_cpu.data(), m_cpuPitch);
+                        alphaFrom16(m_cpu.data(), m_cpuPitch);
                     }
                 }
                 else if (m_mapped)
