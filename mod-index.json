@@ -13,7 +13,7 @@
         "win"
       ],
       "name": "Sacred-Bild",
-      "version": "0.12.2",
+      "version": "0.12.3",
       "author": "kirides",
       "description": "Sacred Gold on a modern renderer (ddraw.dll): Direct3D 9 output, window scaling, controller support, UDP multiplayer and more.",
       "tags": [
@@ -21,19 +21,27 @@
         "controller",
         "multiplayer"
       ],
-      "thumbnail": "https://raw.githubusercontent.com/kirides/sacred-bild/f2c813b93604601240b32d8fa29213acbdd46ebc/docs/images/mod-index-sacred-bild.png",
-      "changelog": "https://raw.githubusercontent.com/kirides/sacred-bild/f2c813b93604601240b32d8fa29213acbdd46ebc/changelog/bild/history.md",
+      "thumbnail": "https://raw.githubusercontent.com/kirides/sacred-bild/803b01df26e46fe41b785db1f09adcf7fa72d82c/docs/images/mod-index-sacred-bild.png",
+      "changelog": "https://raw.githubusercontent.com/kirides/sacred-bild/803b01df26e46fe41b785db1f09adcf7fa72d82c/changelog/bild/history.md",
       "install": {
         "files": [
           "ddraw.dll"
         ]
       },
       "download": {
-        "url": "https://github.com/kirides/sacred-bild/releases/download/nightly-48737196424/SacredBild-v0.12.2.zip",
-        "version": "nightly-48737196424",
-        "sha256": "4f713edad96aed478d1e2c1673817cb6209039ac06969c6269b2e893f896bc1a"
+        "url": "https://github.com/kirides/sacred-bild/releases/download/nightly-49035945454/SacredBild-v0.12.3.zip",
+        "version": "nightly-49035945454",
+        "sha256": "242fd04fe1ac6717a0e663f562986458815bc4b16496854b82efdde9303fbdd2"
       },
       "versions": [
+        {
+          "version": "0.12.2",
+          "download": {
+            "url": "https://github.com/kirides/sacred-bild/releases/download/nightly-48737196424/SacredBild-v0.12.2.zip",
+            "version": "nightly-48737196424",
+            "sha256": "4f713edad96aed478d1e2c1673817cb6209039ac06969c6269b2e893f896bc1a"
+          }
+        },
         {
           "version": "0.12.1",
           "download": {
@@ -185,14 +193,6 @@
             "version": "nightly-45714409155",
             "sha256": "c35e9ec857dc4e79d52e25323b332b115af3da2403988fc1d55860317a98fb38"
           }
-        },
-        {
-          "version": "0.3.5",
-          "download": {
-            "url": "https://github.com/kirides/sacred-bild/releases/download/nightly-45703059754/SacredBild-v0.3.5.zip",
-            "version": "nightly-45703059754",
-            "sha256": "5030d9818b718963ba192829910ce6b3dbff95f33a4faeb503a004388ed83679"
-          }
         }
       ]
     },
@@ -204,25 +204,33 @@
         "win"
       ],
       "name": "Sacred Gear",
-      "version": "0.31.1",
+      "version": "0.32.0",
       "author": "kirides",
       "description": "The Lua mod kit for Sacred Gold (SacredGear.dll). Runs next to Sacred-Bild or on its own; the Gear mods need it.",
       "tags": [
         "tools"
       ],
-      "thumbnail": "https://raw.githubusercontent.com/kirides/sacred-bild/f2c813b93604601240b32d8fa29213acbdd46ebc/docs/images/mod-index-sacred-gear.png",
-      "changelog": "https://raw.githubusercontent.com/kirides/sacred-bild/f2c813b93604601240b32d8fa29213acbdd46ebc/changelog/gear/history.md",
+      "thumbnail": "https://raw.githubusercontent.com/kirides/sacred-bild/803b01df26e46fe41b785db1f09adcf7fa72d82c/docs/images/mod-index-sacred-gear.png",
+      "changelog": "https://raw.githubusercontent.com/kirides/sacred-bild/803b01df26e46fe41b785db1f09adcf7fa72d82c/changelog/gear/history.md",
       "install": {
         "files": [
           "SacredGear.dll"
         ]
       },
       "download": {
-        "url": "https://github.com/kirides/sacred-bild/releases/download/nightly-48737196424/SacredGear-v0.31.1.zip",
-        "version": "nightly-48737196424",
-        "sha256": "b291ae0a5bf5e83c68f9bb63b71f8feded1e84daee1538d9cfa8028121385080"
+        "url": "https://github.com/kirides/sacred-bild/releases/download/nightly-49035945454/SacredGear-v0.32.0.zip",
+        "version": "nightly-49035945454",
+        "sha256": "95164b36d8aa58a389aedc5ee1651429f02c16ba28683e57573518f624c27357"
       },
       "versions": [
+        {
+          "version": "0.31.1",
+          "download": {
+            "url": "https://github.com/kirides/sacred-bild/releases/download/nightly-48737196424/SacredGear-v0.31.1.zip",
+            "version": "nightly-48737196424",
+            "sha256": "b291ae0a5bf5e83c68f9bb63b71f8feded1e84daee1538d9cfa8028121385080"
+          }
+        },
         {
           "version": "0.31.0",
           "download": {
@@ -373,14 +381,6 @@
             "url": "https://github.com/kirides/sacred-bild/releases/download/nightly-46709154164/SacredGear-v0.22.0.zip",
             "version": "nightly-46709154164",
             "sha256": "36108eb59181656237932ccfb03e7315ec5bb3ab696e1f013964ea44a5c12951"
-          }
-        },
-        {
-          "version": "0.21.1",
-          "download": {
-            "url": "https://github.com/kirides/sacred-bild/releases/download/nightly-46675184138/SacredGear-v0.21.1.zip",
-            "version": "nightly-46675184138",
-            "sha256": "d35a3bd58ae471a9da0671eb0265d0652f815061a9b8f9e19fc95bc74c47ea4e"
           }
         }
       ]
