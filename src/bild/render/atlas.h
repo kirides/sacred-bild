@@ -94,7 +94,8 @@ public:
         bool sliceArrays = false;
         int sliceSize = 64;
         int firstSlices = 256;
-        int maxSlices = 2048;
+        int maxSlices = 2048;       // of one array: the most a texture array holds
+        int maxSliceArrays = 2;     // per format: another once those there are full
     };
 
     TextureAtlas(IDirectDraw7* ddraw, const Options& options, BeforeModifyFn beforeModify, void* context);
