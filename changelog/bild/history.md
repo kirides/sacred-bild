@@ -1,3 +1,7 @@
+## v0.12.4 (2026-12-12)
+
+- Changed: mipmaps for the ground (`[Render] GroundMips`) are now off by default, as sprite mipmaps already were: fully zoomed out in places with many different textures they caused large lag spikes. A setting already saved in `SacredBild.ini` stays; untick `Mipmaps for the ground` and `Mipmaps for sprites` in the settings window.
+
 ## v0.12.3 (2026-12-12)
 
 - Improved: Sacred Gear's mod screens draw with fewer draw calls and less processor time on Direct3D 9.

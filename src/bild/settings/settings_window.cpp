@@ -353,8 +353,8 @@ namespace
                  L"out smooth instead of in stair steps when zoomed in. Needs the NVRHI renderer.");
         ui.check(L"Mipmaps for sprites", {L"Render", L"SpriteMips"}, Config::render.spriteMips)
             .tip(L"Buildings, trees and props get smaller copies of their images for when the camera is zoomed out, so "
-                 L"foliage and fine detail don't sparkle. Costs a little render-thread time in busy scenes. Needs the NVRHI "
-                 L"renderer.");
+                 L"foliage and fine detail don't sparkle. Off by default: fully zoomed out in places with many "
+                 L"different sprites it can cause large lag spikes. Needs the NVRHI renderer.");
         ui.check(L"Pack sprites tightly (less video memory)", {L"Render", L"SpriteArrays"}, Config::render.spriteArrays)
             .enabledIf([](const Form& f) { return f.value(L"Render", L"SpriteMips") == L"1"; })
             .tip(L"With mipmaps for sprites: each sprite piece gets a 64 x 64 slot of its own instead of a bordered cell "
@@ -380,7 +380,8 @@ namespace
         ui.check(L"Mipmaps for the ground", {L"Render", L"GroundMips"}, Config::render.groundMips)
             .enabledIf(groundArrays)
             .tip(L"The ground's textures get smaller copies for when the camera is zoomed out, so the ground doesn't "
-                 L"shimmer or sparkle; zoomed in nothing changes. Needs the NVRHI renderer with the ground on the GPU.");
+                 L"shimmer or sparkle; zoomed in nothing changes. Off by default: fully zoomed out in places with many "
+                 L"different textures it can cause large lag spikes. Needs the NVRHI renderer with the ground on the GPU.");
         ui.combo(L"Ground anisotropic filtering:", {L"Render", L"GroundAnisotropy"}, {1, 2, 4, 8, 16}, Config::render.groundAnisotropy,
               [](int n) { return n == 1 ? std::wstring(L"Off") : std::to_wstring(n) + L" x"; })
             .enabledIf([groundArrays](const Form& f) { return groundArrays(f) && f.on(L"Render", L"GroundMips"); })
