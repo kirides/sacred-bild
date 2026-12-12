@@ -17,6 +17,7 @@
 #include "ui/input.h"
 #include "log.h"
 #include "netmsg.h"
+#include "resource.h"
 #include "items/pickup.h"
 #include "items/potionpick.h"
 #include "items/shop.h"
@@ -445,18 +446,9 @@ namespace LuaNative
     }
 
     // A file embedded with gear.rc, by its resource name (KERNEL_LUA).
-    bool resourceSource(const wchar_t* name, const char*& text, size_t& size)
+    std::string resourceSource(const wchar_t* name)
     {
-        HRSRC res = FindResourceW(g_module, name, MAKEINTRESOURCEW(10));
-        HGLOBAL data = res ? LoadResource(g_module, res) : nullptr;
-        text = data ? static_cast<const char*>(LockResource(data)) : nullptr;
-        size = res ? SizeofResource(g_module, res) : 0;
-        return text && size;
-    }
-
-    bool kernelSource(const char*& text, size_t& size)
-    {
-        return resourceSource(L"KERNEL_LUA", text, size);
+        return Gear::embeddedResource(g_module, name);
     }
 
     // native.builtin(name) -> the Lua source of a part of Sacred Gear that is shipped inside the DLL (the mod manager and the
@@ -491,15 +483,14 @@ namespace LuaNative
                 break;
             }
         }
-        const char* text = nullptr;
-        size_t size = 0;
         if (!res.empty() && !ext)
         {
             res += L"_LUA";
         }
-        if (!res.empty() && res != L"KERNEL_LUA" && resourceSource(res.c_str(), text, size))
+        const std::string text = !res.empty() && res != L"KERNEL_LUA" ? resourceSource(res.c_str()) : std::string();
+        if (!text.empty())
         {
-            lua_pushlstring(L, text, size);
+            lua_pushlstring(L, text.data(), text.size());
             return 1;
         }
         lua_pushnil(L);
@@ -535,9 +526,8 @@ namespace LuaNative
     {
         g_started = true;
         QueryPerformanceFrequency(&g_frequency);
-        const char* source = nullptr;
-        size_t size = 0;
-        if (!kernelSource(source, size))
+        const std::string source = resourceSource(L"KERNEL_LUA");
+        if (source.empty())
         {
             LOG("Lua: the kernel resource is missing: mods are off");
             return;
@@ -552,7 +542,7 @@ namespace LuaNative
         luaL_openlibs(L);
         lua_sethook(L, countHook, LUA_MASKCOUNT, 10000);
 
-        if (luaL_loadbufferx(L, source, size, "=kernel", "t") != 0)
+        if (luaL_loadbufferx(L, source.data(), source.size(), "=kernel", "t") != 0)
         {
             LOG("Lua: kernel does not compile: {}", lua_tostring(L, -1));
             lua_close(L);

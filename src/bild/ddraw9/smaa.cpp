@@ -5,6 +5,9 @@
 #include "ddraw9/device.h"
 #include "ddraw9/gpu.h"
 #include "log.h"
+// Inline variables: one copy in the DLL, shared with ddrawrhi/smaa.cpp (both include them at file scope).
+#include "ddraw9/smaa/AreaTex.h"
+#include "ddraw9/smaa/SearchTex.h"
 
 #include <cstring>
 #include <mutex>
@@ -14,8 +17,6 @@ namespace DDraw9
     namespace
     {
 #include "ddraw9/smaa_shaders.inc"
-#include "ddraw9/smaa/AreaTex.h"
-#include "ddraw9/smaa/SearchTex.h"
 
         constexpr int kPresets = 3;
 

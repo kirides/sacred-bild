@@ -317,6 +317,7 @@ if(SACREDGEAR)
     src/gear/ui/dds.cpp
     src/gear/vfs.cpp
     src/gear/ui/css_compat.cpp
+    src/gear/resource.cpp
   )
   add_dependencies(gear_objs version_info)
   target_precompile_headers(gear_objs PRIVATE src/gear/pch.h)
@@ -339,11 +340,27 @@ if(SACREDGEAR)
     DEPENDS ${GEAR_KERNEL_PARTS} ${CMAKE_CURRENT_SOURCE_DIR}/src/gear/lua/kernel.parts ${CMAKE_CURRENT_SOURCE_DIR}/cmake/JoinKernel.cmake
     COMMENT "Joining the Sacred Gear kernel"
     VERBATIM)
-  add_custom_target(gear_kernel DEPENDS ${VERSION_INFO_DIR}/gear_kernel.lua)
+  # gear.rc embeds the texts gzipped (cmake/PackResource.cmake), under packed/ of the generated directory.
+  set(GEAR_PACKED)
+  file(GLOB GEAR_TEXTS CONFIGURE_DEPENDS RELATIVE ${CMAKE_CURRENT_SOURCE_DIR}/src/gear ${CMAKE_CURRENT_SOURCE_DIR}/src/gear/lua/*.lua ${CMAKE_CURRENT_SOURCE_DIR}/src/gear/lua/*.rml)
+  list(FILTER GEAR_TEXTS EXCLUDE REGEX "^lua/kernel")
+  foreach(text ${GEAR_TEXTS} gear_kernel.lua)
+    if(text STREQUAL "gear_kernel.lua")
+      set(source ${VERSION_INFO_DIR}/${text})
+    else()
+      set(source ${CMAKE_CURRENT_SOURCE_DIR}/src/gear/${text})
+    endif()
+    add_custom_command(OUTPUT ${VERSION_INFO_DIR}/packed/${text}
+      COMMAND ${CMAKE_COMMAND} -DIN=${source} -DOUT=${VERSION_INFO_DIR}/packed/${text} -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/PackResource.cmake
+      DEPENDS ${source} ${CMAKE_CURRENT_SOURCE_DIR}/cmake/PackResource.cmake
+      VERBATIM)
+    list(APPEND GEAR_PACKED ${VERSION_INFO_DIR}/packed/${text})
+  endforeach()
+  add_custom_target(gear_kernel DEPENDS ${GEAR_PACKED})
   add_dependencies(SacredGear gear_kernel)
   set(GEAR_RC ${CMAKE_CURRENT_SOURCE_DIR}/src/gear/gear.rc)
   file(GLOB GEAR_EMBEDDED CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/src/gear/lua/* ${CMAKE_CURRENT_SOURCE_DIR}/src/gear/res/*)
-  list(APPEND GEAR_EMBEDDED ${VERSION_INFO_DIR}/gear_kernel.lua ${VERSION_INFO_DIR}/version_info.h)
+  list(APPEND GEAR_EMBEDDED ${GEAR_PACKED} ${VERSION_INFO_DIR}/version_info.h)
   set_source_files_properties(src/gear/gear.rc PROPERTIES OBJECT_DEPENDS "${GEAR_EMBEDDED}")
   target_link_libraries(SacredGear PRIVATE gear_objs sacred_core ${LUAJIT_LIBRARY} RmlUi::RmlUi ZLIB::ZLIB shell32)
   target_compile_definitions(SacredGear PRIVATE RMLUI_STATIC_LIB SACREDGEAR_BUILD)

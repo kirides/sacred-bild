@@ -32,17 +32,17 @@ END
 // finds NAME_LUA or, for a name with an extension, NAME_EXT). This list is the only one: CMake makes gear.rc depend on every
 // file in lua/ and res/.
 // The trusted Lua side of the host: the parts in lua/kernel.parts, joined at build time (cmake/JoinKernel.cmake).
-KERNEL_LUA RCDATA "gear_kernel.lua"
+KERNEL_LUA RCDATA "packed/gear_kernel.lua"
 // The mod manager screen (loaded by the kernel as a mod of its own) and the libraries every mod gets.
-MODMANAGER_LUA RCDATA "lua/modmanager.lua"
-MODMANAGER_RML RCDATA "lua/modmanager.rml"
-LOOKUP_LUA RCDATA "lua/lookup.lua"
-FMT_LUA RCDATA "lua/fmt.lua"
-TOAST_LUA RCDATA "lua/toast.lua"
-STORE_LUA RCDATA "lua/store.lua"
-KIT_LUA RCDATA "lua/kit.lua"
-NPC_LUA RCDATA "lua/npc.lua"
-SETS_LUA RCDATA "lua/sets.lua"
-_FXBIND_LUA RCDATA "lua/fxbind.lua"
+MODMANAGER_LUA RCDATA "packed/lua/modmanager.lua"
+MODMANAGER_RML RCDATA "packed/lua/modmanager.rml"
+LOOKUP_LUA RCDATA "packed/lua/lookup.lua"
+FMT_LUA RCDATA "packed/lua/fmt.lua"
+TOAST_LUA RCDATA "packed/lua/toast.lua"
+STORE_LUA RCDATA "packed/lua/store.lua"
+KIT_LUA RCDATA "packed/lua/kit.lua"
+NPC_LUA RCDATA "packed/lua/npc.lua"
+SETS_LUA RCDATA "packed/lua/sets.lua"
+_FXBIND_LUA RCDATA "packed/lua/fxbind.lua"
 // The icon font of the mod UI (rml.cpp).
 GEARICONS_TTF RCDATA "res/GearIcons.ttf"

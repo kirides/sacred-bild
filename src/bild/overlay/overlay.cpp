@@ -414,6 +414,7 @@ namespace
     }
 }
 
+#ifndef NDEBUG
 namespace
 {
     bool demo()
@@ -422,9 +423,11 @@ namespace
         return true;
     }
 }
+#endif
 
 void Overlay::install()
 {
+#ifndef NDEBUG    // the demo window is a quarter megabyte of ImGui: Debug builds only
     char flag[8] = {};
     const bool showDemo = GetEnvironmentVariableA("SACREDBILD_OVERLAY_DEMO", flag, sizeof(flag)) && flag[0] == '1';
     if (showDemo && Config::ddraw.own())
@@ -432,6 +435,7 @@ void Overlay::install()
         g_demo = &demo;
         LOG("Overlay: ImGui demo window (SACREDBILD_OVERLAY_DEMO)");
     }
+#endif
     if (Config::ddraw.nvrhi)
     {
         DDrawRhi::Context::setOverlay(&activeRhi, &renderRhi);

@@ -2,6 +2,7 @@
 #include "log.h"
 #include "padnav.h"
 #include "css_compat.h"
+#include "resource.h"
 #include "ui.h"
 #include "prof.h"
 #include "clock.h"
@@ -1956,10 +1957,7 @@ namespace
         {
             return {};
         }
-        HRSRC res = FindResourceW(module, name, MAKEINTRESOURCEW(10));
-        HGLOBAL data = res ? LoadResource(module, res) : nullptr;
-        const char* bytes = data ? static_cast<const char*>(LockResource(data)) : nullptr;
-        return bytes ? std::string(bytes, SizeofResource(module, res)) : std::string();
+        return Gear::embeddedResource(module, name);
     }
 
     bool addFace(const std::string& family, const std::string& bytes, Rml::Style::FontStyle style, Rml::Style::FontWeight weight)
