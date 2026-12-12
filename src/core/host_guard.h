@@ -1,27 +1,25 @@
 #pragma once
+#include <cstdint>
 #include <string_view>
 
 // What kind of process the DLLs are in, decided from the main module (the exe), never from a file next to it.
 // Sacred Gear is a mod kit that can change the game's state; some exes it must never touch (a third-party build whose
-// makers do not want it). So Gear is allowed only in a process that is positively the stock game, and both DLLs ask
-// here: SacredBild before it loads SacredGear.dll, SacredGear.dll itself in DllMain (so any DLL or ASI loader that
-// puts it into such an exe gets a failed load, not a loaded module).
+// makers do not want it). Those are blocked by a list; every other exe is taken for the game (Gear still stays off
+// where it does not find the game's code). Both DLLs ask here: SacredBild before it loads SacredGear.dll,
+// SacredGear.dll itself in DllMain (so any DLL or ASI loader that puts it into a blocked exe gets a failed load).
 //
-// The checks are independent of each other, so renaming the exe or editing one field does not get around them:
-//   - the file name (the third-party exe's own name),
-//   - the PE header (build timestamp of the builds that are known to be third-party),
-//   - the build's own banner string inside the image (" Compiled on <date> at <time>"), which a renamed or
-//     re-stamped copy of the same build still carries.
-// Only a positive third-party finding is `ThirdParty` (Gear refuses to load at all). Otherwise the game is an exe
-// named like it, or one with a stock game build's timestamp under any name; anything else is `Other` (Gear stays off).
+// A build is blocked by any one of:
+//   - the hash of what it executes (exeHash), the same for a copy with another name, the LAA flag, another checksum,
+//     timestamp, icon or signature,
+//   - its build banner string inside the image (" Compiled on <date> at <time>"), still there after code patches,
+//   - its own file name.
 namespace HostGuard
 {
     enum class Host
     {
-        Game,        // sacred.exe / SacredReborn.exe or a game build by timestamp, no third-party sign
+        Game,        // any exe that is not blocked
         GameServer,  // gameserver.exe
-        Other,       // any other exe (config tool, a loader's host): Gear does nothing there
-        ThirdParty,  // a build Gear must never run in
+        ThirdParty,  // a blocked build: Gear must never run in it
     };
 
     struct Verdict
@@ -33,9 +31,13 @@ namespace HostGuard
     // The main module's verdict; computed once.
     const Verdict& verdict();
 
-    // Whether Sacred Gear may run in this process: only `Game` (and `GameServer`, which only overlays data files).
+    // Whether Sacred Gear may run in this process: not in a `ThirdParty` one.
     bool gearAllowed();
 
-    // Same decision for a given exe path and image (tests, tools).
-    Verdict classify(std::wstring_view exePath, const void* imageBase);
+    // Same decision for a given exe path, image and hash (tests, tools).
+    Verdict classify(std::wstring_view exePath, const void* imageBase, uint64_t hash = 0);
+
+    // FNV-1a over the parts of a 32-bit exe file that decide how it behaves: entry point, image base and every
+    // section but the resources. Not the headers a patcher edits, nor data appended after the sections. 0: not read.
+    uint64_t exeHash(const wchar_t* path);
 }

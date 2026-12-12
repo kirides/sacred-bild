@@ -50,15 +50,7 @@ namespace
     {
         if (!HostGuard::gearAllowed())
         {
-            const HostGuard::Verdict& v = HostGuard::verdict();
-            if (v.host == HostGuard::Host::ThirdParty)
-            {
-                LOG("Sacred Gear is blocked: {}. SacredGear.dll is not loaded.", v.reason);
-            }
-            else
-            {
-                LOG("Sacred Gear is not loaded: the exe is {}", v.reason);
-            }
+            LOG("Sacred Gear is blocked: {}. SacredGear.dll is not loaded.", HostGuard::verdict().reason);
             if (GetModuleHandleW(L"SacredGear.dll") || GetModuleHandleW(L"SacredGear.asi"))
             {
                 LOG("Sacred Gear was loaded by something else into this exe; it refuses to run there");

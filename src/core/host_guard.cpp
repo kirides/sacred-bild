@@ -2,15 +2,19 @@
 
 #include <windows.h>
 #include <algorithm>
+#include <cstddef>
 #include <cwctype>
 #include <cstring>
 #include <string>
+#include <vector>
 
 namespace
 {
-    // Builds Gear must never run in, by the PE header's build timestamp.
-    constexpr DWORD kThirdPartyStamps[] = {
-        0x43146D12,     // SacredClosedNet.exe: " Compiled on Aug 30 2005 at 15:47:06"
+    // Builds Gear must never run in, by the hash of what they execute (HostGuard::exeHash): header fields a patcher
+    // edits (LAA flag, checksum, timestamp), resources and signatures don't change it.
+    // `hostguard_test <exe>` prints an exe's hash.
+    constexpr uint64_t kBlockedHashes[] = {
+        0x80314D756B151EAB,    // SacredClosedNet.exe: " Compiled on Aug 30 2005 at 15:47:06"
     };
 
     // The build banner the exe carries as a string, for the same builds (survives a rename and a re-stamped header).
@@ -20,13 +24,6 @@ namespace
 
     // Words in the file name that mark a third-party exe.
     constexpr const wchar_t* kThirdPartyNames[] = {L"closednet"};
-
-    // The stock game's builds, by build timestamp: the game under any file name (a copy patched for large addresses,
-    // e.g. Sacred_LAA.exe, keeps the timestamp).
-    constexpr DWORD kGameStamps[] = {
-        0x452F85C7,     // Sacred.exe, English (GOG; Steam: the same exe wrapped by SteamStub)
-        0x451BBE74,     // sacred.exe, German (and SacredReborn.exe, patched from it)
-    };
 
     std::wstring lower(std::wstring_view s)
     {
@@ -68,9 +65,69 @@ namespace
     }
 }
 
-HostGuard::Verdict HostGuard::classify(std::wstring_view exePath, const void* imageBase)
+uint64_t HostGuard::exeHash(const wchar_t* path)
+{
+    const HANDLE file = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+        OPEN_EXISTING, 0, nullptr);
+    if (file == INVALID_HANDLE_VALUE)
+    {
+        return 0;
+    }
+    const auto readAt = [&](uint32_t offset, void* out, uint32_t size) {
+        OVERLAPPED at{};
+        at.Offset = offset;
+        DWORD got = 0;
+        return ReadFile(file, out, size, &got, &at) && got == size;
+    };
+    uint64_t hash = 0xCBF29CE484222325ull;     // FNV-1a
+    const auto add = [&](const void* data, size_t size) {
+        for (const uint8_t* p = static_cast<const uint8_t*>(data); size; --size, ++p)
+        {
+            hash = (hash ^ *p) * 0x100000001B3ull;
+        }
+    };
+    IMAGE_DOS_HEADER dos{};
+    IMAGE_NT_HEADERS32 nt{};
+    bool ok = readAt(0, &dos, sizeof(dos)) && dos.e_magic == IMAGE_DOS_SIGNATURE && readAt(dos.e_lfanew, &nt, sizeof(nt)) &&
+        nt.Signature == IMAGE_NT_SIGNATURE;
+    if (ok)
+    {
+        add(&nt.FileHeader.Machine, sizeof(nt.FileHeader.Machine));
+        add(&nt.OptionalHeader.AddressOfEntryPoint, sizeof(DWORD));
+        add(&nt.OptionalHeader.ImageBase, sizeof(DWORD));
+        uint32_t at = dos.e_lfanew + offsetof(IMAGE_NT_HEADERS32, OptionalHeader) + nt.FileHeader.SizeOfOptionalHeader;
+        std::vector<uint8_t> buffer(64 * 1024);
+        for (WORD i = 0; ok && i < nt.FileHeader.NumberOfSections; ++i, at += sizeof(IMAGE_SECTION_HEADER))
+        {
+            IMAGE_SECTION_HEADER section{};
+            ok = readAt(at, &section, sizeof(section));
+            if (!ok || std::memcmp(section.Name, ".rsrc", 6) == 0)
+            {
+                continue;
+            }
+            add(&section.VirtualAddress, sizeof(DWORD));
+            add(&section.Misc.VirtualSize, sizeof(DWORD));
+            add(&section.Characteristics, sizeof(DWORD));
+            for (uint32_t done = 0; ok && done < section.SizeOfRawData;)
+            {
+                const uint32_t n = std::min<uint32_t>(section.SizeOfRawData - done, static_cast<uint32_t>(buffer.size()));
+                ok = readAt(section.PointerToRawData + done, buffer.data(), n);
+                add(buffer.data(), ok ? n : 0);
+                done += n;
+            }
+        }
+    }
+    CloseHandle(file);
+    return ok ? hash : 0;
+}
+
+HostGuard::Verdict HostGuard::classify(std::wstring_view exePath, const void* imageBase, uint64_t hash)
 {
     const std::wstring name = fileName(exePath);
+    if (std::find(std::begin(kBlockedHashes), std::end(kBlockedHashes), hash) != std::end(kBlockedHashes))
+    {
+        return {Host::ThirdParty, "the exe's code is a blocked build's"};
+    }
     for (const wchar_t* word : kThirdPartyNames)
     {
         if (name.find(word) != std::wstring::npos)
@@ -78,7 +135,6 @@ HostGuard::Verdict HostGuard::classify(std::wstring_view exePath, const void* im
             return {Host::ThirdParty, "the exe's file name marks a third-party build"};
         }
     }
-    bool gameBuild = false;
     if (imageBase)
     {
         const auto* base = static_cast<const uint8_t*>(imageBase);
@@ -86,35 +142,17 @@ HostGuard::Verdict HostGuard::classify(std::wstring_view exePath, const void* im
         if (dos->e_magic == IMAGE_DOS_SIGNATURE)
         {
             const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS32*>(base + dos->e_lfanew);
-            if (nt->Signature == IMAGE_NT_SIGNATURE)
+            if (nt->Signature == IMAGE_NT_SIGNATURE && hasBanner(base, nt))
             {
-                if (std::find(std::begin(kThirdPartyStamps), std::end(kThirdPartyStamps), nt->FileHeader.TimeDateStamp) !=
-                    std::end(kThirdPartyStamps))
-                {
-                    return {Host::ThirdParty, "the exe's build timestamp is a third-party build's"};
-                }
-                if (hasBanner(base, nt))
-                {
-                    return {Host::ThirdParty, "the exe carries a third-party build's banner string"};
-                }
-                gameBuild = std::find(std::begin(kGameStamps), std::end(kGameStamps), nt->FileHeader.TimeDateStamp) !=
-                    std::end(kGameStamps);
+                return {Host::ThirdParty, "the exe carries a third-party build's banner string"};
             }
         }
-    }
-    if (name == L"sacred.exe" || name == L"sacredreborn.exe")
-    {
-        return {Host::Game, "the game"};
     }
     if (name == L"gameserver.exe")
     {
         return {Host::GameServer, "the game's server"};
     }
-    if (gameBuild)
-    {
-        return {Host::Game, "a game build under another name"};
-    }
-    return {Host::Other, "neither one of the game's exe names nor one of its builds"};
+    return {Host::Game, "not a blocked build"};
 }
 
 const HostGuard::Verdict& HostGuard::verdict()
@@ -123,13 +161,12 @@ const HostGuard::Verdict& HostGuard::verdict()
     {
         wchar_t path[MAX_PATH] = {};
         GetModuleFileNameW(nullptr, path, MAX_PATH);
-        return classify(path, GetModuleHandleW(nullptr));
+        return classify(path, GetModuleHandleW(nullptr), exeHash(path));
     }();
     return v;
 }
 
 bool HostGuard::gearAllowed()
 {
-    const Host h = verdict().host;
-    return h == Host::Game || h == Host::GameServer;
+    return verdict().host != Host::ThirdParty;
 }

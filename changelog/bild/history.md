@@ -1,6 +1,6 @@
 ## v0.12.4 (2026-12-12)
 
-- Fixed: a renamed copy of the game, such as a `Sacred_LAA.exe` with the large address aware flag, loads Sacred Gear and its mods again. Before, only an exe named `sacred.exe` or `SacredReborn.exe` did.
+- Fixed: a renamed copy of the game, such as a `Sacred_LAA.exe` with the large address aware flag, loads Sacred Gear and its mods again. Before, only an exe named `sacred.exe` or `SacredReborn.exe` did; now every exe does except the blocked third-party builds.
 
 ## v0.12.3 (2026-12-12)
 

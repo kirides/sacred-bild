@@ -117,9 +117,7 @@ namespace
             startServer(module, exe);
             return;
         }
-        // Only the game itself (core/host_guard.h: by name or build, so a renamed copy such as Sacred_LAA.exe too):
-        // not gameserver.exe (which sacred.exe starts for LAN games, and which an injector or SacredBild's own
-        // injection might reach), the config tool or any other process.
+        // Any exe not blocked (core/host_guard.h), under any name; in one without the game's code Gear stays off below.
         if (HostGuard::verdict().host != HostGuard::Host::Game)
         {
             return;

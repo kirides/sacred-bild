@@ -32,42 +32,79 @@ namespace
         return img;
     }
 
-    void expect(const wchar_t* path, const std::vector<uint8_t>& image, HostGuard::Host want, const char* what)
+    void expect(const wchar_t* path, const std::vector<uint8_t>& image, HostGuard::Host want, const char* what, uint64_t hash = 0)
     {
-        const HostGuard::Verdict v = HostGuard::classify(path, image.data());
+        const HostGuard::Verdict v = HostGuard::classify(path, image.data(), hash);
         if (v.host != want)
         {
             std::printf("FAIL %s: got %d (%s), want %d\n", what, static_cast<int>(v.host), v.reason, static_cast<int>(want));
             ++g_failed;
         }
     }
+
+    // The hash of the image written out as a file.
+    uint64_t fileHash(const std::vector<uint8_t>& image)
+    {
+        const wchar_t* path = L"hostguard_test.bin";
+        FILE* f = _wfopen(path, L"wb");
+        std::fwrite(image.data(), 1, image.size(), f);
+        std::fclose(f);
+        const uint64_t hash = HostGuard::exeHash(path);
+        DeleteFileW(path);
+        return hash;
+    }
+
+    void check(bool ok, const char* what)
+    {
+        if (!ok)
+        {
+            std::printf("FAIL %s\n", what);
+            ++g_failed;
+        }
+    }
 }
 
-int main()
+// Without arguments: the checks. With an exe: its hash, as the block list takes it.
+int wmain(int argc, wchar_t** argv)
 {
+    if (argc > 1)
+    {
+        const uint64_t hash = HostGuard::exeHash(argv[1]);
+        const bool blocked = HostGuard::classify(L"renamed.exe", nullptr, hash).host == HostGuard::Host::ThirdParty;
+        std::printf("0x%016llX %s\n", hash, blocked ? "blocked by hash" : "not on the list");
+        return 0;
+    }
     using H = HostGuard::Host;
     const auto stock = makeImage(0x452F85C7, " Compiled on Oct 13 2006 at 14:26:24");
-    const auto unknown = makeImage(0x12345678, "");
-    const auto german = makeImage(0x451BBE74, "");
     const auto closed = makeImage(0x43146D12, " Compiled on Aug 30 2005 at 15:47:06");
-    const auto restamped = makeImage(0x12345678, "xx Compiled on Aug 30 2005 at 15:47:06 xx");
 
     expect(L"C:/Games/Sacred/sacred.exe", stock, H::Game, "stock sacred.exe");
-    expect(L"C:/Games/Sacred/SacredReborn.exe", stock, H::Game, "SacredReborn.exe");
+    expect(L"C:/Games/Sacred/Sacred_LAA.exe", stock, H::Game, "any other name");
     expect(L"C:/Games/Sacred/GameServer.exe", stock, H::GameServer, "gameserver");
-    expect(L"C:/Games/Sacred/Config.exe", unknown, H::Other, "other exe");
-    expect(L"C:/Games/Sacred/Sacred_LAA.exe", stock, H::Game, "renamed game build (English)");
-    expect(L"C:/Games/Sacred/sacred_patched.exe", german, H::Game, "renamed game build (German)");
     expect(L"C:\\Games\\Sacred\\sacred.exe", stock, H::Game, "backslash separators");
     // Directory names do not matter, only the exe's own name.
     expect(L"C:/Games/sacred-closednet/sacred.exe", stock, H::Game, "directory with the word in it");
     // The third-party exe, by each independent sign.
     expect(L"C:/Games/Sacred/SacredClosedNet.exe", stock, H::ThirdParty, "by file name");
-    expect(L"C:/Games/Sacred/sacred.exe", closed, H::ThirdParty, "renamed to sacred.exe (timestamp)");
-    expect(L"C:/Games/Sacred/SacredReborn.exe", closed, H::ThirdParty, "renamed to SacredReborn.exe (timestamp)");
-    expect(L"C:/Games/Sacred/sacred.exe", restamped, H::ThirdParty, "renamed and re-stamped (banner string)");
-    expect(L"C:/Games/Sacred/whatever.exe", closed, H::ThirdParty, "any other name (timestamp)");
+    expect(L"C:/Games/Sacred/sacred.exe", closed, H::ThirdParty, "renamed (banner string)");
     expect(L"C:/Games/Sacred/sacred.exe", std::vector<uint8_t>(), H::Game, "no image given is not a finding");
+
+    // The hash: the same whatever a patcher does to the headers, another for other code.
+    auto base = stock;
+    auto* section = IMAGE_FIRST_SECTION(reinterpret_cast<IMAGE_NT_HEADERS32*>(base.data() + 0x80));
+    section->PointerToRawData = 0x1000;
+    section->SizeOfRawData = 0x1000;
+    auto patched = base;
+    auto* nt = reinterpret_cast<IMAGE_NT_HEADERS32*>(patched.data() + 0x80);
+    nt->FileHeader.Characteristics |= IMAGE_FILE_LARGE_ADDRESS_AWARE;
+    nt->FileHeader.TimeDateStamp = 0x12345678;
+    nt->OptionalHeader.CheckSum = 0xB6AEDA;
+    auto other = base;
+    other[0x1000] ^= 1;
+    check(fileHash(base) != 0, "an image hashes");
+    check(fileHash(base) == fileHash(patched), "LAA flag, timestamp and checksum don't change the hash");
+    check(fileHash(base) != fileHash(other), "another byte of a section changes the hash");
+    expect(L"C:/Games/Sacred/sacred.exe", stock, H::ThirdParty, "blocked hash", 0x80314D756B151EAB);
     std::printf(g_failed ? "%d failed\n" : "all passed\n", g_failed);
     return g_failed ? 1 : 0;
 }
