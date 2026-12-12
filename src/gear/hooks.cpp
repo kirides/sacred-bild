@@ -4,6 +4,7 @@
 #include "world/classes.h"
 #include "items/itemtip.h"
 #include "items/itemuse.h"
+#include "sounds.h"
 #include "items/equipevents.h"
 #include "items/itemtexture.h"
 #include "world/killstat.h"
@@ -81,6 +82,7 @@ bool Hooks::install()
     Savegames::install();
     ItemTip::install();
     ItemUse::install();
+    Sounds::install();
     EquipEvents::install();
     ItemTexture::install();
     KillStat::install();

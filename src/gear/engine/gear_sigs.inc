@@ -164,6 +164,8 @@ static const Sig::Entry kGearSigs[] = {
     {"abilityUsable1", "8A 44 24 08 84 C0 0F 84 ?? ?? ?? ?? 8B 44 24 04 83 F8 01 75 09", 0, Sig::Take::Match, &Gear::Addr::abilityUsable1}, // 004D1B20, 004D1960
     {"abilityUsable2", "8A 44 24 08 84 C0 0F 84 ?? ?? ?? ?? 8B 44 24 04 83 F8 01 75 0C", 0, Sig::Take::Match, &Gear::Addr::abilityUsable2}, // 004D24C0, 004D2300
     {"abilityLinkedSpell", "33 C0 66 8B 01 05 06 FC FF FF 83 F8 23", 0, Sig::Take::Match, &Gear::Addr::abilityLinkedSpell}, // 004D1E10, 004D1C50
+    {"cMSS_getSoundChunk", "81 EC 00 01 00 00 56 8B F1 57 8B 86 F0 B7 00 00 85 C0 75 0B 5F 5E 81 C4 00 01 00 00 C2 04 00", 0, Sig::Take::Match, &Gear::Addr::cMSS_getSoundChunk}, // 00692BC0 (GOG)
+    {"cMSS_findCached", "56 8B 74 24 08 33 C0 8D 91 F4 B7 00 00 39 32 74 0F 40 83 C2 14 83 F8 40 72 F3 33 C0 5E C2 08 00", 0, Sig::Take::Match, &Gear::Addr::cMSS_findCached}, // 00692ED0 (GOG)
     {"cPotion3D_receiveEvent", "64 A1 00 00 00 00 6A FF 68 ?? ?? ?? ?? 50 64 89 25 00 00 00 00 81 EC 78 04 00 00", 0, Sig::Take::Match, &Gear::Addr::cPotion3D_receiveEvent}, // 005CAA60, 005CA9D0
     {"kernel_instance", "6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 64 89 25 00 00 00 00 51 A1 ?? ?? ?? ?? 85 C0 75 3C 6A 70", 0, Sig::Take::Match, &Gear::Addr::kernel_instance}, // 00808E50, 00808490
     {"kernel_send", "64 A1 00 00 00 00 6A FF 68 ?? ?? ?? ?? 50 64 89 25 00 00 00 00 83 EC 28 53 8B 5C 24 44", 0, Sig::Take::Match, &Gear::Addr::kernel_send}, // 008092F0, 00808930

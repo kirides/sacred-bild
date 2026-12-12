@@ -469,6 +469,12 @@ namespace Gear::Addr
     // drinker's id). ENG 00808E50 (cdecl, no arguments) returns the kernel that carries the engine's messages; ENG 008092F0 sends one
     // (thiscall (kernel, message*, 0, 0), ret 0xC).
     inline Sacred::Thiscall<void(void* item, void* message)> cPotion3D_receiveEvent{};
+    // GOG 00692BC0: cMSS::getSoundChunk (thiscall (mss, sound id), ret 4): the sound.pak entry {u32 type (0x20 WAV, 0x21 MP3), u32 offset,
+    // u32 size} of a sound id (a static copy), 0 for none. Its only caller is the play function (00693510), which then asks the cache:
+    // GOG 00692ED0 (thiscall (mss, sound id, u32* size), ret 8) gives the cached data of the id (64 entries of 0x14 at mss + 0xB7F4), or 0,
+    // and the play function reads the bytes from sound.pak itself only when it is 0.
+    inline Sacred::Thiscall<uint32_t*(void* mss, uint32_t id)> cMSS_getSoundChunk{};
+    inline Sacred::Thiscall<void*(void* mss, uint32_t id, uint32_t* size)> cMSS_findCached{};
     inline Sacred::Cdecl<void*()> kernel_instance{};
     inline Sacred::Thiscall<void(void* kernel, void* message, uint32_t a, uint32_t b)> kernel_send{};
     // ENG 0052E590: cCreature::receiveEvent (vtable slot 6, thiscall (creature, message*), ret 4); the effects of a drunk potion reach the drinker

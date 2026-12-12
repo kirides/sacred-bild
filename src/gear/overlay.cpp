@@ -1631,6 +1631,7 @@ namespace
     std::map<std::string, std::vector<NativeSource>> g_nativeMerges;   // game path (lower case) -> the mods' files, in mod order
     std::map<std::string, std::vector<NativeSource>> g_scriptMerges;   // script set ("bin\\type_npc_elve", lower case) -> the mods' sets
     std::vector<NativeSource> g_worldMerges;                            // the mods' World folders (Static.PAK, sectors.keyx, sectors.wldx)
+    std::vector<std::pair<std::string, std::string>> g_soundPaks;       // the mods' own sound.pak (served by id, src/gear/sounds.cpp)
 
     // The files of a script set of the game (bin\<set>\): run once when a game starts, the functions and their table, the quest code.
     constexpr const char* kScriptFiles[] = {"startcode.bin", "funkcode.bin", "vectoren.bin", "questcode.bin", "questpoolcode.bin"};
@@ -1706,7 +1707,12 @@ namespace
                     }
                     rules.files.try_emplace(game, path);
                 }
-                else if (name == "weapon.pak" || name == "creature.pak" || name == "mixed.pak")
+                else if (name == "sound.pak")
+                {
+                    g_soundPaks.emplace_back(rules.id, path);
+                    rules.native = true;
+                }
+                else if (name == "weapon.pak" || name == "creature.pak" || name == "mixed.pak" || name == "sndprofiles.pak")
                 {
                     g_nativeMerges[game].push_back({rules.id, path});
                     rules.native = true;
@@ -1829,6 +1835,40 @@ namespace
 
     // bin\Balance.bin: a file of fixed values (a block of global values and tables). A mod ships the whole file with its values; the
     // bytes in which it differs from the game's are laid over (a later mod wins a byte two change). A file of another size is refused.
+    // sndProfiles.pak (SPF): a 0x100-byte header (+4 entry count, 8192), {u32 0x23, u32 offset, u32 0xB8} per entry, then the 0xB8-byte
+    // profiles (char[32] name, empty in unused slots; +0x38 64 u16 sound ids: 8 events of 8 variants). A mod's pak holds its own and changed
+    // profiles (the others with an empty name): each named one replaces the game's of that index.
+    bool mergeProfiles(std::vector<unsigned char>& into, const std::vector<unsigned char>& mod, std::string& why)
+    {
+        constexpr size_t kRecord = 0xB8;
+        auto count = [](const std::vector<unsigned char>& pak) {
+            uint32_t n = 0;
+            if (pak.size() >= 0x100 && std::memcmp(pak.data(), "SPF", 3) == 0)
+            {
+                std::memcpy(&n, pak.data() + 4, 4);
+            }
+            return pak.size() >= 0x100 + size_t(n) * 12 ? n : 0u;
+        };
+        const uint32_t ours = count(into), theirs = count(mod);
+        if (!ours || !theirs)
+        {
+            why = "not a sndProfiles.pak";
+            return false;
+        }
+        for (uint32_t i = 0; i < theirs && i < ours; ++i)
+        {
+            uint32_t from[3], to[3];
+            std::memcpy(from, mod.data() + 0x100 + size_t(i) * 12, 12);
+            std::memcpy(to, into.data() + 0x100 + size_t(i) * 12, 12);
+            if (from[2] != kRecord || to[2] != kRecord || from[1] + kRecord > mod.size() || to[1] + kRecord > into.size() || mod[from[1]] == 0)
+            {
+                continue;
+            }
+            std::memcpy(into.data() + to[1], mod.data() + from[1], kRecord);
+        }
+        return true;
+    }
+
     bool mergeChangedBytes(std::vector<unsigned char>& into, const std::vector<unsigned char>& game, const std::vector<unsigned char>& mod, std::string& why)
     {
         if (mod.size() != game.size())
@@ -2646,6 +2686,7 @@ namespace
                                   : game == "bin\\balance.bin"  ? mergeChangedBytes(data, original, mod, why)
                                   : game == kCustomMotion       ? appendText(data, mod)
                                   : game == "pak\\mixed.pak"    ? mergeMixed(data, mod, why)
+                                  : game == "pak\\sndprofiles.pak" ? mergeProfiles(data, mod, why)
                                                                 : mergeTexts(data, mod, why);
                 if (!done)
                 {
@@ -2908,6 +2949,11 @@ unsigned Overlay::served(const std::string& path)
     std::lock_guard guard(g_servedLock);
     const auto it = g_served.find(rel);
     return it == g_served.end() ? 0 : it->second;
+}
+
+std::vector<std::pair<std::string, std::string>> Overlay::soundPaks()
+{
+    return g_soundPaks;
 }
 
 std::string Overlay::resolve(const std::string& path)

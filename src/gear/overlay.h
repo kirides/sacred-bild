@@ -37,6 +37,10 @@ namespace Overlay
     // The ids of the mods with a rule for a file of this name (any folder), e.g. "balance.bin".
     std::vector<std::string> changers(const std::string& fileName);
 
+    // The mods' own sound paks (`PAK\sound.pak` of a mod: the game's layout with only the mod's sound ids filled), in mod
+    // order: {mod id, path}. The engine opens one sound pak only, so they are not served as files: Sounds serves their ids.
+    std::vector<std::pair<std::string, std::string>> soundPaks();
+
     // The number of file rules and whether the saves are redirected, for the mod `id`.
     bool info(const std::string& id, size_t& files, std::string& saves);
 }
