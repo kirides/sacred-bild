@@ -768,64 +768,55 @@ IDirectDrawSurface7* TextureAtlas::createArray(int format, int slices)
 
 TextureAtlas::Page* TextureAtlas::allocateSlice(int format, uint32_t frame, int& slice)
 {
-    Page* page = nullptr;
-    for (auto& p : m_pages)
-    {
-        if (p->format == format && p->slices)
-        {
-            page = p.get();
-            break;
-        }
-    }
     // As stored on the GPU (BGRA8) with the levels: a third more.
     // 16-bit sheets' slices may be 16 bit (DDrawRhi::Surface), counted as 32 here.
     const int64_t sliceBytes = int64_t(m_options.sliceSize) * m_options.sliceSize * 4 * 4 / 3;
-    if (!page)
+    constexpr int64_t kReserve = int64_t(384) << 20;
+    const auto fits = [&](int slices) { return int64_t(D3DStats::freeAddressSpace()) - slices * sliceBytes >= kReserve; };
+
+    Page* page = nullptr;       // one with a free slice
+    Page* first = nullptr;      // the format's first array
+    Page* growable = nullptr;
+    int arrays = 0;
+    for (auto& p : m_pages)
     {
-        IDirectDrawSurface7* surface = createArray(format, m_options.firstSlices);
-        if (!surface)
+        if (p->format != format || !p->slices)
         {
-            m_pageLimit[format] = 0;
-            return nullptr;
+            continue;
         }
-        auto created = std::make_unique<Page>();
-        created->surface = surface;
-        created->format = format;
-        created->size = m_options.sliceSize;
-        created->mips = true;
-        created->slices = m_options.firstSlices;
-        created->sliceOwner.assign(created->slices, nullptr);
-        for (int s = created->slices - 1; s >= 0; --s)
+        ++arrays;
+        first = first ? first : p.get();
+        if (!page && !p->freeSlices.empty())
         {
-            created->freeSlices.push_back(s);
+            page = p.get();
         }
-        LOG("Atlas: {} sprite slices of {}x{} ({}, {} MB); {}", created->slices, created->size, created->size,
-            describeFormat(m_formats[format]), created->slices * sliceBytes >> 20, D3DStats::memorySummary());
-        m_pages.push_back(std::move(created));
-        page = m_pages.back().get();
+        if (!growable && p->slices < m_options.maxSlices)
+        {
+            growable = p.get();
+        }
     }
-    if (page->freeSlices.empty() && page->slices < m_options.maxSlices)
+    if (!page && growable)
     {
         // Twice as many slices, the ones there are copied over; the room it takes checked as for a page.
-        const int grown = std::min(page->slices * 2, m_options.maxSlices);
-        constexpr int64_t kReserve = int64_t(384) << 20;
-        if (int64_t(D3DStats::freeAddressSpace()) - grown * sliceBytes >= kReserve)
+        const int grown = std::min(growable->slices * 2, m_options.maxSlices);
+        if (fits(grown))
         {
             if (IDirectDrawSurface7* surface = createArray(format, grown))
             {
                 DDrawRhi::Surface* to = DDrawRhi::Surface::from(surface);
-                DDrawRhi::Surface* from = DDrawRhi::Surface::from(page->surface);
+                DDrawRhi::Surface* from = DDrawRhi::Surface::from(growable->surface);
                 m_beforeModify(m_context);
-                if (to && from && to->copySlices(*from, static_cast<UINT>(page->slices)))
+                if (to && from && to->copySlices(*from, static_cast<UINT>(growable->slices)))
                 {
-                    page->surface->Release();
-                    page->surface = surface;
-                    page->sliceOwner.resize(grown, nullptr);
-                    for (int s = grown - 1; s >= page->slices; --s)
+                    growable->surface->Release();
+                    growable->surface = surface;
+                    growable->sliceOwner.resize(grown, nullptr);
+                    for (int s = grown - 1; s >= growable->slices; --s)
                     {
-                        page->freeSlices.push_back(s);
+                        growable->freeSlices.push_back(s);
                     }
-                    page->slices = grown;
+                    growable->slices = grown;
+                    page = growable;
                     ++m_generation;     // the batcher's placements name the old array
                     LOG("Atlas: sprite slices grown to {} ({} MB); {}", grown, grown * sliceBytes >> 20, D3DStats::memorySummary());
                 }
@@ -836,29 +827,64 @@ TextureAtlas::Page* TextureAtlas::allocateSlice(int format, uint32_t frame, int&
             }
         }
     }
-    if (page->freeSlices.empty())
+    // The first array, or another once those there are full at their largest (a texture array holds 2048 slices).
+    if (!page && (!first || (!growable && arrays < m_options.maxSliceArrays && fits(m_options.firstSlices))))
+    {
+        IDirectDrawSurface7* surface = createArray(format, m_options.firstSlices);
+        if (surface)
+        {
+            auto created = std::make_unique<Page>();
+            created->surface = surface;
+            created->format = format;
+            created->size = m_options.sliceSize;
+            created->mips = true;
+            created->slices = m_options.firstSlices;
+            created->sliceOwner.assign(created->slices, nullptr);
+            for (int s = created->slices - 1; s >= 0; --s)
+            {
+                created->freeSlices.push_back(s);
+            }
+            LOG("Atlas: array {}: {} sprite slices of {}x{} ({}, {} MB); {}", arrays + 1, created->slices, created->size,
+                created->size, describeFormat(m_formats[format]), created->slices * sliceBytes >> 20, D3DStats::memorySummary());
+            m_pages.push_back(std::move(created));
+            page = m_pages.back().get();
+            first = first ? first : page;
+        }
+        else if (!first)
+        {
+            m_pageLimit[format] = 0;
+        }
+    }
+    if (!page)
     {
         // The least recently used slice drawn neither this frame nor the last. One drawn last frame is about to be
         // drawn again: with more pieces on screen than slices, taking it made every piece evict the next one, an
         // upload and a flush each, every frame. The pieces that don't fit are drawn without levels instead.
-        if (page->noSliceFrame == frame)
+        if (!first || first->noSliceFrame == frame)
         {
             return nullptr;
         }
         Entry* oldest = nullptr;
-        for (Entry* owner : page->sliceOwner)
+        for (auto& p : m_pages)
         {
-            if (owner && owner->used + 1 < frame && (!oldest || owner->used < oldest->used))
+            if (p->format != format || !p->slices)
             {
-                oldest = owner;
+                continue;
+            }
+            for (Entry* owner : p->sliceOwner)
+            {
+                if (owner && owner->used + 1 < frame && (!oldest || owner->used < oldest->used))
+                {
+                    oldest = owner;
+                }
             }
         }
         if (!oldest)
         {
-            page->noSliceFrame = frame;
-            page->full = true;
+            first->noSliceFrame = frame;
             return nullptr;
         }
+        page = oldest->page;
         m_beforeModify(m_context);
         drop(*oldest);
         D3DStats::count(D3DStats::CAtlasReset);
