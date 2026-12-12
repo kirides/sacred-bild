@@ -1,3 +1,7 @@
+## v0.12.3 (2026-12-12)
+
+- Improved: Sacred Gear's mod screens draw with fewer draw calls on Direct3D 9.
+
 ## v0.12.2 (2026-12-11)
 
 - Fixed: the settings window shown at game start asks for the foreground once it is on screen, and flashes in the task bar if Windows refuses, so it is not left unnoticed behind the program that started the game.

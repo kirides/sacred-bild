@@ -25,9 +25,6 @@ struct IDirect3DDevice7;
 // the cursor tooltip and the cursor). Coordinates are the UI's 1024x768 layout, the space gear.auto.ui() reports.
 namespace Ui
 {
-    // A glyph quad (4 pretransformed vertices, a triangle strip) drawn with SacredBild's renderer while the UI commands
-    // are drawn with it (bild_gfx.h); false: draw it with the device.
-    bool gfxStrip(const void* tlVertices);
 
     enum class Layer : uint8_t { World, Hud, Top, Count };
     // Region: draws nothing; a rectangle that takes the mouse (see input below).
@@ -38,7 +35,7 @@ namespace Ui
     // game image id as for Image, or a picture id from pictureCreate32); `flip` as for images; the clip cuts the triangles.
     // Retained: the mesh and item icon commands of one recorded RmlUi draw (`retained`), drawn as one command; the render thread keeps their
     // finished vertices in vertex buffers for as long as the list lives (docs/RmlRetained.md).
-    enum class Kind : uint8_t { Rect, Text, Image, Region, ItemIcon, Mesh, Retained };
+    enum class Kind : uint8_t { Rect, Text, Image, Region, ItemIcon, Mesh, Retained, Cooldown };
     struct RetainedList;
     enum class Fit : uint8_t { Stretch, Contain, Cover };
 
@@ -74,7 +71,19 @@ namespace Ui
         float clip[4] = {};
         // Retained
         std::shared_ptr<const RetainedList> retained;
+        // Cooldown: `color` shades the box from the top as the time passes; `ends` is when it is over (native.time's seconds), or with
+        // flags 1 the seconds left, standing still. `background` colors the seconds left (vector font `style`), 0 alpha: no number;
+        // `valign` 1: in the box's middle, 2: below the box.
+        double ends = 0;
+        float duration = 0;
     };
+
+    // Lua thread: groups of drawing commands kept and recorded again without the mod's code running (gear.ui.group).
+    // groupBegin .. groupEnd keeps the commands added in between under `id` (0: a new one; returns it and, in `count`, how many).
+    // groupReplay adds them again: their count, -1 if the group is gone (unused for some seconds).
+    void groupBegin();
+    uint32_t groupEnd(uint32_t id, int& count);
+    int groupReplay(uint32_t id);
 
     // A list of canvas commands (meshes and item icons, as the RmlUi host makes them) to be drawn as one Kind::Retained command, any number of frames.
     // Any thread; the commands' meshes must live as long as the list is drawn.

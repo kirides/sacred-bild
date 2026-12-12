@@ -255,6 +255,46 @@ namespace LuaNative
         return 1;
     }
 
+    // native.ui_cooldown(layer, slot, x, y, w, h, color, time, duration, static, text color, text place, face, size, style) -> bool
+    int nativeUiCooldown(lua_State* L)
+    {
+        Ui::Command c;
+        c.kind = Ui::Kind::Cooldown;
+        bool ok = uiCommon(L, c, 1) && uiBox(L, c, 3);
+        c.color = toColor(luaL_checknumber(L, 7));
+        c.ends = luaL_checknumber(L, 8);
+        c.duration = static_cast<float>(luaL_checknumber(L, 9));
+        c.flags = lua_toboolean(L, 10) ? 1 : 0;
+        c.background = toColor(luaL_checknumber(L, 11));
+        const lua_Number place = luaL_checknumber(L, 12);
+        ok = ok && c.ends > -1e12 && c.ends < 1e12 && c.duration >= 0 && place >= 0 && place <= 2 && textStyle(L, 13, c.style);
+        c.valign = static_cast<uint8_t>(ok ? place : 0);
+        lua_pushboolean(L, ok && Ui::add(std::move(c)));
+        return 1;
+    }
+
+    // native.ui_group_begin(); native.ui_group_end(id) -> id, count; native.ui_group_replay(id) -> count (-1: gone)
+    int nativeUiGroupBegin(lua_State*)
+    {
+        Ui::groupBegin();
+        return 0;
+    }
+
+    int nativeUiGroupEnd(lua_State* L)
+    {
+        int count = 0;
+        const uint32_t id = Ui::groupEnd(static_cast<uint32_t>(luaL_optnumber(L, 1, 0)), count);
+        lua_pushnumber(L, id);
+        lua_pushnumber(L, count);
+        return 2;
+    }
+
+    int nativeUiGroupReplay(lua_State* L)
+    {
+        lua_pushnumber(L, Ui::groupReplay(static_cast<uint32_t>(luaL_checknumber(L, 1))));
+        return 1;
+    }
+
     // native.ui_item_icon(layer, slot, x, y, w, h, item id (0: none), type) -> bool
     int nativeUiItemIcon(lua_State* L)
     {
@@ -834,6 +874,10 @@ namespace LuaNative
             {"ui_image", nativeUiImage},
             {"ui_item_icon", nativeUiItemIcon},
             {"ui_commit", nativeUiCommit},
+            {"ui_cooldown", nativeUiCooldown},
+            {"ui_group_begin", nativeUiGroupBegin},
+            {"ui_group_end", nativeUiGroupEnd},
+            {"ui_group_replay", nativeUiGroupReplay},
             {"ui_image_count", nativeUiImageCount},
             {"ui_image_info", nativeUiImageInfo},
             {"ui_font_count", nativeUiFontCount},

@@ -1,3 +1,5 @@
+#include "../clock.h"
+#include <unordered_map>
 #include "prof.h"
 #include "memfault.h"
 #include "bild_gear.h"
@@ -49,6 +51,18 @@ namespace
     std::array<std::vector<Command>, kLayers> g_published;
     ULONGLONG g_publishedAt = 0;
     std::vector<Command>* g_capture = nullptr;     // Ui::hostCapture (g_lock)
+
+    // gear.ui.group (g_lock). A group unused for kGroupKeep frames is forgotten (its mod reloaded, or stopped drawing it).
+    struct Group
+    {
+        std::vector<Command> commands;
+        uint64_t used = 0;
+    };
+    constexpr uint64_t kGroupKeep = 3000;
+    std::unordered_map<uint32_t, Group> g_groups;
+    uint32_t g_nextGroup = 1;
+    uint64_t g_frameNumber = 0;
+    std::array<size_t, kLayers> g_groupStart{};
 
     // The draws of one layer, copied out of the published frame (the Lua thread may publish the next one meanwhile).
     thread_local std::vector<Command> t_draw;
@@ -194,6 +208,10 @@ namespace
     // device's Direct3D 7 calls (null: the device).
     const SacredBild_Gfx* g_gfx = nullptr;
 
+    // SacredBild_UiDrawQuads: many of the quads the proxy would fit and clip one DrawPrimitive at a time, in one.
+    using UiDrawQuadsFn = int(__cdecl*)(IDirect3DDevice7* device, DWORD fvf, const void* strips, int quads);
+    UiDrawQuadsFn g_drawQuads = nullptr;
+
     void findBild()
     {
         std::call_once(g_bildOnce, [] {
@@ -219,6 +237,7 @@ namespace
                 g_popFrame = pop;
                 LOG("UI: SacredBild's UI frames found: overlays follow its HUD layout");
             }
+            g_drawQuads = reinterpret_cast<UiDrawQuadsFn>(GetProcAddress(bild, "SacredBild_UiDrawQuads"));
             g_screenBounds = reinterpret_cast<decltype(&SacredBild_UiScreenBounds)>(GetProcAddress(bild, "SacredBild_UiScreenBounds"));
             g_setWindowFrame = reinterpret_cast<decltype(&SacredBild_UiSetWindowFrame)>(GetProcAddress(bild, "SacredBild_UiSetWindowFrame"));
             g_getWindowFrame = reinterpret_cast<decltype(&SacredBild_UiGetWindowFrame)>(GetProcAddress(bild, "SacredBild_UiGetWindowFrame"));
@@ -825,17 +844,6 @@ namespace
     class StateGuard;
 }
 
-// Text's glyph quads (text.cpp): drawn with SacredBild's renderer while the commands are; false: draw with the device.
-bool Ui::gfxStrip(const void* tlVertices)
-{
-    if (!t_gfx.on)
-    {
-        return false;
-    }
-    ::gfxStrip(static_cast<const TLVertex*>(tlVertices));
-    return true;
-}
-
 namespace
 {
     class StateGuard
@@ -950,8 +958,125 @@ namespace
 
     thread_local const float* t_clip = nullptr;    // the clip of the command being drawn (layout units)
 
-    void quad(IDirect3DDevice7* device, float x0, float y0, float x1, float y1, uint32_t color,
-              float u0 = 0, float v0 = 0, float u1 = 1, float v1 = 1)
+    // ---- Quad batches ----
+    // Rectangles, images and the vector font's glyphs are collected and drawn together, one draw per texture and layer:
+    // a quad joins the earliest batch of its texture that no later batch overlaps it in, so what overlaps keeps its order
+    // and what does not (a row of icons, their labels) is drawn together. Flushed before any other kind of drawing.
+    class QuadBatches
+    {
+    public:
+        void add(IDirectDrawSurface7* surface, const TLVertex* strip)
+        {
+            const Box box{strip[0].x, strip[0].y, strip[3].x, strip[3].y};
+            size_t target = m_used;
+            const size_t stop = m_used > kLookBack ? m_used - kLookBack : 0;
+            for (size_t i = m_used; i-- > stop;)
+            {
+                const Batch& b = m_batches[i];
+                if (b.surface == surface)
+                {
+                    target = i;
+                }
+                if (b.overlaps(box))
+                {
+                    break;
+                }
+            }
+            if (target == m_used)
+            {
+                if (m_used == m_batches.size())
+                {
+                    m_batches.emplace_back();
+                }
+                Batch& b = m_batches[m_used++];
+                b.surface = surface;
+                b.vertices.clear();
+                b.boxes.clear();
+                b.bounds = box;
+            }
+            Batch& b = m_batches[target];
+            b.vertices.insert(b.vertices.end(), strip, strip + 4);
+            b.boxes.push_back(box);
+            b.bounds = {std::min(b.bounds.x0, box.x0), std::min(b.bounds.y0, box.y0), std::max(b.bounds.x1, box.x1),
+                        std::max(b.bounds.y1, box.y1)};
+        }
+
+        void flush(IDirect3DDevice7* device, StateGuard& state);
+
+    private:
+        static constexpr size_t kLookBack = 16;     // batches searched: bounds the cost of a long mixed list
+        struct Box
+        {
+            float x0, y0, x1, y1;
+            bool overlaps(const Box& o) const
+            {
+                constexpr float e = 0.01f;      // boxes that only touch share no pixel
+                return x0 < o.x1 - e && o.x0 < x1 - e && y0 < o.y1 - e && o.y0 < y1 - e;
+            }
+        };
+        struct Batch
+        {
+            IDirectDrawSurface7* surface = nullptr;
+            Box bounds{};
+            std::vector<Box> boxes;
+            std::vector<TLVertex> vertices;     // 4 per quad, a triangle strip each
+            bool overlaps(const Box& box) const
+            {
+                if (!bounds.overlaps(box))
+                {
+                    return false;
+                }
+                for (const Box& b : boxes)
+                {
+                    if (b.overlaps(box))
+                    {
+                        return true;
+                    }
+                }
+                return false;
+            }
+        };
+        std::vector<Batch> m_batches;       // kept between frames: their vectors keep their memory
+        size_t m_used = 0;
+    };
+    thread_local QuadBatches t_quads;
+
+    void QuadBatches::flush(IDirect3DDevice7* device, StateGuard& state)
+    {
+        const size_t used = std::exchange(m_used, 0);
+        for (size_t i = 0; i < used; ++i)
+        {
+            const Batch& b = m_batches[i];
+            const int quads = static_cast<int>(b.vertices.size() / 4);
+            state.enter();
+            state.texture(b.surface);
+            if (!t_gfx.on && g_drawQuads && quads > 1)
+            {
+                const int drawn = g_drawQuads(device, kFvf, b.vertices.data(), quads);
+                static std::once_flag once;
+                std::call_once(once, [drawn] { LOG("UI: overlay quads drawn together by SacredBild: {}", drawn != 0); });
+                if (drawn)
+                {
+                    continue;
+                }
+            }
+            for (int q = 0; q < quads; ++q)
+            {
+                const TLVertex* v = b.vertices.data() + q * 4;
+                if (t_gfx.on)
+                {
+                    gfxStrip(v);
+                }
+                else
+                {
+                    device->DrawPrimitive(D3DPT_TRIANGLESTRIP, kFvf, const_cast<TLVertex*>(v), 4, 0);
+                }
+            }
+        }
+    }
+
+    void quad(IDirect3DDevice7* device, StateGuard& state, IDirectDrawSurface7* surface, float x0, float y0, float x1,
+              float y1, uint32_t color, float u0 = 0, float v0 = 0, float u1 = 1, float v1 = 1)
     {
         if (t_clip && !Text::clipQuad(t_clip, x0, y0, x1, y1, u0, v0, u1, v1))
         {
@@ -963,12 +1088,21 @@ namespace
             {x0, y1, 0.0f, 1.0f, color, 0, u0, v1},
             {x1, y1, 0.0f, 1.0f, color, 0, u1, v1},
         };
-        if (t_gfx.on)
+        // A quad across the whole screen keeps its own DrawPrimitive: SacredBild widens screen dims and bars.
+        if (x1 - x0 >= 1000.0f)
         {
-            gfxStrip(v);
+            t_quads.flush(device, state);
+            state.enter();
+            state.texture(surface);
+            if (t_gfx.on)
+            {
+                gfxStrip(v);
+                return;
+            }
+            device->DrawPrimitive(D3DPT_TRIANGLESTRIP, kFvf, v, 4, 0);
             return;
         }
-        device->DrawPrimitive(D3DPT_TRIANGLESTRIP, kFvf, v, 4, 0);
+        t_quads.add(surface, v);
     }
 
     // ---- Drawing one layer ----
@@ -979,8 +1113,6 @@ namespace
         {
             return;
         }
-        state.enter();
-        state.texture(nullptr);
         // Edges on the screen's pixel grid: a 1-unit line is as wide everywhere, never smeared over two pixels.
         const Text::Placement p = placement();
         float x0 = Text::snapX(p, c.x), y0 = Text::snapY(p, c.y);
@@ -993,12 +1125,22 @@ namespace
         {
             y1 = y0 + 1.0f / p.scale;
         }
-        quad(device, x0, y0, x1, y1, c.color);
+        quad(device, state, nullptr, x0, y0, x1, y1, c.color);
     }
 
-    void setTextureThunk(void* ctx, void* surface)
+    struct TextSink
     {
-        static_cast<StateGuard*>(ctx)->texture(static_cast<IDirectDrawSurface7*>(surface));
+        IDirect3DDevice7* device;
+        StateGuard* state;
+    };
+    void emitGlyph(void*, void* surface, const void* strip)
+    {
+        t_quads.add(static_cast<IDirectDrawSurface7*>(surface), static_cast<const TLVertex*>(strip));
+    }
+    void flushGlyphs(void* ctx)
+    {
+        const auto* sink = static_cast<TextSink*>(ctx);
+        t_quads.flush(sink->device, *sink->state);
     }
 
     void drawVectorText(IDirect3DDevice7* device, StateGuard& state, const Command& c)
@@ -1024,7 +1166,7 @@ namespace
                 drawRect(device, state, r);
             }
         }
-        state.enter();
+        TextSink sink{device, &state};
         const float dark = static_cast<float>(c.color >> 24) * 0.85f;
         const uint32_t shade = static_cast<uint32_t>(dark) << 24;
         const float px = 1.0f / p.scale;
@@ -1033,15 +1175,15 @@ namespace
             for (const auto& o : {std::pair{-1, -1}, {0, -1}, {1, -1}, {-1, 0}, {1, 0}, {-1, 1}, {0, 1}, {1, 1}})
             {
                 Text::draw(device, p, c.style, c.text, c.x + o.first * px, c.y + o.second * px, c.w, c.h, align,
-                           c.valign, shade, setTextureThunk, &state);
+                           c.valign, shade, emitGlyph, flushGlyphs, &sink);
             }
         }
         else if (c.style.flags & Text::Shadow)
         {
-            Text::draw(device, p, c.style, c.text, c.x + px, c.y + px, c.w, c.h, align, c.valign, shade, setTextureThunk,
-                       &state);
+            Text::draw(device, p, c.style, c.text, c.x + px, c.y + px, c.w, c.h, align, c.valign, shade, emitGlyph, flushGlyphs,
+                       &sink);
         }
-        Text::draw(device, p, c.style, c.text, c.x, c.y, c.w, c.h, align, c.valign, c.color, setTextureThunk, &state);
+        Text::draw(device, p, c.style, c.text, c.x, c.y, c.w, c.h, align, c.valign, c.color, emitGlyph, flushGlyphs, &sink);
     }
 
     // The UI atlas holds the images side by side: where a quad's edge is magnified (a UI scale of 1 or more) the bilinear filter at the first and last pixel
@@ -1142,11 +1284,9 @@ namespace
         {
             std::swap(v0, v1);
         }
-        state.enter();
-        state.texture(surface);
         const Text::Placement p = placement();
-        quad(device, Text::snapX(p, x), Text::snapY(p, y), Text::snapX(p, x + w), Text::snapY(p, y + h), c.color, u0, v0,
-             u1, v1);
+        quad(device, state, surface, Text::snapX(p, x), Text::snapY(p, y), Text::snapX(p, x + w), Text::snapY(p, y + h),
+             c.color, u0, v0, u1, v1);
     }
 
 
@@ -1915,12 +2055,12 @@ namespace
                     w = static_cast<float>(tw);
                 }
             }
-            state.enter();
-            state.texture(nullptr);
-            quad(device, bx - c.padding, c.y - c.padding, bx + w + c.padding, c.y + h + c.padding, c.background);
+            quad(device, state, nullptr, bx - c.padding, c.y - c.padding, bx + w + c.padding, c.y + h + c.padding,
+                 c.background);
             tx = bx;
         }
         // The font sets its own states through the game's state cache: give it the game's.
+        t_quads.flush(device, state);
         state.restore();
         float ty = c.y;
         if (c.h > 0 && (c.valign == 1 || c.valign == 2))
@@ -1936,6 +2076,47 @@ namespace
                    static_cast<int16_t>(std::clamp(w > 0 ? w : 1024.0f, 1.0f, 4096.0f)),
                    static_cast<int16_t>(std::clamp(h > 0 ? h : 32.0f, 1.0f, 4096.0f))};
         draw(font, nullptr, device, &rect, c.text.c_str(), c.color, c.flags);
+    }
+
+    void drawCooldown(IDirect3DDevice7* device, StateGuard& state, const Command& c)
+    {
+        if (c.duration <= 0 || c.w <= 0 || c.h <= 0)
+        {
+            return;
+        }
+        double left = c.ends;
+        if (!(c.flags & 1))
+        {
+            static const double frequency = [] {
+                LARGE_INTEGER f{};
+                QueryPerformanceFrequency(&f);
+                return static_cast<double>(f.QuadPart);
+            }();
+            LARGE_INTEGER t;
+            QueryPerformanceCounter(&t);
+            left -= GearClock::g_override ? GearClock::g_override() : static_cast<double>(t.QuadPart) / frequency;
+        }
+        const float gone = 1.0f - std::clamp(static_cast<float>(left / c.duration), 0.0f, 1.0f);
+        if (gone > 0 && (c.color >> 24))
+        {
+            const Text::Placement p = placement();
+            const float y0 = Text::snapY(p, c.y), y1 = Text::snapY(p, c.y + c.h * gone);
+            if (y1 > y0)
+            {
+                quad(device, state, nullptr, Text::snapX(p, c.x), y0, Text::snapX(p, c.x + c.w), y1, c.color);
+            }
+        }
+        if (c.valign && (c.background >> 24) && left > 0)
+        {
+            state.enter();
+            TextSink sink{device, &state};
+            const Text::Placement p = placement();
+            const std::wstring seconds = std::to_wstring(static_cast<long long>(std::ceil(left)));
+            const float y = c.valign == 2 ? c.y + c.h : c.y;
+            const float h = c.valign == 2 ? 0 : c.h;
+            Text::draw(device, p, c.style, seconds, c.x, y, c.w, h, 1, c.valign == 1 ? 1 : 0, c.background, emitGlyph,
+                       flushGlyphs, &sink);
+        }
     }
 
     // A command that faults (a font or texture the game freed meanwhile) is skipped; the rest still draw.
@@ -1964,6 +2145,12 @@ namespace
         }
         __try
         {
+            // What is not collected draws in order: after the quads before it.
+            if (c.kind != Kind::Rect && c.kind != Kind::Image && c.kind != Kind::Region && c.kind != Kind::Cooldown &&
+                !(c.kind == Kind::Text && c.vector))
+            {
+                t_quads.flush(device, state);
+            }
             switch (c.kind)
             {
             case Kind::Rect: drawRect(device, state, c); break;
@@ -1971,12 +2158,26 @@ namespace
             case Kind::Mesh: drawMesh(device, state, c); break;
             case Kind::Retained: drawRetained(device, state, c); break;
             case Kind::Text: c.vector ? drawVectorText(device, state, c) : drawText(device, state, c); break;
+            case Kind::Cooldown: drawCooldown(device, state, c); break;
             case Kind::Region: break;
             case Kind::ItemIcon:
                 state.restore();     // the model renderer sets what it needs through the game's own state cache
                 ItemIcon::draw(device, {c.region, c.image, c.x, c.y, c.w, c.h});
                 break;
             }
+            return true;
+        }
+        __except (EXCEPTION_EXECUTE_HANDLER)
+        {
+            return false;
+        }
+    }
+
+    bool flushQuadsGuarded(IDirect3DDevice7* device, StateGuard& state)
+    {
+        __try
+        {
+            t_quads.flush(device, state);
             return true;
         }
         __except (EXCEPTION_EXECUTE_HANDLER)
@@ -2062,6 +2263,7 @@ namespace
             if (g_pushFrame && c.window != frameSlot)
             {
                 flushMeshBatchGuarded(device, state);
+                flushQuadsGuarded(device, state);
                 state.restore();
                 gfxEnd();
                 if (pushed)
@@ -2083,6 +2285,7 @@ namespace
             }
         }
         flushMeshBatchGuarded(device, state);
+        flushQuadsGuarded(device, state);
         state.restore();
         gfxEnd();
         if (pushed)
@@ -2417,9 +2620,66 @@ bool Ui::add(Command&& command)
     return true;
 }
 
+void Ui::groupBegin()
+{
+    std::scoped_lock lock(g_lock);
+    for (size_t i = 0; i < kLayers; ++i)
+    {
+        g_groupStart[i] = g_recording[i].size();
+    }
+}
+
+uint32_t Ui::groupEnd(uint32_t id, int& count)
+{
+    std::scoped_lock lock(g_lock);
+    if (!id || !g_groups.count(id))
+    {
+        id = g_nextGroup++;
+    }
+    Group& group = g_groups[id];
+    group.commands.clear();
+    for (size_t i = 0; i < kLayers; ++i)
+    {
+        const size_t from = std::min(g_groupStart[i], g_recording[i].size());
+        group.commands.insert(group.commands.end(), g_recording[i].begin() + static_cast<ptrdiff_t>(from), g_recording[i].end());
+    }
+    group.used = g_frameNumber;
+    count = static_cast<int>(group.commands.size());
+    return id;
+}
+
+int Ui::groupReplay(uint32_t id)
+{
+    std::scoped_lock lock(g_lock);
+    const auto it = g_groups.find(id);
+    if (it == g_groups.end())
+    {
+        return -1;
+    }
+    it->second.used = g_frameNumber;
+    for (const Command& c : it->second.commands)
+    {
+        if (g_recorded >= kMaxCommands)
+        {
+            break;
+        }
+        if (g_capture)
+        {
+            g_capture->push_back(c);
+        }
+        ++g_recorded;
+        g_recording[static_cast<size_t>(c.layer)].push_back(c);
+    }
+    return static_cast<int>(it->second.commands.size());
+}
+
 void Ui::commit()
 {
     std::scoped_lock lock(g_lock);
+    if (++g_frameNumber % 256 == 0)
+    {
+        std::erase_if(g_groups, [](const auto& g) { return g_frameNumber - g.second.used > kGroupKeep; });
+    }
     for (size_t i = 0; i < kLayers; ++i)
     {
         g_published[i].swap(g_recording[i]);

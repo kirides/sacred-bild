@@ -16,7 +16,6 @@
 
 namespace Ui
 {
-    bool gfxStrip(const void* tlVertices);     // ui.h
 }
 
 namespace
@@ -414,7 +413,7 @@ bool Text::measure(const Style& style, const std::wstring& text, float scale, fl
 
 void Text::draw(IDirect3DDevice7* device, const Placement& placement, const Style& style, const std::wstring& text,
                 float x, float y, float width, float height, int align, int valign, uint32_t color,
-                SetTextureFn setTexture, void* ctx)
+                EmitFn emit, FlushFn flush, void* ctx)
 {
     if (!device || text.empty() || !(color >> 24) || placement.scale <= 0.0f)
     {
@@ -523,22 +522,17 @@ void Text::draw(IDirect3DDevice7* device, const Placement& placement, const Styl
         {
             break;
         }
+        flush(ctx);     // what was emitted names the pages' old places
         startOver(true);
     }
-    // One draw per page and quad: separate quads keep SacredBild's per-quad texel fitting (4 vertices each).
+    // One quad: separate quads keep SacredBild's per-quad texel fitting (4 vertices each).
     for (size_t p = 0; p < g_pages.size(); ++p)
     {
-        bool set = false;
         for (const Quad& q : quads)
         {
             if (q.page != static_cast<int>(p))
             {
                 continue;
-            }
-            if (!set)
-            {
-                setTexture(ctx, g_pages[p].surface);
-                set = true;
             }
             TLVertex strip[4] = {q.v[0], q.v[1], q.v[2], q.v[4]};
             if (t_clip)
@@ -558,10 +552,7 @@ void Text::draw(IDirect3DDevice7* device, const Placement& placement, const Styl
                 strip[0].v = strip[1].v = v0;
                 strip[2].v = strip[3].v = v1;
             }
-            if (!Ui::gfxStrip(strip))
-            {
-                device->DrawPrimitive(D3DPT_TRIANGLESTRIP, kFvf, strip, 4, 0);
-            }
+            emit(ctx, g_pages[p].surface, strip);
         }
     }
 }

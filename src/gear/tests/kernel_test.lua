@@ -27,6 +27,7 @@ local clicks = 0
 clipboard_text = nil
 local level_active, constant_active
 local ui_recording, ui_published = {}, {}
+ui_groups = {}
 local nav_published
 local pad_queue = {0, 0, 0}
 local pickup_published
@@ -194,6 +195,21 @@ local native = {
     ui_image = function(...) ui_recording[#ui_recording + 1] = {'image', ...}; return true end,
     ui_item_icon = function(...) ui_recording[#ui_recording + 1] = {'item_icon', ...}; return true end,
     ui_commit = function() ui_published = ui_recording; ui_recording = {} end,
+    ui_cooldown = function(...) ui_recording[#ui_recording + 1] = {'cooldown', ...}; return true end,
+    ui_group_begin = function() ui_group_from = #ui_recording end,
+    ui_group_end = function(id)
+        local kept = {}
+        for i = ui_group_from + 1, #ui_recording do kept[#kept + 1] = ui_recording[i] end
+        if id == 0 then ui_group_id = (ui_group_id or 0) + 1; id = ui_group_id end
+        ui_groups[id] = kept
+        return id, #kept
+    end,
+    ui_group_replay = function(id)
+        local kept = ui_groups[id]
+        if not kept then return -1 end
+        for _, c in ipairs(kept) do ui_recording[#ui_recording + 1] = c end
+        return #kept
+    end,
     ui_image_count = function() return 3 end,
     ui_image_info = function(id) if id > 0 and id < 3 then return {sheet = 'GUI_spell0' .. id .. '.TGA', width = 64, height = 64, loaded = true} end end,
     ui_font_count = function() return 8 end,
@@ -354,6 +370,16 @@ files.a = {
             gear.ui.image(1, 0, 0, 32, 32, {fit = 'contain', window = 'ui_wnd_inventory'})
             record.no_window = gear.ui.image(1, 0, 0, 32, 32, {window = 'UI_WND_NOPE'})
             record.bad_layer = not pcall(gear.ui.rect, 0, 0, 1, 1, 0, {layer = 'nope'})
+            record.group_builds = record.group_builds or 0
+            record.built = gear.ui.group('g', record.version or 1, function()
+                record.group_builds = record.group_builds + 1
+                local cell = gear.ui.grid(100, 200, {width = 30, height = 44, columns = 2, gap = 4})
+                for i = 1, 3 do
+                    local x, y = cell(i)
+                    gear.ui.icon_slot(x, y, 30, {image = 1, ends = 50, duration = 30, tooltip = function() return 'tip' end})
+                end
+                gear.ui.text('styled', 1, 2, gear.ui.style({color = 0xFF112233, size = 9, align = 'center'}))
+            end)
         end)
         record.images = #gear.ui.images('spell01')
         gear.on('frame', function()
@@ -713,6 +739,25 @@ ok(ui_published[1][1] == 'rect' and ui_published[1][8] == 0x80000000, 'rect with
 ok(ui_published[2][1] == 'text' and ui_published[2][2] == 2 and ui_published[2][4] == 'a/b' and
    ui_published[2][9] == 0xFFFF0000 and ui_published[2][10] == 1 and ui_published[2][11] == 1, 'text: layer, plain text, color table, align')
 ok(ui_published[3][1] == 'image' and ui_published[3][3] == 1 and ui_published[3][10] == 1, 'image in a window, contain')
+do
+    local n = {rect = 0, image = 0, cooldown = 0}
+    local third, styled
+    for _, c in ipairs(ui_published) do
+        if n[c[1]] then n[c[1]] = n[c[1]] + 1 end
+        if c[1] == 'cooldown' then third = c end
+        if c[1] == 'text' and c[4] == 'styled' then styled = c end
+    end
+    ok(rec.group_builds == 1 and n.cooldown == 3, 'a group is built once and replayed (' .. tostring(rec.group_builds) .. ', ' .. n.cooldown .. ')')
+    ok(third and third[4] == 100 and third[5] == 248 and third[9] == 50 and third[10] == 30 and third[11] == false and third[13] == 2,
+        'icon slots in a grid with their cooldown')
+    ok(styled and styled[9] == 0xFF112233 and styled[11] == 1 and styled[15] == 9, 'a style carries color, alignment and size')
+    local before = #ui_published
+    kernel.tick(0.016)
+    ok(rec.built == false and rec.group_builds == 1 and #ui_published == before, 'the next frame repeats the group without running it')
+    rec.version = 2
+    kernel.tick(0.016)
+    ok(rec.built == true and rec.group_builds == 2 and #ui_published == before, 'a new version builds it again')
+end
 ok(rec.no_window == false and rec.bad_layer, 'unknown window draws nothing, bad layer errors')
 ok(rec.images == 1, 'images by sheet')
 ok(rec.class == 'darkelf', 'hero class (' .. tostring(rec.class) .. ')')

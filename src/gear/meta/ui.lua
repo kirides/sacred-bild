@@ -128,6 +128,89 @@ function GearUi.text(text, x, y, opts) end
 ---@return boolean drawn
 function GearUi.image(id, x, y, w, h, opts) end
 
+---@class GearCooldownOpts : GearDrawOpts
+---@field ends? number When it is over, in `gear.time()`'s seconds. Gear then moves the shade and the number every frame by itself.
+---@field left? number Instead of `ends`: the seconds left, standing still.
+---@field duration number The whole time in seconds.
+---@field color? GearColor The shade; default 69 % black.
+---@field text? 'below'|'center'|boolean Where the seconds left are written; default `'below'` the box, `false`: nowhere.
+---@field text_color? GearColor Default white.
+---@field size? number The number's size (default 13).
+---@field face? string
+---@field bold? boolean
+---@field shadow? boolean
+---@field outline? boolean
+
+--- A box shaded from the top as time passes, with the seconds left. Drawn every frame by Gear from `ends`, so a mod
+--- need not redraw it (see `group`).
+---@param x number
+---@param y number
+---@param w number
+---@param h number
+---@param opts GearCooldownOpts
+---@return boolean drawn
+function GearUi.cooldown(x, y, w, h, opts) end
+
+---@class GearIconSlotOpts : GearDrawOpts
+---@field image? integer An image id for `image`.
+---@field label? string Written in the middle when there is no `image`.
+---@field label_color? GearColor
+---@field ends? number As in `cooldown`; neither `ends` nor `left`: no cooldown.
+---@field left? number
+---@field duration? number
+---@field color? GearColor The cooldown's shade.
+---@field text? 'below'|'center'|boolean As in `cooldown`.
+---@field size? number The label's and number's size (default 11).
+---@field background? GearColor
+---@field tooltip? string|fun():string Shown while the mouse rests on the slot; a function is called only then.
+---@field id? string Names the tooltip's region (default: from `x` and `y`).
+
+--- A square icon with its cooldown and tooltip: a buff or a skill slot.
+---@param x number
+---@param y number
+---@param size number
+---@param opts? GearIconSlotOpts
+---@return boolean drawn
+function GearUi.icon_slot(x, y, size, opts) end
+
+--- Draws what `fn` draws, and calls `fn` again only when `version` changes: until then Gear repeats the drawing itself.
+--- For things that change rarely; `cooldown` and icon slot tooltips keep working inside. Only drawing belongs in `fn`
+--- (no buttons or other widgets, no scroll area), and everything the drawing depends on belongs in `version`, the
+--- screen's size too if positions come from it.
+---@param key string|number Names the group within the mod.
+---@param version any Compared with `==`: a number or a string.
+---@param fn fun()
+---@return boolean built True when `fn` was called.
+function GearUi.group(key, version, fn) end
+
+---@class GearGridOpts
+---@field width number A cell's width.
+---@field height? number Default: `width`.
+---@field columns? integer Cells per row; default: one row.
+---@field gap? number
+---@field gap_x? number
+---@field gap_y? number
+
+--- Positions of cells laid out in rows.
+---@param x number
+---@param y number
+---@param opts GearGridOpts
+---@return fun(i: integer): number, number cell The top left of the i-th cell, from 1.
+function GearUi.grid(x, y, opts) end
+
+--- One row of cells `width` wide.
+---@param x number
+---@param y number
+---@param width number
+---@param gap? number
+---@return fun(i: integer): number, number cell
+function GearUi.row(x, y, width, gap) end
+
+--- Text options read once: pass the result to `text` in place of the options, many times.
+---@param opts GearTextOpts
+---@return GearTextOpts style
+function GearUi.style(opts) end
+
 --- What the game's inventory windows show for an item, its own 3D model, drawn by the game's model renderer as large as
 --- fits the box (x, y, w, h) and centered in it (the inventory's own size is 32 units a cell). Give an item (a table from
 --- `gear.world.item` or a container's `items()`: the live object is drawn, with its own state), or a type id or name:

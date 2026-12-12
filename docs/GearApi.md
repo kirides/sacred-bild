@@ -168,7 +168,7 @@ of `gear.config` (declare your own with `---@type {my_setting: number}` on a loc
 | `'rune.usable'` | A hero type is checked for the class mask of an ability (reading a rune): `(type, ability, vanilla)`; return true or false, or nil to leave it. |
 | `'pfx.select'` | An art or spell is making an effect (the engine sets up an effect object of type `fx`): `(ctx)`, see `GearPfxContext`; return the id of a `gear.pfx` variant to use, or nil for the engine's own look. Asked for every effect while a handler exists, so keep it short. |
 | `'item.use'` | A potion is drunk: `(e)`, see `GearItemUse`; return `'consume'` (no effect, the potion is used up as ever), `'keep'` (no effect, the potion stays; the drinking sound plays) or nil (the engine's effect). Not asked while Lua code itself runs, so a drink a mod starts (`creature:drink_potion`) has the engine's effect. |
-| `'portal.list'` | The game's portal list ("Transferportal") is about to open: a portal was stepped on (the script command Teleporter, after it marked the portal known) or the game opened it otherwise: `(e)`, see `GearPortalList`; return true when the mod shows its own list instead, and the game's does not open. Not asked for `gear.world.open_teleporter`. |
+| `'portal.list'` | The game's portal list ("Transferportal") is about to open: a portal was stepped on (the script command Teleporter, after it marked the portal known) or the game opened it otherwise: `(e)`, see `GearPortalList`; return true when the mod shows its own list instead, and the game's does not open. Not asked for `gear.world.open_teleporter`, nor while Lua code itself runs (a script function a mod calls with `gear.script.call`). |
 | `'item.equip'` | A creature put an item on (any hero, mercenary or monster: the equipment window, a double click, the weapon keys, the engine giving a creature its gear): `(e)`, see `GearEquipChange`. Delivered on the next simulation tick (within 0.1 s), in the order it happened; equipping over a worn item raises `item.unequip` for the old one first. |
 | `'item.unequip'` | A creature took an item off (it goes to the backpack, the cursor or the ground, or is replaced): `(e)`, see `GearEquipChange`. |
 | `'creature.stats'` | The engine worked out a creature's combat values anew (a change of items, a level, a buff, a loaded savegame that restored its equipment): `(e)`, see `GearCreatureStats`. Delivered on the next simulation tick (within 0.1 s), once per creature however often it happened. |
@@ -6191,6 +6191,110 @@ A UI image; `w`, `h` default to its own size. Images are filtered linearly.
 - `h`: `number` (optional)
 - `opts`: `GearImageOpts` (optional)
 - returns `drawn` `boolean`
+
+### GearCooldownOpts
+
+Includes everything of `GearDrawOpts`.
+
+| Field | Type | |
+|---|---|---|
+| `ends` | `number` | When it is over, in `gear.time()`'s seconds. Gear then moves the shade and the number every frame by itself. (optional) |
+| `left` | `number` | Instead of `ends`: the seconds left, standing still. (optional) |
+| `duration` | `number` | The whole time in seconds. |
+| `color` | `GearColor` | The shade; default 69 % black. (optional) |
+| `text` | `'below'\|'center'\|boolean` | Where the seconds left are written; default `'below'` the box, `false`: nowhere. (optional) |
+| `text_color` | `GearColor` | Default white. (optional) |
+| `size` | `number` | The number's size (default 13). (optional) |
+| `face` | `string` |  (optional) |
+| `bold` | `boolean` |  (optional) |
+| `shadow` | `boolean` |  (optional) |
+| `outline` | `boolean` |  (optional) |
+
+#### `gear.ui.cooldown(x, y, w, h, opts) -> boolean`
+
+A box shaded from the top as time passes, with the seconds left. Drawn every frame by Gear from `ends`, so a mod need not redraw it (see `group`).
+
+- `x`: `number`
+- `y`: `number`
+- `w`: `number`
+- `h`: `number`
+- `opts`: `GearCooldownOpts`
+- returns `drawn` `boolean`
+
+### GearIconSlotOpts
+
+Includes everything of `GearDrawOpts`.
+
+| Field | Type | |
+|---|---|---|
+| `image` | `integer` | An image id for `image`. (optional) |
+| `label` | `string` | Written in the middle when there is no `image`. (optional) |
+| `label_color` | `GearColor` |  (optional) |
+| `ends` | `number` | As in `cooldown`; neither `ends` nor `left`: no cooldown. (optional) |
+| `left` | `number` |  (optional) |
+| `duration` | `number` |  (optional) |
+| `color` | `GearColor` | The cooldown's shade. (optional) |
+| `text` | `'below'\|'center'\|boolean` | As in `cooldown`. (optional) |
+| `size` | `number` | The label's and number's size (default 11). (optional) |
+| `background` | `GearColor` |  (optional) |
+| `tooltip` | `string\|fun():string` | Shown while the mouse rests on the slot; a function is called only then. (optional) |
+| `id` | `string` | Names the tooltip's region (default: from `x` and `y`). (optional) |
+
+#### `gear.ui.icon_slot(x, y, size, opts) -> boolean`
+
+A square icon with its cooldown and tooltip: a buff or a skill slot.
+
+- `x`: `number`
+- `y`: `number`
+- `size`: `number`
+- `opts`: `GearIconSlotOpts` (optional)
+- returns `drawn` `boolean`
+
+#### `gear.ui.group(key, version, fn) -> boolean`
+
+Draws what `fn` draws, and calls `fn` again only when `version` changes: until then Gear repeats the drawing itself. For things that change rarely; `cooldown` and icon slot tooltips keep working inside. Only drawing belongs in `fn` (no buttons or other widgets, no scroll area), and everything the drawing depends on belongs in `version`, the screen's size too if positions come from it.
+
+- `key`: `string|number` - Names the group within the mod.
+- `version`: `any` - Compared with `==`: a number or a string.
+- `fn`: `fun()`
+- returns `built` `boolean` - True when `fn` was called.
+
+### GearGridOpts
+
+| Field | Type | |
+|---|---|---|
+| `width` | `number` | A cell's width. |
+| `height` | `number` | Default: `width`. (optional) |
+| `columns` | `integer` | Cells per row; default: one row. (optional) |
+| `gap` | `number` |  (optional) |
+| `gap_x` | `number` |  (optional) |
+| `gap_y` | `number` |  (optional) |
+
+#### `gear.ui.grid(x, y, opts) -> fun(i: integer): number, number`
+
+Positions of cells laid out in rows.
+
+- `x`: `number`
+- `y`: `number`
+- `opts`: `GearGridOpts`
+- returns `cell` `fun(i: integer): number, number` - The top left of the i-th cell, from 1.
+
+#### `gear.ui.row(x, y, width, gap) -> fun(i: integer): number, number`
+
+One row of cells `width` wide.
+
+- `x`: `number`
+- `y`: `number`
+- `width`: `number`
+- `gap`: `number` (optional)
+- returns `cell` `fun(i: integer): number, number`
+
+#### `gear.ui.style(opts) -> GearTextOpts`
+
+Text options read once: pass the result to `text` in place of the options, many times.
+
+- `opts`: `GearTextOpts`
+- returns `style` `GearTextOpts`
 
 #### `gear.ui.item_icon(item, x, y, w, h, opts) -> boolean`
 

@@ -1,5 +1,7 @@
-## v0.31.2 (2026-12-12)
+## v0.32.0 (2026-12-12)
 
+- New (mods): `gear.ui.cooldown` and `gear.ui.icon_slot` draw running cooldowns and buff slots that Gear animates by itself, `gear.ui.group` keeps drawing that rarely changes, `gear.ui.grid`, `gear.ui.row` and `gear.ui.style` help lay it out.
+- Improved: mod HUDs and windows cost noticeably less frame time (rectangles, pictures and letters are drawn together; needs the matching SacredBild on Direct3D 9).
 - Improved: newer UI library (RmlUi). Upper-case headings now also upper-case umlauts and accented letters, the mouse wheel scrolls the list that can move in that direction, and password fields show dots.
 - Fixed: a few layout and crash issues of the UI library (column widths in tables, reloading fonts).
 

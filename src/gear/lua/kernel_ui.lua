@@ -23,6 +23,7 @@ local function ui_color(c, default)
 end
 
 local uis = {}            -- the scroll areas' and deferred drawing's state (one local: the main chunk has few left)
+uis.groups = setmetatable({}, {__mode = 'k'})      -- mod -> key -> ui.group's state
 -- The game's windows for this tick: callers (the layout, window slots, mods asking for a window every frame) share one native call and
 -- one table per tick. Moving a window drops it.
 function uis.windows_now()
@@ -269,6 +270,7 @@ local function ui_begin_tick()
     ui_panel_prev, ui_panel_list = ui_panel_list, ui_panel_prev
     for i = #ui_panel_list, 1, -1 do ui_panel_list[i] = nil end     -- two lists swapped each tick, the old one emptied
     ui_tooltip = nil
+    uis.group = nil
     ui_nav.n, ui_window_open = 0, false
     do
         local nudge, back, menu = native.ui_pad()
@@ -801,6 +803,15 @@ local function make_ui(mod)
     function ui.text(text, x, y, opts)
         opts = opts or {}
         text = tostring(text)
+        local r = opts[1]
+        if r then
+            if r[1] ~= -1 and not opts.markup then text = text:gsub('\\', '/') end
+            local layer, slot = ui_target(opts)
+            if not layer then return false end
+            ui_count(mod)
+            return native.ui_text(layer, slot, text, x, y, opts.width or 0, opts.height or 0, r[3], r[1], r[2], r[4], r[5],
+                r[6], r[7], r[8], r[9])
+        end
         local font = ui_font(opts)
         -- Backslashes start the game fonts' markup (\c colors, \g images ...); plain text keeps them out.
         if font ~= -1 and not opts.markup then text = text:gsub('\\', '/') end
@@ -816,6 +827,116 @@ local function make_ui(mod)
             ui_color(opts.background, 0), opts.padding or 0, opts.face, opts.size or UI_TEXT_SIZE, ui_font_style(opts),
             valign)
     end
+    -- ui.cooldown(x, y, w, h, {ends | left, duration, color, text = 'below' | 'center' | false, text_color, size,
+    -- face, layer, window}): the box shaded from the top as `duration` passes. Gear moves it every frame by itself from
+    -- `ends` (gear.time()'s seconds); `left` instead stands still.
+    function ui.cooldown(x, y, w, h, opts)
+        opts = opts or {}
+        local layer, slot = ui_target(opts)
+        if not layer then return false end
+        local duration = opts.duration or 0
+        local static = opts.ends == nil
+        local at = opts.ends or opts.left
+        if at == nil then error('cooldown needs ends or left', 2) end
+        local place = 2
+        if opts.text == false then place = 0 elseif opts.text == 'center' then place = 1
+        elseif opts.text ~= nil and opts.text ~= true and opts.text ~= 'below' then error('text is "below", "center" or false', 2) end
+        ui_count(mod)
+        return native.ui_cooldown(layer, slot, x, y, w, h, ui_color(opts.color, 0xB0000000), at, duration, static,
+            ui_color(opts.text_color, 0xFFFFFFFF), place, opts.face, opts.size or UI_TEXT_SIZE, ui_font_style(opts))
+    end
+
+    -- ui.group(key, version, fn): fn's drawing is kept and drawn again, without calling fn, until `version` changes.
+    function ui.group(key, version, fn)
+        if uis.group then error('a group inside a group', 2) end
+        local mine = uis.groups[mod]
+        if not mine then mine = {}; uis.groups[mod] = mine end
+        local g = mine[key]
+        if g and g.version == version then
+            local n = native.ui_group_replay(g.id)
+            if n >= 0 then
+                ui_count(mod, n)
+                if #g.hots > 0 then uis.hover(g.hots) end
+                return false
+            end
+        end
+        if not g then g = {id = 0}; mine[key] = g end
+        g.version, g.hots = nil, {}
+        uis.group = g
+        native.ui_group_begin()
+        local ok, err = pcall(fn)
+        g.id = native.ui_group_end(g.id)
+        uis.group = nil
+        if not ok then error(err, 0) end
+        g.version = version
+        if #g.hots > 0 then uis.hover(g.hots) end
+        return true
+    end
+
+    -- The icon slots with a tooltip: only the one under the mouse takes a region (and only its tooltip is made).
+    function uis.hover(hots)
+        local mx, my = ui.mouse()
+        for i = #hots, 1, -1 do
+            local t = hots[i]
+            if mx >= t.x and mx < t.x + t.size and my >= t.y and my < t.y + t.size then
+                local text = t.tooltip
+                if type(text) == 'function' then text = text() end
+                ui.region(t.id, t.x, t.y, t.size, t.size, {tooltip = text, layer = t.layer, nav = false})
+                return
+            end
+        end
+    end
+
+    -- ui.icon_slot(x, y, size, {image, label, ends | left, duration, text, color, background, tooltip, id, layer,
+    -- window}): a square with an icon (else a short label), its cooldown, and a tooltip on hover.
+    function ui.icon_slot(x, y, size, opts)
+        opts = opts or {}
+        local at = {layer = opts.layer, window = opts.window}
+        if not ui.rect(x, y, size, size, opts.background or 0xE0201810, at) then return false end
+        if opts.image then
+            ui.image(opts.image, x, y, size, size, at)
+        elseif opts.label then
+            ui.text(opts.label, x, y, {size = opts.size or 11, color = opts.label_color or 0xFFE8C878, width = size,
+                height = size, align = 'center', valign = 'middle', layer = opts.layer, window = opts.window})
+        end
+        if opts.ends or opts.left then
+            ui.cooldown(x, y, size, size, {ends = opts.ends, left = opts.left, duration = opts.duration, color = opts.color,
+                text = opts.text, size = opts.size or 11, layer = opts.layer, window = opts.window})
+        end
+        if opts.tooltip then
+            local hot = {x = x, y = y, size = size, tooltip = opts.tooltip, layer = opts.layer,
+                id = opts.id or ('slot:' .. x .. ':' .. y)}
+            if uis.group then uis.group.hots[#uis.group.hots + 1] = hot else uis.hover({hot}) end
+        end
+        return true
+    end
+
+    -- ui.grid(x, y, {columns, width, height, gap}) -> function(i) -> x, y of the i-th cell, row by row from 1.
+    function ui.grid(x, y, opts)
+        local columns, w = opts.columns or math.huge, opts.width
+        local h, gap = opts.height or w, opts.gap or 0
+        local step_x, step_y = w + (opts.gap_x or gap), h + (opts.gap_y or gap)
+        return function(i)
+            local n = i - 1
+            if columns == math.huge then return x + n * step_x, y end
+            return x + n % columns * step_x, y + math.floor(n / columns) * step_y
+        end
+    end
+    function ui.row(x, y, width, gap) return ui.grid(x, y, {width = width, gap = gap}) end
+
+    -- ui.style(opts) -> opts for ui.text, read once: font, color, alignment and the rest are not looked up again.
+    function ui.style(opts)
+        local font = ui_font(opts, 2)
+        local align, valign = UI_ALIGN[opts.align or 'left'], UI_VALIGN[opts.valign or 'top']
+        if not align then error('align is "left", "center" or "right"', 2) end
+        if not valign then error('valign is "top", "middle", "bottom" or "baseline"', 2) end
+        local style = {}
+        for k, v in pairs(opts) do style[k] = v end
+        style[1] = {font, bit.bor(align, opts.flags or 0) % 4294967296, ui_color(opts.color, 0xFFFFFFFF),
+            ui_color(opts.background, 0), opts.padding or 0, opts.face, opts.size or UI_TEXT_SIZE, ui_font_style(opts), valign}
+        return style
+    end
+
     -- ui.image(id, x, y, w, h, {fit = 'stretch' | 'contain' | 'cover', flip = 'h' | 'v' | 'hv', color, layer, window}); w, h default to the
     -- image's own size.
     function ui.image(id, x, y, w, h, opts)

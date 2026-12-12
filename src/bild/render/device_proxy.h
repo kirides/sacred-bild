@@ -28,6 +28,7 @@ public:
     // frames: viewport set to the frame's rect, draws outside 1024x768 culled or clipped. Unconfined (cursor,
     // popups): mapped only.
     void beginUi();
+    bool drawUiQuads(DWORD fvf, const void* strips, DWORD quads);     // SacredBild_UiDrawQuads
     void endUi();
     // The UI frame changed (UiCanvas::FrameScope) while in UI mode.
     void uiFrameChanged();
@@ -191,6 +192,7 @@ private:
     uint32_t m_foreignCalls = 0;
     DWORD m_foreignReportTick = 0;
     bool m_ui = false;
+    std::vector<uint8_t> m_quadList;        // drawUiQuads
     // A lit, unlit-rendered vertex quad (a particle: D3DLVERTEX with lighting off) moved into world space and drawn
     // into the model batch with an identity world matrix, so a system's particles merge into one draw. False: not one.
     bool drawWorldSpace(D3DPRIMITIVETYPE type, DWORD fvf, const void* verts, DWORD count, DWORD flags);

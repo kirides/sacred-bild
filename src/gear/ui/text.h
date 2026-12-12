@@ -43,12 +43,13 @@ namespace Text
     // Draws `text` with its top-left at (x, y); a width > 0 aligns each line in it (0 left, 1 center, 2 right); a
     // height > 0 places the lines in it (valign 0 top, 1 middle: the capitals centred, 2 bottom); valign 3: y is the
     // first line's baseline.
-    // Render thread, inside the overlay's device states (alpha blending on, stage 0 modulating texture and
-    // diffuse); sets textures on stage 0 through `setTexture`.
-    using SetTextureFn = void (*)(void* ctx, void* surface);
+    // Render thread. Hands each glyph to `emit` as a quad (a strip of 4 vertices) of its page's surface; `flush` draws
+    // what was emitted before the pages are packed anew.
+    using EmitFn = void (*)(void* ctx, void* surface, const void* strip);
+    using FlushFn = void (*)(void* ctx);
     void draw(IDirect3DDevice7* device, const Placement& placement, const Style& style, const std::wstring& text,
               float x, float y, float width, float height, int align, int valign, uint32_t color,
-              SetTextureFn setTexture, void* ctx);
+              EmitFn emit, FlushFn flush, void* ctx);
 
     // A clip rectangle (layout units) for the glyphs the calling thread draws; nullptr: none. Glyphs are cut at it,
     // their texture coordinates with them.

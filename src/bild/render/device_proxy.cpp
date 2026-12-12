@@ -415,6 +415,54 @@ bool DeviceProxy::mapToCanvas(DWORD fvf, const void* verts, DWORD count, const v
     return !confine || maxX > place.clipLeft && minX < place.clipRight && maxY > place.clipTop && minY < place.clipBottom;
 }
 
+// Gear's overlay quads (strips of 4, pretransformed): each fitted and clipped as DrawPrimitive does it, then drawn in one
+// call. Screen dims and bars are not looked for: Gear draws its screen-wide quads one by one.
+bool DeviceProxy::drawUiQuads(DWORD fvf, const void* strips, DWORD quads)
+{
+    CallLock lock(*this, _ReturnAddress());
+    if (!m_ui || m_recording || !strips || !Fvf::pretransformed(fvf) || WorldLabels::active())
+    {
+        return false;
+    }
+    flushLines();
+    m_site = _ReturnAddress();
+    const UINT stride = Fvf::stride(fvf);
+    const bool confine = UiCanvas::frame().confine;
+    m_quadList.clear();
+    for (DWORD q = 0; q < quads; ++q)
+    {
+        const void* mapped = nullptr;
+        if (!mapToCanvas(fvf, static_cast<const uint8_t*>(strips) + size_t(q) * 4 * stride, 4, mapped))
+        {
+            continue;
+        }
+        fitTexels(fvf, m_scratch.data());
+        if (confine)
+        {
+            clipQuad(fvf, m_scratch.data());
+        }
+        for (int i : {0, 1, 2, 2, 1, 3})
+        {
+            const uint8_t* v = m_scratch.data() + size_t(i) * stride;
+            m_quadList.insert(m_quadList.end(), v, v + stride);
+        }
+    }
+    const DWORD count = static_cast<DWORD>(m_quadList.size() / stride);
+    if (count)
+    {
+        D3DStats::count(CSubmit);
+        Scope s{TDraw};
+        m_real->DrawPrimitive(D3DPT_TRIANGLELIST, fvf, m_quadList.data(), count, 0);
+    }
+    return true;
+}
+
+extern "C" int __cdecl SacredBild_UiDrawQuads(IDirect3DDevice7* device, DWORD fvf, const void* strips, int quads)
+{
+    DeviceProxy* proxy = DeviceProxy::instance();
+    return proxy && device == proxy && quads > 0 && quads < 10000 && proxy->drawUiQuads(fvf, strips, static_cast<DWORD>(quads));
+}
+
 bool DeviceProxy::drawScreenDim(D3DPRIMITIVETYPE type, DWORD fvf, DWORD count, DWORD flags, HRESULT& hr)
 {
     const UiWindows::Owner owner = UiWindows::current();
