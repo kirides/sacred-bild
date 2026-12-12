@@ -1615,19 +1615,35 @@ local function make_ui(mod)
                 if ui_edit then ui.frame(r.x, r.y, r.w, r.h, C.accent, 1, {layer = opts.layer}) end
             end
             -- The game's own frame behind a window with class "window" or data-frame (the ornaments overhang the box, so it cannot be a CSS decorator).
+            -- It is some dozens of pictures: kept as a group (ui.group) and made anew only when the window changes.
             if r.frame and r.frame ~= '' and ui.native then
-                local divs
-                if r.dividers and r.dividers ~= '' then
-                    divs = {}
-                    for n in r.dividers:gmatch('[%d%.]+') do divs[#divs + 1] = tonumber(n) end
+                local frames = self.frames or {}
+                self.frames = frames
+                local f = frames[i]
+                if not f then
+                    f = {version = 0, key = 'gear.frame:' .. id .. ':' .. i}
+                    f.draw = function() ui.native.frame(f.x, f.y, f.w, f.h, f.opts) end
+                    frames[i] = f
                 end
-                local fi
-                if r.fill_inset and r.fill_inset ~= '' then
-                    local n = {}
-                    for v in r.fill_inset:gmatch('[%d%.]+') do n[#n + 1] = tonumber(v) end
-                    fi = #n == 1 and n[1] or (#n >= 4 and n or nil)
+                if f.x ~= r.x or f.y ~= r.y or f.w ~= r.w or f.h ~= r.h or f.frame ~= r.frame or f.dividers ~= r.dividers
+                    or f.fill_inset ~= r.fill_inset or f.layer ~= opts.layer then
+                    f.x, f.y, f.w, f.h, f.frame, f.dividers = r.x, r.y, r.w, r.h, r.frame, r.dividers
+                    f.fill_inset, f.layer, f.version = r.fill_inset, opts.layer, f.version + 1
+                    local divs
+                    if r.dividers and r.dividers ~= '' then
+                        divs = {}
+                        for n in r.dividers:gmatch('[%d%.]+') do divs[#divs + 1] = tonumber(n) end
+                    end
+                    local fi
+                    if r.fill_inset and r.fill_inset ~= '' then
+                        local n = {}
+                        for v in r.fill_inset:gmatch('[%d%.]+') do n[#n + 1] = tonumber(v) end
+                        fi = #n == 1 and n[1] or (#n >= 4 and n or nil)
+                    end
+                    f.opts = {style = r.frame, layer = opts.layer, dividers = divs, fill_inset = fi}
                 end
-                ui.native.frame(r.x, r.y, r.w, r.h, {style = r.frame, layer = opts.layer, dividers = divs, fill_inset = fi})
+                -- (inside a mod's own group a group cannot open; a scroll area's clip is part of what a group records)
+                if uis.group or #uis.clip_stack > 0 then f.draw() else ui.group(f.key, f.version, f.draw) end
             end
             -- In the layout editor the windows take no mouse: the editor drags them.
             local wkey = keys[-i]

@@ -12,9 +12,17 @@ creature_mt.__metatable = false
 creature_mt.__eq = function(a, b) return a.id == b.id end
 creature_mt.__tostring = function(c) return 'creature ' .. c.id end
 
+-- One object per id while somebody holds it (the party's lists are asked for every frame).
+creature_mt.wrappers = setmetatable({}, {__mode = 'v'})   -- (a field: the kernel's main chunk is at its limit of locals)
 local function wrap(id)
     if not id then return nil end
-    return setmetatable({id = id}, creature_mt)
+    local wrappers = creature_mt.wrappers
+    local c = wrappers[id]
+    if not c or c.id ~= id then
+        c = setmetatable({id = id}, creature_mt)
+        wrappers[id] = c
+    end
+    return c
 end
 
 local function info(c) return native.object(c.id) end
@@ -46,15 +54,18 @@ function creature_mt:name_key()
     local text = native.name_text(self.id)
     return text and text ~= 0 and native.text_key_of(text) or nil
 end
-function creature_mt:position() local o = info(self); if o then return o.x, o.y, o.layer end end
-function creature_mt:sector() local o = info(self); return o and o.sector end
-function creature_mt:hp() local o = info(self); return o and o.hp end
-function creature_mt:max_hp() local o = info(self); return o and o.max_hp end
-function creature_mt:is_dead() local o = info(self); return not o or not o.creature or o.hp <= 0 end
+function creature_mt:position() local t, _, x, y, layer = native.object_read(self.id); if t then return x, y, layer end end
+function creature_mt:sector() local _, _, _, _, _, sector = native.object_read(self.id); return sector end
+function creature_mt:hp() local _, _, _, _, _, _, _, hp = native.object_read(self.id); return hp end
+function creature_mt:max_hp() local _, _, _, _, _, _, _, _, max = native.object_read(self.id); return max end
+function creature_mt:is_dead()
+    local _, _, _, _, _, _, creature, hp = native.object_read(self.id)
+    return not creature or hp <= 0
+end
 -- in_combat(): the engine's own "enemies about" state of the creature (bit 0x8000 of its state word): what stops ReBorn's teleportation potion
-function creature_mt:in_combat() local o = info(self); return o ~= nil and o.in_combat == true end
+function creature_mt:in_combat() return select(13, native.object_read(self.id)) == true end
 -- casting(): the id of the art or spell the creature has in flight (its word at +0x120), nil when none
-function creature_mt:casting() local o = info(self); local a = o and o.casting; return a and a ~= 0 and a or nil end
+function creature_mt:casting() local a = select(14, native.object_read(self.id)); return a and a ~= 0 and a or nil end
 -- apply_effect(effect, value) -> true | nil, message: sends the creature the message a drunk potion sends its drinker (see GearCreature)
 function creature_mt:apply_effect(effect, value)
     assert(type(effect) == 'number' and type(value) == 'number', 'effect and value must be numbers')
@@ -75,9 +86,9 @@ function creature_mt:remove_effect(effect)
     assert(type(effect) == 'number', 'effect must be a number')
     return native.creature_remove_effect(self.id, math.floor(effect))
 end
-function creature_mt:gold() local o = info(self); return o and o.gold end
-function creature_mt:level() local o = info(self); return o and o.level end
-function creature_mt:experience() local o = info(self); return o and o.exp end
+function creature_mt:gold() local gold = select(10, native.object_read(self.id)); return gold end
+function creature_mt:level() local level = select(12, native.object_read(self.id)); return level end
+function creature_mt:experience() local exp = select(11, native.object_read(self.id)); return exp end
 function creature_mt:set_hp(hp)
     assert(type(hp) == 'number', 'hp must be a number')
     return native.set_health(self.id, math.floor(hp))

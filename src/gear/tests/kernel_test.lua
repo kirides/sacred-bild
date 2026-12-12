@@ -165,6 +165,12 @@ local native = {
     hero = function() return hero_id end,
     world_changes = function() return hero_id ~= nil end,
     object = function(id) return objects[id] end,
+    object_read = function(id)
+        local o = objects[id]
+        if not o then return end
+        return o.type or 0, o.flags or 0, o.x, o.y, o.layer, o.sector, o.creature and true or false, o.hp, o.max_hp, o.gold, o.exp,
+            o.level, o.in_combat, o.casting
+    end,
     clipboard_set = function(text) clipboard_text = text; return true end,
     clipboard_get = function() return clipboard_text end,
     creatures_near = function() local t = {}; for id in pairs(objects) do t[#t + 1] = id end; table.sort(t); return t end,

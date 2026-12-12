@@ -1654,6 +1654,37 @@ namespace LuaNative
         return 1;
     }
 
+    // native.object_read(id) -> type, flags, x, y, layer, sector, creature[, hp, max_hp, gold, exp, level, in_combat, casting]
+    // | nothing: nativeObject's fields as values, no table (the creature accessors, many times a frame).
+    int nativeObjectRead(lua_State* L)
+    {
+        const uint32_t id = checkId(L, 1);
+        World::Object o;
+        if (!id || !World::object(id, o))
+        {
+            return 0;
+        }
+        lua_pushnumber(L, o.type);
+        lua_pushnumber(L, o.flags);
+        lua_pushnumber(L, o.position.x);
+        lua_pushnumber(L, o.position.y);
+        lua_pushnumber(L, o.position.layer);
+        lua_pushnumber(L, o.position.sector);
+        lua_pushboolean(L, o.creature);
+        if (!o.creature)
+        {
+            return 7;
+        }
+        lua_pushnumber(L, o.health);
+        lua_pushnumber(L, o.maxHealth);
+        lua_pushnumber(L, o.gold);
+        lua_pushnumber(L, o.experience);
+        lua_pushnumber(L, o.level);
+        lua_pushboolean(L, o.inCombat);
+        lua_pushnumber(L, o.casting);
+        return 14;
+    }
+
     // native.creatures_near(x, y, layer, radius, limit) -> {id, ...}
     int nativeCreaturesNear(lua_State* L)
     {
@@ -2464,6 +2495,7 @@ namespace LuaNative
             {"hero", nativeHero},
             {"world_changes", nativeWorldChanges},
             {"object", nativeObject},
+            {"object_read", nativeObjectRead},
             {"hero_count", nativeHeroCount},
             {"creatures_near", nativeCreaturesNear},
             {"spawn", nativeSpawn},
