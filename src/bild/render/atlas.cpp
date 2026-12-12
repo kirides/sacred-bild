@@ -838,17 +838,24 @@ TextureAtlas::Page* TextureAtlas::allocateSlice(int format, uint32_t frame, int&
     }
     if (page->freeSlices.empty())
     {
-        // The least recently used slice not drawn this frame.
+        // The least recently used slice drawn neither this frame nor the last. One drawn last frame is about to be
+        // drawn again: with more pieces on screen than slices, taking it made every piece evict the next one, an
+        // upload and a flush each, every frame. The pieces that don't fit are drawn without levels instead.
+        if (page->noSliceFrame == frame)
+        {
+            return nullptr;
+        }
         Entry* oldest = nullptr;
         for (Entry* owner : page->sliceOwner)
         {
-            if (owner && owner->used != frame && (!oldest || owner->used < oldest->used))
+            if (owner && owner->used + 1 < frame && (!oldest || owner->used < oldest->used))
             {
                 oldest = owner;
             }
         }
         if (!oldest)
         {
+            page->noSliceFrame = frame;
             page->full = true;
             return nullptr;
         }

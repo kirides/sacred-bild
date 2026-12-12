@@ -1,3 +1,7 @@
+## v0.12.4 (2026-12-12)
+
+- Fixed: with sprite mipmaps on, zoomed far out in busy places the game dropped to about 20 fps and flickered. With more sprite pieces on screen than there are slots, they pushed each other out every frame; now the ones that don't fit are drawn without mipmaps.
+
 ## v0.12.3 (2026-12-12)
 
 - Improved: Sacred Gear's mod screens draw with fewer draw calls and less processor time on Direct3D 9.

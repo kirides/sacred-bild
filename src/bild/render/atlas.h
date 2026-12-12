@@ -42,6 +42,7 @@ public:
         int slices = 0;
         std::vector<Entry*> sliceOwner;                 // by slice; null: free
         std::vector<int> freeSlices;
+        uint32_t noSliceFrame = 0;      // the last frame no slice could be taken: no more searching in it
     };
 
     struct Entry
@@ -67,7 +68,7 @@ public:
         DWORD pieceUniqueness = 0;
         bool piecesChanged = false;
         // SpriteArrays: the piece's slice, and the last frame a draw used it (the batcher notes it; the least recently
-        // used slice is taken when the array is full).
+        // used slice not drawn in this or the last frame is taken when the array is full).
         uint16_t slice = 0;
         uint32_t used = 0;
     };
@@ -89,7 +90,7 @@ public:
         int gpuBytesPerTexel = 0;
         // [Render] SpriteArrays (NVRHI, with pieceMips): pieces go to arrays of square slices instead of cells on
         // pages: no gutter, no padding, the array grows by doubling up to maxSlices and then reuses the least recently
-        // used slices. Pieces larger than a slice aren't taken.
+        // used slices that are no longer drawn. Pieces larger than a slice, or with no slice to take, aren't placed.
         bool sliceArrays = false;
         int sliceSize = 64;
         int firstSlices = 256;
