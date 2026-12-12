@@ -1,13 +1,10 @@
-## v0.12.4 (2026-12-12)
+## v0.12.3 (2026-12-12)
 
 - Changed: mipmaps for the ground (`[Render] GroundMips`) are now off by default, as sprite mipmaps already were: fully zoomed out in places with many different textures they caused large lag spikes. A setting already saved in `SacredBild.ini` stays; untick `Mipmaps for the ground` and `Mipmaps for sprites` in the settings window.
 - Fixed: with sprite mipmaps on, zoomed far out in busy places the game dropped to about 20 fps and flickered. With more sprite pieces on screen than there are slots, they pushed each other out every frame; now there is room for twice as many, and any that still don't fit are drawn without mipmaps.
-- Fixed: a renamed copy of the game, such as a `Sacred_LAA.exe` with the large address aware flag, loads Sacred Gear and its mods again. Before, only an exe named `sacred.exe` or `SacredReborn.exe` did; now every exe does except the blocked third-party builds.
 - Improved: the game's 16-bit images are now kept 16-bit on the graphics card instead of being widened to 32-bit, which halves the memory they take there. In a busy town this left the game about 65 MB more address space and drew a little faster.
-
-## v0.12.3 (2026-12-12)
-
 - Improved: Sacred Gear's mod screens draw with fewer draw calls and less processor time on Direct3D 9.
+- Improved: smaller DLLs.
 
 ## v0.12.2 (2026-12-11)
 

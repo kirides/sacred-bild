@@ -7,6 +7,13 @@
 - Improved: mods cost less Lua time and create far less garbage (reading a creature no longer builds a table, the game's window frames of mod windows are kept between frames).
 - Improved: newer UI library (RmlUi). Upper-case headings now also upper-case umlauts and accented letters, the mouse wheel scrolls the list that can move in that direction, and password fields show dots.
 - Fixed: a few layout and crash issues of the UI library (column widths in tables, reloading fonts).
+- Fixed: a renamed copy of the game, such as a `Sacred_LAA.exe` with the large address aware flag, loads Sacred Gear and its mods again. Every exe now does except the blocked third-party builds.
+- New (mods): a mod can bring its own game data, merged over the game's when it loads: world objects and sectors (also new sectors), quests and script code, `Creature.pak`, `Balance.bin`, sprite groups, custom motions, sound profiles and sounds.
+- New (mods): own item types can have their own values and be drawn with the mod's own Granny model.
+- New (mods): `gear.script` reads and sets the game's script variables, starts quests and calls script functions (single player).
+- New (mods): the `portal.list` event lets a mod show its own portal list.
+- New (mods): merchants of a mod can stock fixed wares.
+- Improved: a smaller `SacredGear.dll`.
 
 ## v0.31.1 (2026-12-11)
 
