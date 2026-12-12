@@ -36,15 +36,6 @@ namespace
         return path.substr(0, path.find_last_of(L"\\/"));
     }
 
-    // Only the game itself: not gameserver.exe (which sacred.exe starts for LAN games, and which an injector or
-    // SacredBild's own injection might reach), the config tool or any other process.
-    bool isGame(const std::wstring& exe)
-    {
-        const size_t slash = exe.find_last_of(L"\\/");
-        const wchar_t* name = exe.c_str() + (slash == std::wstring::npos ? 0 : slash + 1);
-        return _wcsicmp(name, L"sacred.exe") == 0 || _wcsicmp(name, L"SacredReborn.exe") == 0;
-    }
-
     bool isGameServer(const std::wstring& exe)
     {
         const size_t slash = exe.find_last_of(L"\\/");
@@ -126,7 +117,10 @@ namespace
             startServer(module, exe);
             return;
         }
-        if (!isGame(exe))
+        // Only the game itself (core/host_guard.h: by name or build, so a renamed copy such as Sacred_LAA.exe too):
+        // not gameserver.exe (which sacred.exe starts for LAN games, and which an injector or SacredBild's own
+        // injection might reach), the config tool or any other process.
+        if (HostGuard::verdict().host != HostGuard::Host::Game)
         {
             return;
         }

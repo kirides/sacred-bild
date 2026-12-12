@@ -8,19 +8,19 @@
 // puts it into such an exe gets a failed load, not a loaded module).
 //
 // The checks are independent of each other, so renaming the exe or editing one field does not get around them:
-//   - the file name (the third-party exe's own name, or not one of the game's names at all),
+//   - the file name (the third-party exe's own name),
 //   - the PE header (build timestamp of the builds that are known to be third-party),
 //   - the build's own banner string inside the image (" Compiled on <date> at <time>"), which a renamed or
 //     re-stamped copy of the same build still carries.
-// Anything not the game by name is `Other` (Gear stays off there, as before); only a positive third-party finding
-// is `ThirdParty` (Gear refuses to load at all).
+// Only a positive third-party finding is `ThirdParty` (Gear refuses to load at all). Otherwise the game is an exe
+// named like it, or one with a stock game build's timestamp under any name; anything else is `Other` (Gear stays off).
 namespace HostGuard
 {
     enum class Host
     {
-        Game,        // sacred.exe / SacredReborn.exe, no third-party sign
+        Game,        // sacred.exe / SacredReborn.exe or a game build by timestamp, no third-party sign
         GameServer,  // gameserver.exe
-        Other,       // any other exe (config tool, a loader's host, a renamed exe): Gear does nothing there
+        Other,       // any other exe (config tool, a loader's host): Gear does nothing there
         ThirdParty,  // a build Gear must never run in
     };
 

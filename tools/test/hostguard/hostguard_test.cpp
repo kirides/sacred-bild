@@ -47,13 +47,17 @@ int main()
 {
     using H = HostGuard::Host;
     const auto stock = makeImage(0x452F85C7, " Compiled on Oct 13 2006 at 14:26:24");
+    const auto unknown = makeImage(0x12345678, "");
+    const auto german = makeImage(0x451BBE74, "");
     const auto closed = makeImage(0x43146D12, " Compiled on Aug 30 2005 at 15:47:06");
     const auto restamped = makeImage(0x12345678, "xx Compiled on Aug 30 2005 at 15:47:06 xx");
 
     expect(L"C:/Games/Sacred/sacred.exe", stock, H::Game, "stock sacred.exe");
     expect(L"C:/Games/Sacred/SacredReborn.exe", stock, H::Game, "SacredReborn.exe");
     expect(L"C:/Games/Sacred/GameServer.exe", stock, H::GameServer, "gameserver");
-    expect(L"C:/Games/Sacred/Config.exe", stock, H::Other, "other exe");
+    expect(L"C:/Games/Sacred/Config.exe", unknown, H::Other, "other exe");
+    expect(L"C:/Games/Sacred/Sacred_LAA.exe", stock, H::Game, "renamed game build (English)");
+    expect(L"C:/Games/Sacred/sacred_patched.exe", german, H::Game, "renamed game build (German)");
     expect(L"C:\\Games\\Sacred\\sacred.exe", stock, H::Game, "backslash separators");
     // Directory names do not matter, only the exe's own name.
     expect(L"C:/Games/sacred-closednet/sacred.exe", stock, H::Game, "directory with the word in it");

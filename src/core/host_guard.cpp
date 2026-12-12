@@ -21,6 +21,13 @@ namespace
     // Words in the file name that mark a third-party exe.
     constexpr const wchar_t* kThirdPartyNames[] = {L"closednet"};
 
+    // The stock game's builds, by build timestamp: the game under any file name (a copy patched for large addresses,
+    // e.g. Sacred_LAA.exe, keeps the timestamp).
+    constexpr DWORD kGameStamps[] = {
+        0x452F85C7,     // Sacred.exe, English (GOG; Steam: the same exe wrapped by SteamStub)
+        0x451BBE74,     // sacred.exe, German (and SacredReborn.exe, patched from it)
+    };
+
     std::wstring lower(std::wstring_view s)
     {
         std::wstring out(s);
@@ -71,6 +78,7 @@ HostGuard::Verdict HostGuard::classify(std::wstring_view exePath, const void* im
             return {Host::ThirdParty, "the exe's file name marks a third-party build"};
         }
     }
+    bool gameBuild = false;
     if (imageBase)
     {
         const auto* base = static_cast<const uint8_t*>(imageBase);
@@ -89,6 +97,8 @@ HostGuard::Verdict HostGuard::classify(std::wstring_view exePath, const void* im
                 {
                     return {Host::ThirdParty, "the exe carries a third-party build's banner string"};
                 }
+                gameBuild = std::find(std::begin(kGameStamps), std::end(kGameStamps), nt->FileHeader.TimeDateStamp) !=
+                    std::end(kGameStamps);
             }
         }
     }
@@ -100,7 +110,11 @@ HostGuard::Verdict HostGuard::classify(std::wstring_view exePath, const void* im
     {
         return {Host::GameServer, "the game's server"};
     }
-    return {Host::Other, "not one of the game's exe names"};
+    if (gameBuild)
+    {
+        return {Host::Game, "a game build under another name"};
+    }
+    return {Host::Other, "neither one of the game's exe names nor one of its builds"};
 }
 
 const HostGuard::Verdict& HostGuard::verdict()

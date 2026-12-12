@@ -55,6 +55,10 @@ namespace
             {
                 LOG("Sacred Gear is blocked: {}. SacredGear.dll is not loaded.", v.reason);
             }
+            else
+            {
+                LOG("Sacred Gear is not loaded: the exe is {}", v.reason);
+            }
             if (GetModuleHandleW(L"SacredGear.dll") || GetModuleHandleW(L"SacredGear.asi"))
             {
                 LOG("Sacred Gear was loaded by something else into this exe; it refuses to run there");
