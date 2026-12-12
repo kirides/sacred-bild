@@ -963,6 +963,42 @@ LuaHost::Answer LuaHost::pfxSelect(uint32_t fx, uint32_t creature, uint32_t abil
     return answer;
 }
 
+bool LuaHost::portalList(uint32_t list, uint32_t mask)
+{
+    if (t_inLua)
+    {
+        return false;
+    }
+    std::unique_lock guard(g_running, std::try_to_lock);
+    if (!guard.owns_lock() || !g_lua || !g_started)
+    {
+        return false;
+    }
+    lua_State* L = g_lua;
+    lua_rawgeti(L, LUA_REGISTRYINDEX, g_kernelRef);
+    lua_getfield(L, -1, "portal_list");
+    lua_remove(L, -2);
+    lua_pushnumber(L, list);
+    lua_pushnumber(L, mask);
+    setBudget(kHookBudget);
+    t_inLua = true;
+    const int status = lua_pcall(L, 2, 1, 0);
+    t_inLua = false;
+    g_deadline = 0;
+    bool handled = false;
+    if (status != 0)
+    {
+        const char* msg = lua_tostring(L, -1);
+        LOG("Lua: kernel.portal_list failed: {}", msg ? msg : "(no message)");
+    }
+    else
+    {
+        handled = lua_toboolean(L, -1) != 0;
+    }
+    lua_pop(L, 1);
+    return handled;
+}
+
 LuaHost::Answer LuaHost::itemUse(uint32_t item, uint32_t type, uint32_t creature, int& out)
 {
     if (t_inLua)

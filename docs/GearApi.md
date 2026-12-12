@@ -168,6 +168,7 @@ of `gear.config` (declare your own with `---@type {my_setting: number}` on a loc
 | `'rune.usable'` | A hero type is checked for the class mask of an ability (reading a rune): `(type, ability, vanilla)`; return true or false, or nil to leave it. |
 | `'pfx.select'` | An art or spell is making an effect (the engine sets up an effect object of type `fx`): `(ctx)`, see `GearPfxContext`; return the id of a `gear.pfx` variant to use, or nil for the engine's own look. Asked for every effect while a handler exists, so keep it short. |
 | `'item.use'` | A potion is drunk: `(e)`, see `GearItemUse`; return `'consume'` (no effect, the potion is used up as ever), `'keep'` (no effect, the potion stays; the drinking sound plays) or nil (the engine's effect). Not asked while Lua code itself runs, so a drink a mod starts (`creature:drink_potion`) has the engine's effect. |
+| `'portal.list'` | The game's portal list ("Transferportal") is about to open: a portal was stepped on (the script command Teleporter, after it marked the portal known) or the game opened it otherwise: `(e)`, see `GearPortalList`; return true when the mod shows its own list instead, and the game's does not open. Not asked for `gear.world.open_teleporter`. |
 | `'item.equip'` | A creature put an item on (any hero, mercenary or monster: the equipment window, a double click, the weapon keys, the engine giving a creature its gear): `(e)`, see `GearEquipChange`. Delivered on the next simulation tick (within 0.1 s), in the order it happened; equipping over a worn item raises `item.unequip` for the old one first. |
 | `'item.unequip'` | A creature took an item off (it goes to the backpack, the cursor or the ground, or is replaced): `(e)`, see `GearEquipChange`. |
 | `'creature.stats'` | The engine worked out a creature's combat values anew (a change of items, a level, a buff, a loaded savegame that restored its equipment): `(e)`, see `GearCreatureStats`. Delivered on the next simulation tick (within 0.1 s), once per creature however often it happened. |
@@ -184,6 +185,15 @@ A handler registered with `gear.on`; pass it to `gear.off` to remove it. What th
 | `item` | `integer` | The potion's object id. |
 | `type` | `integer` | The potion's item type. |
 | `creature` | `integer` | The id of the creature that drinks it. |
+
+### GearPortalList
+
+What the `portal.list` event gets: the game's portal list is about to open.
+
+| Field | Type | |
+|---|---|---|
+| `list` | `integer` | The game's list: 5 the main game's portals, 6 the Underworld's (the game picks it from the portal's number). |
+| `mask` | `integer` | The hero's portal word (`gear.world.portals`): bit n set for each portal it knows. |
 
 ### GearKillRecorded
 
@@ -454,6 +464,7 @@ Forms:
 - `fun(event: 'rune.usable', fn: fun(type: integer, ability: integer, vanilla: boolean): boolean?): GearHandler`
 - `fun(event: 'pfx.select', fn: fun(ctx: GearPfxContext): integer?): GearHandler`
 - `fun(event: 'item.use', fn: fun(e: GearItemUse): ('consume'|'keep')?): GearHandler`
+- `fun(event: 'portal.list', fn: fun(e: GearPortalList): boolean?): GearHandler`
 - `fun(event: 'item.equip', fn: fun(e: GearEquipChange)): GearHandler`
 - `fun(event: 'item.unequip', fn: fun(e: GearEquipChange)): GearHandler`
 - `fun(event: 'creature.stats', fn: fun(e: GearCreatureStats)): GearHandler`

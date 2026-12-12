@@ -1714,6 +1714,7 @@ local function make_env(mod)
         if event == 'rune.usable' then native.usable_active(true) end
         if event == 'pfx.select' then kernel.pfx.refresh() end
         if event == 'item.use' then native.item_use_active(true) end
+        if event == 'portal.list' then native.portal_list_active(true) end
         if event == 'kill.recorded' then native.kill_recorded_active(true) end
         if event == 'potion.pick' then native.potion_pick_active(true) end
         if event == 'shop.stock' then native.shop_active(true) end
@@ -1746,6 +1747,7 @@ local function make_env(mod)
         if h.event == 'rune.usable' and #list == 0 then native.usable_active(false) end
         if h.event == 'pfx.select' then kernel.pfx.refresh() end
         if h.event == 'item.use' and #list == 0 then native.item_use_active(false) end
+        if h.event == 'portal.list' and #list == 0 then native.portal_list_active(false) end
         if h.event == 'kill.recorded' and #list == 0 then native.kill_recorded_active(false) end
         if h.event == 'potion.pick' and #list == 0 then native.potion_pick_active(false) end
         if h.event == 'shop.stock' and #list == 0 then native.shop_active(false) end
@@ -3058,6 +3060,21 @@ function kernel.item_use(item, type_id, creature)
         end
     end
     return nil
+end
+
+-- `portal.list`: the game's portal list is about to open (list 5 or 6, the hero's portal word); the first handler that returns true shows its
+-- own list instead and the game's does not open.
+function kernel.portal_list(list_id, mask)
+    local list = handlers['portal.list']
+    if not list then return false end
+    for i = 1, #list do
+        local h = list[i]
+        if h and not h.mod.disabled then
+            local ok, result = call(h.mod, 'portal.list', h.fn, {list = list_id, mask = mask})
+            if ok and result == true then return true end
+        end
+    end
+    return false
 end
 
 -- `potion.pick`: the engine's potion picker is called; the first handler that returns an item type (a number above 0) answers. Called by the host from

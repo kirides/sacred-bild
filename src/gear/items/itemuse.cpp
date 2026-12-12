@@ -15,7 +15,40 @@ namespace
 
     decltype(Addr::cPotion3D_receiveEvent)::Ptr g_orig = nullptr;
     decltype(Addr::cCreature_receiveEvent)::Ptr g_creatureOrig = nullptr;
+    decltype(Addr::kernel_send)::Ptr g_sendOrig = nullptr;
     std::atomic<bool> g_active{false};
+    std::atomic<bool> g_portalActive{false};
+    thread_local bool t_ownList = false;        // Gear's own gear.world.open_teleporter: never asked
+
+    // The portal list message (see itemuse.h): the UI message class, word +8 = 2, +0xC the list (5 or 6), for the busy dialog.
+    bool isPortalList(const void* message)
+    {
+        __try
+        {
+            const auto* words = static_cast<const uint32_t*>(message);
+            return words[0] == 0x890DD0 && words[2] == 2 && (words[3] == 5 || words[3] == 6)
+                && std::memcmp(static_cast<const uint8_t*>(message) + 0x48, "DEFAULT_BUSYDLG", 16) == 0;
+        }
+        __except (EXCEPTION_EXECUTE_HANDLER)
+        {
+            return false;
+        }
+    }
+
+    // The kernel's message send (0x8092F0): before the game's portal list opens (the script command Teleporter, 0x4AE040, after it set the
+    // portal's bit; any other sender), the mods are asked (`portal.list`); a handler that shows its own list keeps the game's from opening.
+    void __fastcall hookSend(void* kernel, void* edx, void* message, uint32_t a, uint32_t b)
+    {
+        if (g_portalActive.load(std::memory_order_relaxed) && !t_ownList && message && isPortalList(message))
+        {
+            const auto* words = static_cast<const uint32_t*>(message);
+            if (LuaHost::portalList(words[3], words[4]))
+            {
+                return;
+            }
+        }
+        g_sendOrig(kernel, edx, message, a, b);
+    }
 
     // While the engine's potion handler runs for a drink a mod answered ('consume'): the handler still sends the potion's effect to the
     // drinker (kind 6 messages of the creature event class) and sets the used-up flag; the creature hook drops the effects.
@@ -118,7 +151,16 @@ bool ItemUse::install()
     {
         Patch::hook(g_creatureOrig, Addr::cCreature_receiveEvent, hookCreatureReceive, "cCreature_receiveEvent");
     }
+    if (Addr::kernel_send)
+    {
+        Patch::hook(g_sendOrig, Addr::kernel_send, hookSend, "kernel_send");
+    }
     return Patch::hook(g_orig, Addr::cPotion3D_receiveEvent, hookReceive, "cPotion3D_receiveEvent");
+}
+
+void ItemUse::setPortalActive(bool active)
+{
+    g_portalActive.store(active);
 }
 
 void ItemUse::setActive(bool active)
@@ -164,11 +206,14 @@ bool ItemUse::openTeleporter(int sub, const char*& error)
         words[0x68 / 4 + 0] = reinterpret_cast<uint32_t>(&g_emptyText[0]);
         words[0x68 / 4 + 1] = reinterpret_cast<uint32_t>(&g_emptyText[0]);
         words[0x68 / 4 + 2] = reinterpret_cast<uint32_t>(&g_emptyText[8]);
+        t_ownList = true;
         Addr::kernel_send(Addr::kernel_instance(), message, 0, 0);
+        t_ownList = false;
         return true;
     }
     __except (EXCEPTION_EXECUTE_HANDLER)
     {
+        t_ownList = false;
         error = "the engine refused the message";
         return false;
     }

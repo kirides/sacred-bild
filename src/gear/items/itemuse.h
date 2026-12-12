@@ -24,6 +24,10 @@ namespace ItemUse
     // the game's kind word choose as ReBorn's teleporter does.
     bool openTeleporter(int sub, const char*& error);
 
+    // Whether some mod handles `portal.list` (the send hook passes through while not). The hook asks the mods before the game's own
+    // portal list opens; Gear's own openTeleporter is never asked.
+    void setPortalActive(bool active);
+
     // Shows the game's text `textId` (a text id of the game's texts) as a line in the HUD, in `color` (0xAARRGGBB, 0 = the default).
     bool showText(uint32_t textId, uint32_t color, const char*& error);
 

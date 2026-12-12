@@ -206,6 +206,13 @@ namespace LuaNative
         return 0;
     }
 
+    // native.portal_list_active(bool): whether some mod handles `portal.list`
+    int nativePortalListActive(lua_State* L)
+    {
+        ItemUse::setPortalActive(lua_toboolean(L, 1) != 0);
+        return 0;
+    }
+
     // native.portals([mask]) -> mask | nil, message
     int nativePortals(lua_State* L)
     {
@@ -2370,6 +2377,7 @@ namespace LuaNative
             {"creature_learn", nativeCreatureLearn},
             {"creature_forget", nativeCreatureForget},
             {"item_use_active", nativeItemUseActive},
+            {"portal_list_active", nativePortalListActive},
             {"equip_active", nativeEquipActive},
             {"take_equip", nativeTakeEquip},
             {"portals", nativePortals},
