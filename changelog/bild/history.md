@@ -1,6 +1,6 @@
 ## v0.12.3 (2026-12-12)
 
-- Improved: Sacred Gear's mod screens draw with fewer draw calls on Direct3D 9.
+- Improved: Sacred Gear's mod screens draw with fewer draw calls and less processor time on Direct3D 9.
 
 ## v0.12.2 (2026-12-11)
 

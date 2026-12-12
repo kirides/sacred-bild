@@ -961,41 +961,46 @@ namespace
 
     // ---- Quad batches ----
     // Rectangles, images and the vector font's glyphs are collected and drawn together, one draw per texture and layer:
-    // a quad joins the earliest batch of its texture that no later batch overlaps it in, so what overlaps keeps its order
-    // and what does not (a row of icons, their labels) is drawn together. Flushed before any other kind of drawing.
+    // a quad is drawn after everything it overlaps and otherwise as early as it can be, with others of its texture. So
+    // what overlaps keeps its order, and a row of boxes (pictures of their own, shades and labels over them) draws all
+    // the pictures, then all the shades and labels.
     class QuadBatches
     {
     public:
         void add(IDirectDrawSurface7* surface, const TLVertex* strip)
         {
             const Box box{strip[0].x, strip[0].y, strip[3].x, strip[3].y};
-            size_t target = m_used;
-            const size_t stop = m_used > kLookBack ? m_used - kLookBack : 0;
-            for (size_t i = m_used; i-- > stop;)
+            // Backwards through the draw order: the batch of this texture to join, down to the last one overlapped.
+            const size_t count = m_order.size(), stop = count > kLookBack ? count - kLookBack : 0;
+            size_t after = stop;        // a new batch goes here (beyond the look-back nothing is known to be clear)
+            Batch* target = nullptr;
+            for (size_t i = count; i-- > stop;)
             {
-                const Batch& b = m_batches[i];
+                Batch& b = m_batches[m_order[i]];
                 if (b.surface == surface)
                 {
-                    target = i;
+                    target = &b;
                 }
                 if (b.overlaps(box))
                 {
+                    after = i + 1;
                     break;
                 }
             }
-            if (target == m_used)
+            if (!target)
             {
-                if (m_used == m_batches.size())
+                if (count == m_batches.size())
                 {
                     m_batches.emplace_back();
                 }
-                Batch& b = m_batches[m_used++];
-                b.surface = surface;
-                b.vertices.clear();
-                b.boxes.clear();
-                b.bounds = box;
+                target = &m_batches[count];
+                target->surface = surface;
+                target->vertices.clear();
+                target->boxes.clear();
+                target->bounds = box;
+                m_order.insert(m_order.begin() + static_cast<ptrdiff_t>(after), count);
             }
-            Batch& b = m_batches[target];
+            Batch& b = *target;
             b.vertices.insert(b.vertices.end(), strip, strip + 4);
             b.boxes.push_back(box);
             b.bounds = {std::min(b.bounds.x0, box.x0), std::min(b.bounds.y0, box.y0), std::max(b.bounds.x1, box.x1),
@@ -1005,7 +1010,7 @@ namespace
         void flush(IDirect3DDevice7* device, StateGuard& state);
 
     private:
-        static constexpr size_t kLookBack = 16;     // batches searched: bounds the cost of a long mixed list
+        static constexpr size_t kLookBack = 32;     // batches searched: bounds the cost of a long mixed list
         struct Box
         {
             float x0, y0, x1, y1;
@@ -1038,16 +1043,15 @@ namespace
             }
         };
         std::vector<Batch> m_batches;       // kept between frames: their vectors keep their memory
-        size_t m_used = 0;
+        std::vector<size_t> m_order;        // the batches in use, in draw order
     };
     thread_local QuadBatches t_quads;
 
     void QuadBatches::flush(IDirect3DDevice7* device, StateGuard& state)
     {
-        const size_t used = std::exchange(m_used, 0);
-        for (size_t i = 0; i < used; ++i)
+        for (const size_t index : m_order)
         {
-            const Batch& b = m_batches[i];
+            const Batch& b = m_batches[index];
             const int quads = static_cast<int>(b.vertices.size() / 4);
             state.enter();
             state.texture(b.surface);
@@ -1074,6 +1078,7 @@ namespace
                 }
             }
         }
+        m_order.clear();
     }
 
     void quad(IDirect3DDevice7* device, StateGuard& state, IDirectDrawSurface7* surface, float x0, float y0, float x1,
@@ -1082,6 +1087,18 @@ namespace
         if (t_clip && !Text::clipQuad(t_clip, x0, y0, x1, y1, u0, v0, u1, v1))
         {
             return;
+        }
+        // Untextured quads sample a white spot of the glyph atlas, so shades and frames are drawn with the texts. A quad
+        // across the screen stays untextured.
+        if (!surface && x1 - x0 < 1000.0f)
+        {
+            float u = 0, v = 0;
+            if (void* white = Text::whiteTexel(device, u, v))
+            {
+                surface = static_cast<IDirectDrawSurface7*>(white);
+                u0 = u1 = u;
+                v0 = v1 = v;
+            }
         }
         TLVertex v[4] = {
             {x0, y0, 0.0f, 1.0f, color, 0, u0, v0},
@@ -1170,21 +1187,14 @@ namespace
         TextSink sink{device, &state};
         const float dark = static_cast<float>(c.color >> 24) * 0.85f;
         const uint32_t shade = static_cast<uint32_t>(dark) << 24;
-        const float px = 1.0f / p.scale;
-        if (c.style.flags & Text::Outline)
-        {
-            for (const auto& o : {std::pair{-1, -1}, {0, -1}, {1, -1}, {-1, 0}, {1, 0}, {-1, 1}, {0, 1}, {1, 1}})
-            {
-                Text::draw(device, p, c.style, c.text, c.x + o.first * px, c.y + o.second * px, c.w, c.h, align,
-                           c.valign, shade, emitGlyph, flushGlyphs, &sink);
-            }
-        }
-        else if (c.style.flags & Text::Shadow)
-        {
-            Text::draw(device, p, c.style, c.text, c.x + px, c.y + px, c.w, c.h, align, c.valign, shade, emitGlyph, flushGlyphs,
-                       &sink);
-        }
-        Text::draw(device, p, c.style, c.text, c.x, c.y, c.w, c.h, align, c.valign, c.color, emitGlyph, flushGlyphs, &sink);
+        const Text::Under outline[8] = {{-1, -1, shade}, {0, -1, shade}, {1, -1, shade}, {-1, 0, shade},
+                                        {1, 0, shade}, {-1, 1, shade}, {0, 1, shade}, {1, 1, shade}};
+        const Text::Under shadow{1, 1, shade};
+        const bool outlined = (c.style.flags & Text::Outline) != 0;
+        const bool shadowed = !outlined && (c.style.flags & Text::Shadow) != 0;
+        const bool visibleCopies = (shade >> 24) != 0;
+        Text::draw(device, p, c.style, c.text, c.x, c.y, c.w, c.h, align, c.valign, c.color, emitGlyph, flushGlyphs, &sink,
+                   outlined ? outline : &shadow, visibleCopies && outlined ? 8 : visibleCopies && shadowed ? 1 : 0);
     }
 
     // The UI atlas holds the images side by side: where a quad's edge is magnified (a UI scale of 1 or more) the bilinear filter at the first and last pixel

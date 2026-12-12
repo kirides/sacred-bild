@@ -427,26 +427,75 @@ bool DeviceProxy::drawUiQuads(DWORD fvf, const void* strips, DWORD quads)
     flushLines();
     m_site = _ReturnAddress();
     const UINT stride = Fvf::stride(fvf);
+    // What mapToCanvas, fitTexels and clipQuad do per draw, with what is the same for every quad looked up once: a
+    // mod's HUD is hundreds of quads a frame, and the lookups were most of this function's time.
+    const UiCanvas::Placement place = UiCanvas::placement();
     const bool confine = UiCanvas::frame().confine;
-    m_quadList.clear();
+    const bool fit = m_texture0 && Fvf::texCount(fvf) != 0;
+    const UINT texOffset = Fvf::texCoordOffset(fvf, 0), texCount = Fvf::texCount(fvf);
+    bool linear = false;
+    if (fit)
+    {
+        if (m_texture0Width == 0)
+        {
+            DDSURFACEDESC2 desc = {};
+            desc.dwSize = sizeof(desc);
+            if (SUCCEEDED(m_texture0->GetSurfaceDesc(&desc)))
+            {
+                m_texture0Width = desc.dwWidth;
+                m_texture0Height = desc.dwHeight;
+            }
+        }
+        // Bilinear sampling reads half a texel around the sample position; point sampling only the texel under it.
+        linear = uiFilter(m_filters[0][0]) != D3DTFG_POINT || uiFilter(m_filters[0][1]) != D3DTFN_POINT;
+    }
+    const size_t bytes = size_t(stride) * 4;
+    if (m_scratch.size() < bytes)
+    {
+        m_scratch.resize(bytes);
+    }
+    uint8_t* quad = m_scratch.data();
+    m_quadList.resize(size_t(quads) * 6 * stride);
+    uint8_t* out = m_quadList.data();
     for (DWORD q = 0; q < quads; ++q)
     {
-        const void* mapped = nullptr;
-        if (!mapToCanvas(fvf, static_cast<const uint8_t*>(strips) + size_t(q) * 4 * stride, 4, mapped))
+        std::memcpy(quad, static_cast<const uint8_t*>(strips) + size_t(q) * bytes, bytes);
+        float virtMinX = 1e30f, virtMinY = 1e30f, virtMaxX = -1e30f, virtMaxY = -1e30f;
+        for (int i = 0; i < 4; ++i)
+        {
+            auto* v = reinterpret_cast<float*>(quad + size_t(i) * stride);
+            virtMinX = std::min(virtMinX, v[0]);
+            virtMaxX = std::max(virtMaxX, v[0]);
+            virtMinY = std::min(virtMinY, v[1]);
+            virtMaxY = std::max(virtMaxY, v[1]);
+            v[0] = v[0] * place.scale + place.originX;
+            v[1] = v[1] * place.scale + place.originY;
+        }
+        UiWindows::noteDraw(virtMinX, virtMinY, virtMaxX, virtMaxY);
+        // Windows parked outside the 1024x768 screen must stay invisible.
+        if (confine && !(virtMaxX * place.scale + place.originX > place.clipLeft &&
+                virtMinX * place.scale + place.originX < place.clipRight &&
+                virtMaxY * place.scale + place.originY > place.clipTop &&
+                virtMinY * place.scale + place.originY < place.clipBottom))
         {
             continue;
         }
-        fitTexels(fvf, m_scratch.data());
+        if (fit && m_texture0Width)
+        {
+            UiQuads::fitTexels(quad, stride, texOffset, static_cast<float>(m_texture0Width),
+                static_cast<float>(m_texture0Height), linear);
+        }
         if (confine)
         {
-            clipQuad(fvf, m_scratch.data());
+            UiQuads::clip(quad, stride, texOffset, texCount, place);
         }
         for (int i : {0, 1, 2, 2, 1, 3})
         {
-            const uint8_t* v = m_scratch.data() + size_t(i) * stride;
-            m_quadList.insert(m_quadList.end(), v, v + stride);
+            std::memcpy(out, quad + size_t(i) * stride, stride);
+            out += stride;
         }
     }
+    m_quadList.resize(static_cast<size_t>(out - m_quadList.data()));
     const DWORD count = static_cast<DWORD>(m_quadList.size() / stride);
     if (count)
     {

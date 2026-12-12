@@ -40,6 +40,19 @@ namespace Text
     // The widest line and the lines' height, in layout units, at the canvas scale `scale`. Any thread.
     bool measure(const Style& style, const std::wstring& text, float scale, float& width, float& height);
 
+    // A copy of the text drawn under it (a shadow, an outline): offset in screen pixels, in its own color. One layout
+    // serves the text and its copies.
+    struct Under
+    {
+        int dx, dy;
+        uint32_t color;
+    };
+
+    // A white opaque spot in a glyph atlas page: untextured quads sampled there batch with the glyphs. The page's
+    // surface and the spot's texture coordinates; nullptr when no page could be made. Render thread; like draw,
+    // `flush` draws what names the old pages before they are released.
+    void* whiteTexel(IDirect3DDevice7* device, float& u, float& v);
+
     // Draws `text` with its top-left at (x, y); a width > 0 aligns each line in it (0 left, 1 center, 2 right); a
     // height > 0 places the lines in it (valign 0 top, 1 middle: the capitals centred, 2 bottom); valign 3: y is the
     // first line's baseline.
@@ -49,7 +62,7 @@ namespace Text
     using FlushFn = void (*)(void* ctx);
     void draw(IDirect3DDevice7* device, const Placement& placement, const Style& style, const std::wstring& text,
               float x, float y, float width, float height, int align, int valign, uint32_t color,
-              EmitFn emit, FlushFn flush, void* ctx);
+              EmitFn emit, FlushFn flush, void* ctx, const Under* under = nullptr, int underCount = 0);
 
     // A clip rectangle (layout units) for the glyphs the calling thread draws; nullptr: none. Glyphs are cut at it,
     // their texture coordinates with them.

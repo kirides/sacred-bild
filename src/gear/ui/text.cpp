@@ -62,9 +62,15 @@ namespace
     uint32_t g_generation = 1;              // bumped when the atlases start over
     bool g_failed = false;                  // no texture could be made: draw nothing (logged once)
 
-    std::wstring keyOf(const std::wstring& face, int px, uint32_t flags)
+    // The font's key, built in a string that keeps its memory (g_lock).
+    const std::wstring& keyOf(std::wstring_view face, int px, uint32_t flags)
     {
-        return face + L'\x1' + std::to_wstring(px) + L'\x1' + std::to_wstring(flags & (Text::Bold | Text::Italic));
+        static std::wstring key;
+        key.assign(face);
+        key.push_back(L'\x1');
+        key.push_back(static_cast<wchar_t>(px));
+        key.push_back(static_cast<wchar_t>(flags & (Text::Bold | Text::Italic)));
+        return key;
     }
 
     int pixelSize(const Text::Style& style, float scale)
@@ -74,8 +80,8 @@ namespace
 
     Font* font(const Text::Style& style, int px)
     {
-        const std::wstring& face = style.face.empty() ? std::wstring(kDefaultFace) : style.face;
-        const std::wstring key = keyOf(face, px, style.flags);
+        const std::wstring_view face = style.face.empty() ? std::wstring_view(kDefaultFace) : std::wstring_view(style.face);
+        const std::wstring& key = keyOf(face, px, style.flags);
         auto it = g_fonts.find(key);
         if (it != g_fonts.end())
         {
@@ -100,7 +106,7 @@ namespace
         HFONT handle = CreateFontW(-px, 0, 0, 0, (style.flags & Text::Bold) ? FW_BOLD : FW_NORMAL,
                                    (style.flags & Text::Italic) ? TRUE : FALSE, FALSE, FALSE, DEFAULT_CHARSET,
                                    OUT_TT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, DEFAULT_PITCH,
-                                   face.substr(0, LF_FACESIZE - 1).c_str());
+                                   std::wstring(face.substr(0, LF_FACESIZE - 1)).c_str());
         if (!handle)
         {
             return nullptr;
@@ -144,10 +150,11 @@ namespace
         return g;
     }
 
-    // Splits at '\n' (a '\r' before it is dropped).
-    std::vector<std::wstring_view> lines(const std::wstring& text)
+    // Splits at '\n' (a '\r' before it is dropped), into a list that keeps its memory (g_lock).
+    const std::vector<std::wstring_view>& lines(const std::wstring& text)
     {
-        std::vector<std::wstring_view> out;
+        static std::vector<std::wstring_view> out;
+        out.clear();
         size_t start = 0;
         while (true)
         {
@@ -381,11 +388,28 @@ namespace
 
     thread_local const float* t_clip = nullptr;
 
+    // A glyph's box in screen pixels (whole, or half a pixel in) and in its page.
     struct Quad
     {
         int page;
-        TLVertex v[6];
+        float x0, y0, x1, y1, u0, v0, u1, v1;
     };
+    std::vector<Quad> g_quads;              // the text being drawn (g_lock); keeps its memory
+
+    uint32_t g_whiteGeneration = 0;         // the atlas generation the white spot was placed in
+    int g_whitePage = 0, g_whiteU = 0, g_whiteV = 0;
+    constexpr int kWhite = 8;
+
+    // Another device (a new game, a mode change): its pages are not ours to release.
+    void useDevice(IDirect3DDevice7* device)
+    {
+        if (g_device != device)
+        {
+            startOver(false);
+            g_device = device;
+            g_failed = false;
+        }
+    }
 }
 
 bool Text::measure(const Style& style, const std::wstring& text, float scale, float& width, float& height)
@@ -401,7 +425,7 @@ bool Text::measure(const Style& style, const std::wstring& text, float scale, fl
         return false;
     }
     int w = 0;
-    const auto ls = lines(text);
+    const auto& ls = lines(text);
     for (std::wstring_view line : ls)
     {
         w = std::max(w, lineWidth(*f, line));
@@ -413,20 +437,14 @@ bool Text::measure(const Style& style, const std::wstring& text, float scale, fl
 
 void Text::draw(IDirect3DDevice7* device, const Placement& placement, const Style& style, const std::wstring& text,
                 float x, float y, float width, float height, int align, int valign, uint32_t color,
-                EmitFn emit, FlushFn flush, void* ctx)
+                EmitFn emit, FlushFn flush, void* ctx, const Under* under, int underCount)
 {
     if (!device || text.empty() || !(color >> 24) || placement.scale <= 0.0f)
     {
         return;
     }
     std::scoped_lock lock(g_lock);
-    if (g_device != device)
-    {
-        // Another device (a new game, a mode change): its pages are not ours to release.
-        startOver(false);
-        g_device = device;
-        g_failed = false;
-    }
+    useDevice(device);
     if (g_failed)
     {
         return;
@@ -437,8 +455,8 @@ void Text::draw(IDirect3DDevice7* device, const Placement& placement, const Styl
         return;
     }
     // Glyphs first (an atlas that fills up starts over once), then quads per page.
-    std::vector<Quad> quads;
-    const auto ls = lines(text);
+    std::vector<Quad>& quads = g_quads;
+    const auto& ls = lines(text);
     for (int attempt = 0; attempt < 2; ++attempt)
     {
         quads.clear();
@@ -494,15 +512,7 @@ void Text::draw(IDirect3DDevice7* device, const Placement& placement, const Styl
                         const float u0 = float(g.u) / kPage, v0 = float(g.v) / kPage;
                         const float u1 = float(g.u + g.width + 2 * kPad) / kPage;
                         const float v1 = float(g.v + g.height + 2 * kPad) / kPage;
-                        const float lx0 = placement.toLayoutX(x0), ly0 = placement.toLayoutY(y0);
-                        const float lx1 = placement.toLayoutX(x1), ly1 = placement.toLayoutY(y1);
-                        Quad q{g.page};
-                        q.v[0] = {lx0, ly0, 0, 1, color, 0, u0, v0};
-                        q.v[1] = {lx1, ly0, 0, 1, color, 0, u1, v0};
-                        q.v[2] = {lx0, ly1, 0, 1, color, 0, u0, v1};
-                        q.v[3] = {lx1, ly0, 0, 1, color, 0, u1, v0};
-                        q.v[4] = {lx1, ly1, 0, 1, color, 0, u1, v1};
-                        q.v[5] = {lx0, ly1, 0, 1, color, 0, u0, v1};
+                        const Quad q{g.page, x0, y0, x1, y1, u0, v0, u1, v1};
                         quads.push_back(q);
                     }
                 }
@@ -525,36 +535,88 @@ void Text::draw(IDirect3DDevice7* device, const Placement& placement, const Styl
         flush(ctx);     // what was emitted names the pages' old places
         startOver(true);
     }
-    // One quad: separate quads keep SacredBild's per-quad texel fitting (4 vertices each).
-    for (size_t p = 0; p < g_pages.size(); ++p)
+    // One quad: separate quads keep SacredBild's per-quad texel fitting (4 vertices each). The copies under the text
+    // first, then the text.
+    for (int layer = 0; layer <= underCount; ++layer)
     {
-        for (const Quad& q : quads)
+        const Under* copy = layer < underCount ? &under[layer] : nullptr;
+        for (size_t p = 0; p < g_pages.size(); ++p)
         {
-            if (q.page != static_cast<int>(p))
+            for (const Quad& q : quads)
             {
-                continue;
-            }
-            TLVertex strip[4] = {q.v[0], q.v[1], q.v[2], q.v[4]};
-            if (t_clip)
-            {
-                float x0 = strip[0].x, y0 = strip[0].y, x1 = strip[3].x, y1 = strip[3].y;
-                float u0 = strip[0].u, v0 = strip[0].v, u1 = strip[3].u, v1 = strip[3].v;
-                if (!Text::clipQuad(t_clip, x0, y0, x1, y1, u0, v0, u1, v1))
+                if (q.page != static_cast<int>(p))
                 {
                     continue;
                 }
-                strip[0].x = strip[2].x = x0;
-                strip[1].x = strip[3].x = x1;
-                strip[0].y = strip[1].y = y0;
-                strip[2].y = strip[3].y = y1;
-                strip[0].u = strip[2].u = u0;
-                strip[1].u = strip[3].u = u1;
-                strip[0].v = strip[1].v = v0;
-                strip[2].v = strip[3].v = v1;
+                // The copy's offset is added in screen pixels, before the way back to layout units, so its edges stay
+                // on the pixel grid (SacredBild fits the texels to it).
+                const float dx = copy ? static_cast<float>(copy->dx) : 0.0f, dy = copy ? static_cast<float>(copy->dy) : 0.0f;
+                const DWORD diffuse = copy ? copy->color : color;
+                const float lx0 = placement.toLayoutX(q.x0 + dx), ly0 = placement.toLayoutY(q.y0 + dy);
+                const float lx1 = placement.toLayoutX(q.x1 + dx), ly1 = placement.toLayoutY(q.y1 + dy);
+                TLVertex strip[4] = {{lx0, ly0, 0, 1, diffuse, 0, q.u0, q.v0}, {lx1, ly0, 0, 1, diffuse, 0, q.u1, q.v0},
+                                     {lx0, ly1, 0, 1, diffuse, 0, q.u0, q.v1}, {lx1, ly1, 0, 1, diffuse, 0, q.u1, q.v1}};
+                if (t_clip)
+                {
+                    float x0 = strip[0].x, y0 = strip[0].y, x1 = strip[3].x, y1 = strip[3].y;
+                    float u0 = strip[0].u, v0 = strip[0].v, u1 = strip[3].u, v1 = strip[3].v;
+                    if (!Text::clipQuad(t_clip, x0, y0, x1, y1, u0, v0, u1, v1))
+                    {
+                        continue;
+                    }
+                    strip[0].x = strip[2].x = x0;
+                    strip[1].x = strip[3].x = x1;
+                    strip[0].y = strip[1].y = y0;
+                    strip[2].y = strip[3].y = y1;
+                    strip[0].u = strip[2].u = u0;
+                    strip[1].u = strip[3].u = u1;
+                    strip[0].v = strip[1].v = v0;
+                    strip[2].v = strip[3].v = v1;
+                }
+                emit(ctx, g_pages[p].surface, strip);
             }
-            emit(ctx, g_pages[p].surface, strip);
         }
     }
+}
+
+void* Text::whiteTexel(IDirect3DDevice7* device, float& u, float& v)
+{
+    if (!device)
+    {
+        return nullptr;
+    }
+    std::scoped_lock lock(g_lock);
+    useDevice(device);
+    if (g_failed)
+    {
+        return nullptr;
+    }
+    if (g_whiteGeneration != g_generation)
+    {
+        // Full atlases: none until a text starts them over.
+        if (!allocate(device, kWhite, kWhite, g_whitePage, g_whiteU, g_whiteV))
+        {
+            return nullptr;
+        }
+        Page& page = g_pages[g_whitePage];
+        RECT r{g_whiteU, g_whiteV, g_whiteU + kWhite, g_whiteV + kWhite};
+        DDSURFACEDESC2 desc = {};
+        desc.dwSize = sizeof(desc);
+        if (FAILED(page.surface->Lock(&r, &desc, DDLOCK_WAIT | DDLOCK_WRITEONLY, nullptr)))
+        {
+            return nullptr;
+        }
+        for (int y = 0; y < kWhite; ++y)
+        {
+            auto* row = static_cast<uint8_t*>(desc.lpSurface) + size_t(y) * desc.lPitch;
+            std::memset(row, 0xFF, size_t(kWhite) * (page.wide ? 4 : 2));
+        }
+        page.surface->Unlock(&r);
+        g_whiteGeneration = g_generation;
+    }
+    u = (g_whiteU + kWhite / 2.0f) / kPage;
+    v = (g_whiteV + kWhite / 2.0f) / kPage;
+    return g_pages[g_whitePage].surface;
 }
 
 void Text::setClip(const float* rect)
