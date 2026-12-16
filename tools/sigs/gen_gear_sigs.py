@@ -308,8 +308,13 @@ GEAR = [
     # reward code (in a function around 0x5335F0) does it for every hero id up to 16: `call 00425290` (the statistics,
     # the dying id as argument) before `call 004246D0`. The death step of a creature's action (in 0x586D80) does it for
     # the local id: `call` of the players object, whose +0x14 the dying creature's id is compared with.
+    ('cCreature_loseGear', 0x0054CCC0, 'func'),
     ('survivalRewardCall', 0x005335E7, 'code'),
     ('survivalDeathCall', 0x005887F6, 'code'),
+    # The two shots of the Seraphim's energy bolts (FX_RAILGUN): `xor ecx, ecx; mov cl, [edi+0x39]` hands the effect the
+    # shot's player id as its creature (src/gear/world/party.cpp).
+    ('railgunSource1', 0x004DDDAD, 'code'),
+    ('railgunSource2', 0x004DE1E3, 'code'),
     # cObjectManager::save: the load of the next slot's object (`mov edi, [edx+ebp*4]; test edi, edi`, ebp the id); temporary creatures
     # (creature:set_temporary) are written as empty slots from here (src/gear/world/world.cpp).
     ('objectSaveSlotLoad', 0x0060236E, 'code'),

@@ -1,3 +1,8 @@
+## v0.32.1 (2026-12-16)
+
+- Fixed: the energy bolts of a Seraphim companion (Energieblitze) come out of the companion's own hands, no longer out of the hero you play.
+- Fixed: companions keep what they wear again when a heavy blow knocks them down (broken since v0.29.0).
+
 ## v0.32.0 (2026-12-12)
 
 - New (mods): `gear.ui.cooldown` and `gear.ui.icon_slot` draw running cooldowns and buff slots that Gear animates by itself, `gear.ui.group` keeps drawing that rarely changes, `gear.ui.grid`, `gear.ui.row` and `gear.ui.style` help lay it out.
