@@ -310,6 +310,10 @@ GEAR = [
     # the local id: `call` of the players object, whose +0x14 the dying creature's id is compared with.
     ('survivalRewardCall', 0x005335E7, 'code'),
     ('survivalDeathCall', 0x005887F6, 'code'),
+    # The two shots of the Seraphim's energy bolts (FX_RAILGUN): `xor ecx, ecx; mov cl, [edi+0x39]` hands the effect the
+    # shot's player id as its creature (src/gear/world/party.cpp).
+    ('railgunSource1', 0x004DDDAD, 'code'),
+    ('railgunSource2', 0x004DE1E3, 'code'),
     # cObjectManager::save: the load of the next slot's object (`mov edi, [edx+ebp*4]; test edi, edi`, ebp the id); temporary creatures
     # (creature:set_temporary) are written as empty slots from here (src/gear/world/world.cpp).
     ('objectSaveSlotLoad', 0x0060236E, 'code'),

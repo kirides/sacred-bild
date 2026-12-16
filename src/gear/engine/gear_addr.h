@@ -379,6 +379,9 @@ namespace Gear::Addr
     // players object) before the reset of the local id's death step. See party.cpp.
     inline uintptr_t survivalRewardCall{};
     inline uintptr_t survivalDeathCall{};
+    // ENG 004DDDAD / 004DE1E3: where the two energy bolt shots load their source id (see party.cpp).
+    inline uintptr_t railgunSource1{};
+    inline uintptr_t railgunSource2{};
     inline Sacred::Global<double> g_simTime{};
     // ENG 005467A0: the motion a creature takes for a doing (0 stand, 1 and 2 move, ...), thiscall, ret 4.
     inline Sacred::Thiscall<int(void* creature, int doing)> cCreature_motionFor{};

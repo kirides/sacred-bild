@@ -468,6 +468,19 @@ namespace
         return reward && step;
     }
 
+    // The Seraphim's energy bolts name their shooter by the effect's owner byte (`xor ecx, ecx; mov cl, [edi+0x39]`), a
+    // player id. For a player's own hero that is the hero's id too, but a companion's is the hero you play: its bolts
+    // came out of that hero's hands. Loads the shooter's id instead (`mov ecx, [esi+0xC]; nop; nop`).
+    bool fixBoltSource(uintptr_t site)
+    {
+        if (!site || !Patch::verify(site, {0x33, 0xC9, 0x8A, 0x4F, 0x39, 0x51, 0x6A, 0x21}))
+        {
+            return false;
+        }
+        const uint8_t shooter[] = {0x8B, 0x4E, 0x0C, 0x90, 0x90};
+        return Patch::write(site, shooter, sizeof(shooter));
+    }
+
     decltype(Addr::cCreature_motionFor)::Ptr g_origMotionFor = nullptr;
 
     constexpr uint32_t kTypeDaemon = 9, kEffectFlight = 50;
@@ -795,6 +808,12 @@ void Party::install()
     if (!installSurvivalRule())
     {
         LOG("Party: a Survival Bonus reset was not found: a companion's death resets the bonus");
+    }
+    const bool bolts1 = fixBoltSource(Addr::railgunSource1);
+    const bool bolts2 = fixBoltSource(Addr::railgunSource2);
+    if (!bolts1 || !bolts2)
+    {
+        LOG("Party: an energy bolt shot was not found: a companion's bolts come from the hero you play");
     }
     if (!Addr::cStats_addExperience)
     {
