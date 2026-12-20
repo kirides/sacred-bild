@@ -1,3 +1,8 @@
+## v0.32.2 (2026-12-20)
+
+- Fixed: a companion you play now has its own voice lines instead of the main hero's (the sound manager is told the new hero on a control switch).
+- Fixed: companions ordered to cast an ability now get that ability's cooldown started (before, only the other abilities of its group did, so companions repeated the strongest art and never used traps, summons or arrows). The Companions mod keeps its own timer as backup.
+
 ## v0.32.1 (2026-12-16)
 
 - Fixed: the energy bolts of a Seraphim companion (Energieblitze) come out of the companion's own hands, no longer out of the hero you play.
