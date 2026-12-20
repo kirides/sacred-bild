@@ -127,6 +127,11 @@ GEAR = [
     # (0x6DF590) calls with the local id. A control switch calls it with the new hero.
     ('cUI_Taskbar2_vtable', 0x00896AC0, 'data'),
     ('cUI_Taskbar2_setHero', 0x006E0070, 'func'),
+    # The sound manager (src/gear/world/party.cpp, Party::control): cSound_instance (0x6770E0) returns the singleton, and
+    # cSound_command (0x67A7A0, thiscall, ten stack arguments, ret 0x28) runs a sound command; (0xC, 3, hero type, hero id, 0 x6)
+    # makes the hero-class voice lines follow that hero (the engine sends it at a new game and when a load finishes).
+    ('cSound_instance', 0x006770E0, 'func'),
+    ('cSound_command', 0x0067A7A0, 'func'),
     # Hero names (src/gear/netmsg.cpp): a hero keeps its name as a text resource whose id is at creature +0x3C (0x26FF + the
     # hero's id); the text manager (singleton at 017E7F68, getter 0x6725E0) returns it: thiscall (manager, id) -> wstring*.
     ('g_pTextManager', 0x017E7F68, 'data'),

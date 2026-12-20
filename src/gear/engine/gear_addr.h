@@ -132,6 +132,10 @@ namespace Gear::Addr
     // the hero whose weapon and combat art slots, belt and slot count it shows (+0x154 / +0x158 the id).
     inline uintptr_t cUI_Taskbar2_vtable{};
     inline Sacred::Thiscall<void(void* taskbar, uint32_t id, uint32_t a2)> cUI_Taskbar2_setHero{};
+    // ENG 006770E0 / 0067A7A0: the sound manager's singleton, and its command runner (thiscall, ten stack arguments, ret 0x28).
+    // (0xC, 3, hero type, hero id, 0 x6) stores the hero in manager +0xAF42 (type) and +0xAF40 (id), which the hero-class voice lines read.
+    inline Sacred::Cdecl<void*()> cSound_instance{};
+    inline Sacred::Thiscall<void(void* mgr, uint32_t a, uint32_t b, uint32_t c, uint32_t d, uint32_t e, uint32_t f, uint32_t g, uint32_t h, uint32_t i, uint32_t j)> cSound_command{};
     // ENG 0182EE50: a byte of the running game that the hero loader overwrites from the file's header.
     inline Sacred::Global<uint8_t> g_heroFileFlag{};
     // Hero names. ENG 017E7F68: the text manager; ENG 00672C90: its lookup, thiscall (manager, id) -> STLport wstring*

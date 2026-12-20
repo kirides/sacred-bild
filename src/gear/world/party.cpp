@@ -1262,6 +1262,41 @@ bool Party::dismiss(uint32_t id, const char*& error)
     return true;
 }
 
+namespace
+{
+    // The sound manager keeps the hero it plays hero-class voice lines for (+0xAF42 its type, +0xAF40 its id); the engine sets it
+    // with a sound command (0xC, 3, type, id) at a new game and when a load finishes, not when the controlled hero changes.
+    void announceHero(uintptr_t hero)
+    {
+        if (!Addr::cSound_instance || !Addr::cSound_command)
+        {
+            return;
+        }
+        uint32_t id = 0, type = 0;
+        if (!readAt(hero, 0x0C, id) || !readAt(hero, 0x10, type))
+        {
+            return;
+        }
+        uint16_t before[2] = {}, after[2] = {};
+        bool ok = false;
+        __try
+        {
+            void* manager = Addr::cSound_instance();
+            if (manager)
+            {
+                safeCopy(before, reinterpret_cast<const char*>(manager) + 0xAF40, sizeof(before));
+                Addr::cSound_command(manager, 0xC, 3, type, id, 0, 0, 0, 0, 0, 0);
+                safeCopy(after, reinterpret_cast<const char*>(manager) + 0xAF40, sizeof(after));
+                ok = true;
+            }
+        }
+        __except (EXCEPTION_EXECUTE_HANDLER)
+        {
+        }
+        LOG("Party: hero voice {}/{} -> {}/{} (id/type){}", before[0], before[1], after[0], after[1], ok ? "" : " (not sent)");
+    }
+}
+
 bool Party::control(uint32_t id, const char*& error)
 {
     if (!available(error))
@@ -1340,6 +1375,7 @@ bool Party::control(uint32_t id, const char*& error)
     {
         LOG("Party: the anti-cheat shadow could not be refreshed");
     }
+    announceHero(to);
     LOG("Party: control {} -> {} ({} objects change owner)", old, id, moved);
     return true;
 }
@@ -1440,6 +1476,35 @@ bool Party::pickup(uint32_t id, uint32_t item, const char*& error)
         error = "the hero could not pick it up";
     }
     return taken;
+}
+
+namespace
+{
+    // The engine starts an ability's cooldown in its cast path (cStats_effectAdd, 0x562470: it adds the regeneration time to the
+    // "left" of every entry of the ability's group). A hero that is not the controlled one, ordered to cast, gets that only for the
+    // other abilities of the group; its own entry stays ready, so a party AI orders the same ability again and again, and the
+    // party window shows no cooldown. SacredReborn (hook at 0x562426 in the same function) only keeps the controlled hero's
+    // cooldown. So the ordered ability's own entry is set to its full time here, unless the engine already did.
+    void startCooldown(uintptr_t creature, uint32_t ability)
+    {
+        uintptr_t range[2] = {};
+        if (!creature || !readAt(creature, kAbilities, range) || !range[0] || range[1] < range[0] ||
+            range[1] - range[0] > kAbilitySize * 512)
+        {
+            return;
+        }
+        for (uintptr_t e = range[0]; e + kAbilitySize <= range[1]; e += kAbilitySize)
+        {
+            uint16_t entryId = 0;
+            float max = 0, left = 0;
+            if (readAt(e, kAbilityId, entryId) && entryId == ability && readAt(e, kAbilityRegenMax, max) &&
+                readAt(e, kAbilityRegen, left) && std::isfinite(max) && max > 0 && std::isfinite(left) && left < max)
+            {
+                writeAt(e, kAbilityRegen, max);
+                return;
+            }
+        }
+    }
 }
 
 bool Party::order(uint32_t id, const Order& o, const char*& error)
@@ -1573,6 +1638,10 @@ bool Party::order(uint32_t id, const Order& o, const char*& error)
     {
         error = "the game faulted on the order";
         return false;
+    }
+    if (o.kind == OrderKind::Ability && !netCreature && id != World::localId())
+    {
+        startCooldown(c, o.ability);
     }
     return true;
 }
