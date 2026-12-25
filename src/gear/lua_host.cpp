@@ -1693,6 +1693,28 @@ bool LuaHost::cursorClick(bool down)
     return true;
 }
 
+int LuaHost::leftHeld(int set)
+{
+    // cMouse: the flags word comes first, bit 0x100 is "left button held". A player's follow-the-cursor walk ends once it is clear.
+    constexpr uint16_t kLeftHeld = 0x100;
+    uint8_t* mouse = Gear::Addr::cMouse_instance ? Gear::Addr::cMouse_instance() : nullptr;
+    if (!mouse)
+    {
+        return -1;
+    }
+    uint16_t& flags = *reinterpret_cast<uint16_t*>(mouse);
+    const int was = (flags & kLeftHeld) ? 1 : 0;
+    if (set == 0)
+    {
+        flags = static_cast<uint16_t>(flags & ~kLeftHeld);
+    }
+    else if (set == 1)
+    {
+        flags = static_cast<uint16_t>(flags | kLeftHeld);
+    }
+    return was;
+}
+
 LuaHost::Answer LuaHost::branch(const char* name, int index, bool vanilla, int eax, bool& take)
 {
     if (t_inLua)

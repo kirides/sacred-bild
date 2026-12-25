@@ -136,6 +136,10 @@ namespace LuaHost
     // gear.game.cursor_click(down): the UI gets a mouse event at the cursor (ReBorn's quick cast sends a button down). False if the UI or the cursor is not there.
     bool cursorClick(bool down);
 
+    // gear.game.left_held([held]): whether the game has the left mouse button as held (cMouse's flag, which only the window procedure
+    // keeps), and with `set` 0 or 1 clears or sets it. Returns what it was before (0 or 1), -1 if there is no mouse.
+    int leftHeld(int set);
+
     // event `combat.branch`: whether a conditional jump is taken (`vanilla`: the engine's own condition).
     Answer branch(const char* name, int index, bool vanilla, int eax, bool& take);
 

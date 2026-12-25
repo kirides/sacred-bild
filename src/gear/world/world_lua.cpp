@@ -92,6 +92,21 @@ namespace LuaNative
         return 1;
     }
 
+    // native.left_held([bool]) -> what it was, or nil
+    int nativeLeftHeld(lua_State* L)
+    {
+        const int was = LuaHost::leftHeld(lua_isnoneornil(L, 1) ? -1 : lua_toboolean(L, 1) != 0);
+        if (was < 0)
+        {
+            lua_pushnil(L);
+        }
+        else
+        {
+            lua_pushboolean(L, was);
+        }
+        return 1;
+    }
+
     // native.bonus_active(bool): whether some mod handles `bonus.constant`
     int nativeBonusActive(lua_State* L)
     {
@@ -2397,6 +2412,7 @@ namespace LuaNative
             {"skillkey_active", nativeSkillKeyActive},
             {"skillslot_active", nativeSkillSlotActive},
             {"cursor_click", nativeCursorClick},
+            {"left_held", nativeLeftHeld},
             {"bonus_active", nativeBonusActive},
             {"effect_active", nativeEffectActive},
             {"damage_active", nativeDamageActive},
