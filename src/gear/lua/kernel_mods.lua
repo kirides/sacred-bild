@@ -1538,6 +1538,8 @@ local function make_env(mod)
         -- map_markers() -> {{x, y, kind, region}, ...}: the world map's service symbols (merchant 0, blacksmith 1, combo master 2, horse trader 3).
         map_markers = function() return native.map_markers() end,
         cursor_click = function(down) return native.cursor_click(down ~= false) end,
+        -- left_held([held]) -> whether the game had the left button as held (nil: no mouse); `held` clears or sets it.
+        left_held = function(held) return native.left_held(held) end,
         -- can_save() -> true | false, reason: whether a save may start now.
         can_save = function()
             local why = native.save_blocked()

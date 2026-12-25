@@ -150,6 +150,7 @@ local native = {
     skillkey_active = function(v) key_active = v end,
     branch_active = function(v) branch_active = v end,
     cursor_click = function() clicks = clicks + 1; return true end,
+    left_held = function(held) local was = mouse_held; if held ~= nil then mouse_held = held end return was end,
     difficulty = function() return 2 end,
     site_hooks = function() return 7, 5, 1 end,
     site_hook_sites = function() return {{hook = 'level.factor', index = 0, address = 5, calls = 2}} end,
@@ -483,6 +484,8 @@ files.ab = {
         gear.on('skillslot.key', function(c) if c == 0x36 then return {0, 'select'} elseif c == 0x39 then return false elseif c == 0x31 then return 2 end end)
         gear.on('combat.branch', function(name, vanilla, index) if name == 'hit.secondary' then return true end end)
         gear.on('skillslot.select', function(index) if index == 2 then gear.game.cursor_click() end end)
+        gear.game.left_held(true)
+        abil.held = {gear.game.left_held(false), gear.game.left_held()}
         gear.on('bonus.constant', function(index, vanilla) if index == 2 then return vanilla + 1 end end)
         gear.on('effect.add', function(e) if e.ability == 7 then return {value = e.value, finish = true} end end)
         gear.on('damage', function(hit) if hit.victim_type == 3 then return hit.damage * 2 end end)
@@ -701,6 +704,7 @@ ok(kernel.combat_branch('hit.secondary', false, 1) == true and kernel.combat_bra
 ok(slot_active == true, 'registering skillslot.select tells the host')
 kernel.skillslot_select(2); kernel.skillslot_select(1)
 ok(clicks == 1, 'skillslot.select reaches the handler (and gear.game.cursor_click the host)')
+ok(abil.held[1] == true and abil.held[2] == false, 'gear.game.left_held releases the held button')
 ok(bonus_active == true, 'registering bonus.constant tells the host')
 ok(kernel.bonus_constant(2, 5, 0) == 6 and kernel.bonus_constant(3, 5, 0) == nil, 'bonus.constant answers with the handler')
 ok(effect_active == true, 'registering effect.add tells the host')
