@@ -1708,9 +1708,18 @@ int LuaHost::leftHeld(int set)
     {
         flags = static_cast<uint16_t>(flags & ~kLeftHeld);
     }
-    else if (set == 1)
+    else if (set == 1 && !was)
     {
-        flags = static_cast<uint16_t>(flags | kLeftHeld);
+        // The flag alone starts nothing: the window procedure gets a button press at the cursor, as from the mouse, so the game
+        // sets the flag itself and walks or attacks again.
+        const HWND window = Automation::window();
+        POINT cursor{};
+        if (!window || !GetCursorPos(&cursor) || !ScreenToClient(window, &cursor))
+        {
+            return -1;
+        }
+        const WPARAM keys = MK_LBUTTON | (GetKeyState(VK_SHIFT) < 0 ? MK_SHIFT : 0) | (GetKeyState(VK_CONTROL) < 0 ? MK_CONTROL : 0);
+        PostMessageW(window, WM_LBUTTONDOWN, keys, MAKELPARAM(cursor.x, cursor.y));
     }
     return was;
 }

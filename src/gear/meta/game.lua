@@ -37,7 +37,8 @@ function GearGame.cursor_click(down) end
 
 --- Whether the game has the left mouse button as held, and with `held` changes that. The game keeps this itself from the button
 --- messages: a button held down to walk keeps giving walk orders, which break off an ordered cast. `left_held(false)` ends that
---- walk although the player still holds the button; `left_held(true)` gives the button back.
+--- walk although the player still holds the button; `left_held(true)` gives the button back: the game gets a button press at
+--- the cursor, as from the mouse (nothing if it already has the button as held).
 ---@param held? boolean nil: only ask.
 ---@return boolean? was_held what it was before the call; nil if there is no mouse
 function GearGame.left_held(held) end

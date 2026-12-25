@@ -137,7 +137,8 @@ namespace LuaHost
     bool cursorClick(bool down);
 
     // gear.game.left_held([held]): whether the game has the left mouse button as held (cMouse's flag, which only the window procedure
-    // keeps), and with `set` 0 or 1 clears or sets it. Returns what it was before (0 or 1), -1 if there is no mouse.
+    // keeps), and with `set` 0 clears the flag, with 1 gives the
+    // game a button press at the cursor. Returns what it was before (0 or 1), -1 if there is no mouse.
     int leftHeld(int set);
 
     // event `combat.branch`: whether a conditional jump is taken (`vanilla`: the engine's own condition).
