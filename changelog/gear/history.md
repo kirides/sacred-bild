@@ -1,3 +1,7 @@
+## v0.32.3 (2026-12-27)
+
+- Fixed: keys a mod turns into the game's own (the Key bindings mod) now reach weapon slots and combat arts on French AZERTY and other layouts that type something else than digits or Latin letters
+
 ## v0.32.2 (2026-12-20)
 
 - Fixed: a companion you play now has its own voice lines instead of the main hero's (the sound manager is told the new hero on a control switch).

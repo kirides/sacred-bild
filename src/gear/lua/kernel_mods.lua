@@ -765,9 +765,13 @@ function uis.make_input(mod)
                 end
             end
             entry.owns = not (b.ctrl or b.shift or b.alt) and b.key or nil
-            -- "this key is that same key" changes nothing, unless events are wanted: it only keeps the key from the game's
-            -- other uses for the mod (see the conflicts)
-            if not (entry.to == entry.from and not (entry.ctrl or entry.shift or entry.alt) and entry.id == '') then
+            -- "This key is that same key" changes nothing for most keys, unless events are wanted: it only keeps the key
+            -- from the game's other uses for the mod (see the conflicts). A digit or letter is different: the game acts on
+            -- the character, and the layout may type another one (French AZERTY types '&' on the '1' key), so the rule
+            -- stays and the game gets the key's own character. It gives way to any other rule for the key.
+            entry.same = entry.to == entry.from and not (entry.ctrl or entry.shift or entry.alt) and entry.id == ''
+            local typed = not entry.poll and ((b.vk >= 0x30 and b.vk <= 0x39) or (b.vk >= 0x41 and b.vk <= 0x5A))
+            if not entry.same or typed then
                 list[#list + 1] = entry
             elseif entry.owns then
                 list.owned = list.owned or {}
@@ -810,19 +814,22 @@ function uis.input_poll()
     local I = uis.input
     if I.dirty then
         I.dirty = false
-        local all = {}
+        local all, same = {}, {}
         I.owned = {}
         for m, list in pairs(I.rules) do
             if m.disabled then
                 I.rules[m] = nil
             else
                 for _, r in ipairs(list) do
-                    all[#all + 1] = r
+                    local into = r.same and same or all
+                    into[#into + 1] = r
                     if r.owns then I.owned[r.owns] = true end
                 end
                 for name in pairs(list.owned or {}) do I.owned[name] = true end
             end
         end
+        -- The native code takes the first exact rule of a key: the "same key" ones go last.
+        for _, r in ipairs(same) do all[#all + 1] = r end
         -- A rule with an exact binding goes before a blocking one of the same key (the native code also prefers it).
         if native.input_rules then native.input_rules(all) end
     end

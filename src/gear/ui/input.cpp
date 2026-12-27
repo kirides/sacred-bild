@@ -1,6 +1,7 @@
 #include "input.h"
 #include "ui.h"
 #include "engine/gear_addr.h"
+#include "game_keys.h"
 
 #include <atomic>
 #include <map>
@@ -25,7 +26,7 @@ namespace
     // The game acts on the characters TranslateMessage makes of the key messages it reads, and TranslateMessage makes them
     // from the keys the player holds: Ctrl+F turned into 6 makes none (Ctrl+digit has no character), Shift+1 turned into
     // 6 makes '&'. So the characters TranslateMessage makes of a rewritten press are dropped and the layer posts the
-    // character the game's key makes by itself (marked, so it is passed on as it is).
+    // game's character for the key (game_keys.h; marked, so it is passed on as it is).
     int g_dropChars = 0;
     ULONGLONG g_dropUntil = 0;
     constexpr LPARAM kOwnChar = 0x10000000;
@@ -35,7 +36,15 @@ namespace
         BYTE state[256] = {};
         wchar_t buffer[8] = {};
         const UINT scan = MapVirtualKeyA(static_cast<UINT>(vk), MAPVK_VK_TO_VSC);
-        const int n = ToUnicodeEx(static_cast<UINT>(vk), scan, state, buffer, 8, 4, GetKeyboardLayout(0));
+        int n = 1;
+        if (const char own = gameKeyChar(vk))
+        {
+            buffer[0] = static_cast<wchar_t>(own);
+        }
+        else
+        {
+            n = ToUnicodeEx(static_cast<UINT>(vk), scan, state, buffer, 8, 4, GetKeyboardLayout(0));
+        }
         if (n == 1 && window)
         {
             PostMessageW(window, WM_CHAR, buffer[0], kOwnChar | 1 | (static_cast<LPARAM>(scan) << 16));
